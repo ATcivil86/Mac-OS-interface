@@ -1808,7 +1808,7 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             POINT real;
             int alvo = AlvoMovido(in, p, real);
             if (alvo == 2) { in->press = 101; SetCapture(h); return 0; }  // o ˅: o clique inteiro vai quando o botão solta
-            if (RepassaGrupo(in, p, WM_LBUTTONDOWN)) { in->press = 100; return 0; }
+            if (alvo) { in->press = 110 + alvo; SetCapture(h); return 0; }  // grupos movidos (1 e 3): como o ˅, nada vai ao apertar; o clique inteiro vai ao soltar (30/11/2026)
             in->press = HitLight(in, p);
             if (in->custom && in->press < 0) {
                 // barra própria, fora das bolinhas (o vazio da faixa da esquerda e onde ficavam os botões do Windows):
@@ -1832,15 +1832,14 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         ReleaseCapture();
         if (!in) return 0;
         POINT p{ (short)LOWORD(l), (short)HIWORD(l) };
-        if (in->press == 100) { RepassaGrupo(in, p, WM_LBUTTONUP); in->press = -1; return 0; }
-        if (in->press == 101) {  // o ˅: mover, apertar e soltar de uma vez no de verdade (o Chrome cancela se vierem separados)
+        if (in->press == 101 || in->press == 111 || in->press == 113) {  // o ˅ (101) e os grupos movidos (111 e 113): mover, apertar e soltar de uma vez no de verdade (o Chrome cancela se vierem separados). Antes os grupos iam separados e sem captura: soltar um fio fora do alvo perdia o "soltar" e o botão do app ficava apertado, sem clicar — o "=" do Gemini não abria o painel (30/11/2026)
+            int alvo = in->press == 101 ? 2 : in->press - 110;
             in->press = -1;
             POINT real;
-            if (AlvoMovido(in, p, real) == 2) {
+            if (AlvoMovido(in, p, real) == alvo) {
                 RepassaGrupo(in, p, WM_LBUTTONDOWN);
                 RepassaGrupo(in, p, WM_LBUTTONUP);
-                SetPropW(h, L"MacSetaMenu", (HANDLE)0);
-                SetTimer(h, 9, 40, nullptr);
+                if (alvo == 2) { SetPropW(h, L"MacSetaMenu", (HANDLE)0); SetTimer(h, 9, 40, nullptr); }
             }
             return 0;
         }
