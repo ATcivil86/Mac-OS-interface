@@ -2371,6 +2371,9 @@ static const GanchoChromium g_ganchos[] = {
     // Chrome 158.0.8127.37 (issue #170), medido sem o .pdb pela sessão do Rust (27/11/2026): a única função do chrome.dll
     // com os 16 bytes da 157 está em 0x3706430 e o único ponteiro para ela fica na tabela em 0x103506d8, slot 123
     { L"chrome.dll", 0x103506d8, 123, 0x3706430, { 0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10 } },
+    // Chrome 158.0.8127.89 (30/11/2026), medido sem o .pdb como a de cima: a única função do chrome.dll com os 16 bytes
+    // está em 0x3706aa0 e o único ponteiro para ela fica na tabela em 0x103516d8 (a da .37 deslocada uma página), slot 123
+    { L"chrome.dll", 0x103516d8, 123, 0x3706aa0, { 0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10 } },
 };
 using LayoutParamsFn = void* (__fastcall*)(void* self, void* out);
 static LayoutParamsFn g_lpOrig;
