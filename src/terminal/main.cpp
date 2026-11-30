@@ -80,6 +80,7 @@ struct Screen {
     bool pendingWrap = false, cursorVisible = true, autoWrap = true, appCursor = false, bracketedPaste = false;
     int mouseMode = 0;  // relatório do mouse: o maior modo ativo entre 1000/1002/1003 (0 = desligado)
     bool mouse1000 = false, mouse1002 = false, mouse1003 = false, sgrMouse = false;  // sgrMouse: formato SGR (1006)
+    std::string mousePtr;  // estilo do ponteiro pedido pelo aplicativo (OSC 22); vazio = o padrão do terminal
     int top = 0, bottom = 23;  // região de rolagem
     Cell pen;                  // atributos atuais
     std::wstring title, cwd;
@@ -227,6 +228,7 @@ void Csi(char fin) {
             }
         }
         s.mouseMode = s.mouse1003 ? 1003 : s.mouse1002 ? 1002 : s.mouse1000 ? 1000 : 0;
+        if (!s.mouseMode) s.mousePtr.clear();
         return;
     }
     if (g_ps.priv == '>' || g_ps.priv == '=') { if (fin == 'c') g_reply += "\x1b[>0;10;1c"; return; }
@@ -266,6 +268,11 @@ void Osc() {
     std::string num = o.substr(0, semi);
     std::string arg = semi == std::string::npos ? "" : o.substr(semi + 1);
     auto wide = [](const std::string& u) { int n = MultiByteToWideChar(CP_UTF8, 0, u.c_str(), (int)u.size(), nullptr, 0); std::wstring w(n, 0); MultiByteToWideChar(CP_UTF8, 0, u.c_str(), (int)u.size(), w.data(), n); return w; };
+    if (num == "22") {  // estilo do ponteiro (OSC 22): guarda o nome CSS; quem traduz é o WM_SETCURSOR
+        if (arg.empty() || arg == "default" || arg == "auto") g_scr.mousePtr.clear();
+        else g_scr.mousePtr = arg;
+        return;
+    }
     if (num == "0" || num == "2") g_scr.title = wide(arg);
     else if (num == "9" && arg.rfind("9;", 0) == 0) {  // pasta atual (marca do prompt)
         std::string path = arg.substr(2);
@@ -418,6 +425,10 @@ bool g_selecting, g_hasSel;
 POINT g_selA{}, g_selB{};
 int g_repBtns = 0;          // botões cujo apertar já foi reportado ao aplicativo (1 esq, 2 meio, 4 dir)
 POINT g_repCell{ -1, -1 };  // última célula reportada num movimento (não repetir a mesma)
+ULONGLONG g_repMoveTick = 0;  // tick do último relatório de movimento enviado
+bool g_pendMove = false;      // movimento guardado, à espera do fim da janela de agrupamento
+int g_pendBtn = 0, g_pendX = 0, g_pendY = 0;
+const UINT_PTR T_MOTION = 0x6D74;  // timer que despeja o movimento guardado
 bool g_cursorOn = true;
 
 float Scale() { return GetDpiForWindow(g_hwnd) / 96.f; }
@@ -675,6 +686,31 @@ void ReportMouse(int btn, int px, int py, bool release) {
         Send(s);
     }
 }
+// Movimento agrupado: no máximo um relatório a cada 10 ms. Sem isto, varrer o mouse
+// despeja centenas de relatórios na fila de entrada do aplicativo e o eco das teclas
+// fica atrás deles. A posição mais recente é guardada e despejada antes de qualquer
+// relatório de botão/rodinha, para a ordem dos eventos não mudar.
+void FlushMotion() {
+    if (!g_pendMove) return;
+    g_pendMove = false;
+    KillTimer(g_hwnd, T_MOTION);
+    if (!g_scr.mouseMode) return;
+    if ((g_pendBtn & ~28) == 35 && g_scr.mouseMode < 1003) return;  // sem botão só vale no 1003
+    g_repMoveTick = GetTickCount64();
+    ReportMouse(g_pendBtn, g_pendX, g_pendY, false);
+}
+void ReportMotion(int btn, int px, int py) {
+    ULONGLONG now = GetTickCount64();
+    if (now - g_repMoveTick >= 10) {
+        g_pendMove = false;
+        KillTimer(g_hwnd, T_MOTION);
+        g_repMoveTick = now;
+        ReportMouse(btn, px, py, false);
+    } else {
+        g_pendBtn = btn; g_pendX = px; g_pendY = py; g_pendMove = true;
+        SetTimer(g_hwnd, T_MOTION, 10, nullptr);
+    }
+}
 
 std::wstring SelectionText() {
     POINT a = g_selA, b = g_selB;
@@ -808,6 +844,23 @@ LRESULT HitTestNC(HWND h, LPARAM l) {
     return HTCLIENT;
 }
 
+HCURSOR PtrCursor(const std::string& s) {  // nome CSS (OSC 22) -> cursor do Windows; nullptr = sem equivalente
+    const wchar_t* id =
+        s == "pointer" ? IDC_HAND :
+        s == "text" || s == "vertical-text" ? IDC_IBEAM :
+        s == "crosshair" || s == "cell" ? IDC_CROSS :
+        s == "move" || s == "all-scroll" ? IDC_SIZEALL :
+        s == "ew-resize" || s == "col-resize" || s == "e-resize" || s == "w-resize" ? IDC_SIZEWE :
+        s == "ns-resize" || s == "row-resize" || s == "n-resize" || s == "s-resize" ? IDC_SIZENS :
+        s == "nwse-resize" || s == "nw-resize" || s == "se-resize" ? IDC_SIZENWSE :
+        s == "nesw-resize" || s == "ne-resize" || s == "sw-resize" ? IDC_SIZENESW :
+        s == "wait" ? IDC_WAIT :
+        s == "progress" ? IDC_APPSTARTING :
+        s == "not-allowed" || s == "no-drop" ? IDC_NO :
+        s == "help" ? IDC_HELP :
+        s == "grab" || s == "grabbing" ? IDC_HAND : nullptr;
+    return id ? LoadCursorW(nullptr, id) : nullptr;
+}
 LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_NCCALCSIZE:
@@ -872,6 +925,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_MOUSEWHEEL: {
         if (g_scr.mouseMode) {  // o aplicativo pediu o mouse: a rodinha vira os botões 64/65
+            FlushMotion();
             POINT pt{ GET_X_LPARAM(l), GET_Y_LPARAM(l) }; ScreenToClient(h, &pt);
             int d = GET_WHEEL_DELTA_WPARAM(w), btn = (d > 0 ? 64 : 65) + MouseMods();
             for (int i = 0, n = std::max(1, std::abs(d) / 120); i < n; i++) ReportMouse(btn, pt.x, pt.y, false);
@@ -893,6 +947,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         if (g_scr.mouseMode && !MouseLocal()) {  // reporta ao aplicativo; com a tecla de escape, seleção local
+            FlushMotion();
             g_repBtns |= 1; g_repCell = { -1, -1 };
             SetCapture(h);
             ReportMouse(MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), false);
@@ -905,7 +960,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_LBUTTONDBLCLK: {  // duas vezes: seleciona a palavra (com relatório ativo e sem Shift, o clique vai ao aplicativo)
-        if (g_scr.mouseMode && !MouseLocal()) { g_repBtns |= 1; SetCapture(h); ReportMouse(MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), false); return 0; }
+        if (g_scr.mouseMode && !MouseLocal()) { FlushMotion(); g_repBtns |= 1; SetCapture(h); ReportMouse(MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), false); return 0; }
         POINT p = CellAt(GET_X_LPARAM(l), GET_Y_LPARAM(l));
         const Line* ln = LineAt(p.y);
         if (!ln) return 0;
@@ -934,7 +989,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 if (cell.x != g_repCell.x || cell.y != g_repCell.y) {
                     g_repCell = cell;
                     int b = (w & MK_LBUTTON) ? 0 : (w & MK_MBUTTON) ? 1 : (w & MK_RBUTTON) ? 2 : 3;
-                    ReportMouse(b + 32 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), false);
+                    ReportMotion(b + 32 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l));
                 }
             }
         }
@@ -942,31 +997,38 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_MOUSELEAVE: ampliacao::Verde(h, false); if (g_hoverLights) { g_hoverLights = false; Invalidate(); } return 0;
     case WM_LBUTTONUP:
-        if (g_repBtns & 1) { g_repBtns &= ~1; ReportMouse(MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), true); if (!g_repBtns && !g_selecting) ReleaseCapture(); return 0; }
+        if (g_repBtns & 1) { FlushMotion(); g_repBtns &= ~1; ReportMouse(MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), true); if (!g_repBtns && !g_selecting) ReleaseCapture(); return 0; }
         if (g_selecting) { g_selecting = false; ReleaseCapture(); } return 0;
     case WM_RBUTTONDOWN: {  // com relatório ativo (e sem Shift), o botão direito é do aplicativo; o menu fica no Shift+clique
         float y = GET_Y_LPARAM(l) / Scale();
-        if (y >= TITLE_H && g_scr.mouseMode && !MouseLocal()) { g_repBtns |= 4; g_repCell = { -1, -1 }; SetCapture(h); ReportMouse(2 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), false); }
+        if (y >= TITLE_H && g_scr.mouseMode && !MouseLocal()) { FlushMotion(); g_repBtns |= 4; g_repCell = { -1, -1 }; SetCapture(h); ReportMouse(2 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), false); }
         return 0;
     }
     case WM_RBUTTONUP: {
-        if (g_repBtns & 4) { g_repBtns &= ~4; ReportMouse(2 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), true); if (!g_repBtns && !g_selecting) ReleaseCapture(); return 0; }
+        if (g_repBtns & 4) { FlushMotion(); g_repBtns &= ~4; ReportMouse(2 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), true); if (!g_repBtns && !g_selecting) ReleaseCapture(); return 0; }
         POINT p{ GET_X_LPARAM(l), GET_Y_LPARAM(l) }; ClientToScreen(h, &p); ContextMenu(p); return 0;
     }
     case WM_MBUTTONDOWN: {
         float y = GET_Y_LPARAM(l) / Scale();
-        if (y >= TITLE_H && g_scr.mouseMode && !MouseLocal()) { g_repBtns |= 2; g_repCell = { -1, -1 }; SetCapture(h); ReportMouse(1 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), false); }
+        if (y >= TITLE_H && g_scr.mouseMode && !MouseLocal()) { FlushMotion(); g_repBtns |= 2; g_repCell = { -1, -1 }; SetCapture(h); ReportMouse(1 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), false); }
         return 0;
     }
     case WM_MBUTTONUP:
-        if (g_repBtns & 2) { g_repBtns &= ~2; ReportMouse(1 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), true); if (!g_repBtns && !g_selecting) ReleaseCapture(); return 0; }
+        if (g_repBtns & 2) { FlushMotion(); g_repBtns &= ~2; ReportMouse(1 + MouseMods(), GET_X_LPARAM(l), GET_Y_LPARAM(l), true); if (!g_repBtns && !g_selecting) ReleaseCapture(); return 0; }
         return 0;
     case WM_SETCURSOR:
         if (LOWORD(l) == HTCLIENT) {
             POINT p; GetCursorPos(&p); ScreenToClient(h, &p);
-            SetCursor(LoadCursorW(nullptr, p.y / Scale() >= TITLE_H ? IDC_IBEAM : IDC_ARROW));
+            bool text = p.y / Scale() >= TITLE_H;
+            const std::string& ps = g_scr.mousePtr;
+            if (text && ps == "none") { SetCursor(nullptr); return TRUE; }  // OSC 22 "none": esconde
+            HCURSOR cur = (text && !ps.empty()) ? PtrCursor(ps) : nullptr;
+            SetCursor(cur ? cur : LoadCursorW(nullptr, text ? IDC_IBEAM : IDC_ARROW));
             return TRUE;
         }
+        break;
+    case WM_TIMER:
+        if (w == T_MOTION) { FlushMotion(); return 0; }
         break;
     case WM_DESTROY:
         if (g_pc) { ClosePseudoConsole(g_pc); g_pc = nullptr; }
