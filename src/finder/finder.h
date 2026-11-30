@@ -109,7 +109,7 @@ void Frame(HWND h, bool on);   // janela de cantos grandes com o vidro da Compos
 void Size(HWND h, float wpx, float hpx, bool dark);  // acompanha o tamanho (WM_SIZE) e o tema
 bool IsDarkTheme();
 void SetPanel(HWND h, D2D1_RECT_F dip, float radiusDip);  // onde o vidro aparece (a barra lateral flutuante)
-float Radius(HWND h);          // raio atual da janela em DIPs (0 maximizada)
+float Radius(HWND h);          // raio do tema em DIPs, inclusive quando maximizada
 bool PushWindowClip(ID2D1DeviceContext* dc, D2D1_SIZE_F s, float radius);  // PopLayer depois, se true
 ID2D1PathGeometry* Squircle(ID2D1Factory* f, D2D1_RECT_F r, float radius);  // canto contínuo da Apple (superelipse n = 5)
 void WindowRim(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_SIZE_F s, float radius, bool dark);

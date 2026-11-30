@@ -28,6 +28,7 @@
 #include "../comum/leopard.h"  // tema Mac OS X Leopard: barra de título cinza metálico e botões de gel
 #include "../comum/jogos.h"    // jogos e anti-cheat (a DLL nunca fica neles) e apps Chromium/Electron
 #include "../comum/squircle.h"  // canto contínuo da Apple (o mesmo do Finder)
+#include "../comum/zoom_area.h"
 
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "uxtheme.lib")
@@ -803,7 +804,7 @@ void Paint(Info* in) {
         // Leopard: a barra de título padrão vira o metal cinza do 10.5 de ponta a ponta (com os cantos de cima da
         // janela); a barra própria dos apps (Chromium e afins) e as janelas de plug-in ficam como estão
         const bool leo = leopard::On() && !in->custom && !in->tool && !UnifiedBar(in->owner);
-        if (leo) leopard::Metal(rt, D2D1::RectF(0, 0, W, H), in->active, in->dark, true, IsZoomed(in->owner) ? 0.f : CornerRadius(in->owner) / sc);
+        if (leo) leopard::Metal(rt, D2D1::RectF(0, 0, W, H), in->active, in->dark, true, CornerRadius(in->owner) / sc);
         // Janela que desenha tudo pela placa de vídeo (WS_EX_NOREDIRECTIONBITMAP: Windows Terminal com a barra do
         // Windows, apps GTK/WinUI): a barra que o PaintNC pinta com GDI não aparece nelas, e com o recorte o DWM não
         // pinta nada: a barra ficava transparente, com o papel de parede atrás (issue #20, 21/11/2026). A cor da barra
@@ -814,7 +815,7 @@ void Paint(Info* in) {
         else if (!in->custom && !in->tool && !UnifiedBar(in->owner) && PintaBarraNaFaixa(in->owner)) {
             COLORREF cc = CapColor(in);
             b->SetColor(D2D1::ColorF(GetRValue(cc) / 255.f, GetGValue(cc) / 255.f, GetBValue(cc) / 255.f, 1));
-            float R = IsZoomed(in->owner) ? 0.f : CornerRadius(in->owner) / sc;
+            float R = CornerRadius(in->owner) / sc;
             rt->PushAxisAlignedClip(D2D1::RectF(0, 0, W, H), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             if (in->capas && R > 0) {  // com as capas o recorte da janela é o canto contínuo (squircle): o mesmo aqui, senão sobram lascas
                 float E = SqExt(R, 1e6f, H + R);
@@ -997,8 +998,8 @@ void Insets(Info* in, int& l, int& t, int& rr, int& b) {
         if (!in->custom && !in->tool && !(GetWindowLongW(in->owner, GWL_STYLE) & WS_THICKFRAME) && !IsZoomed(in->owner)) l = rr = b = 0;
         return;
     }
+    if (IsZoomed(in->owner)) { FrameInsets(in->owner, l, t, rr, b); return; }
     if (in->il < 0 || in->rgn.cx == 0) {
-        if (IsZoomed(in->owner)) { FrameInsets(in->owner, l, t, rr, b); return; }
         FrameInsets(in->owner, in->il, in->it, in->ir, in->ib);
     }
     l = in->il; t = in->it; rr = in->ir; b = in->ib;
@@ -1166,7 +1167,7 @@ void KeepAbove(Info* in);  // mais abaixo
 void UpdateCorners(Info* in, RECT vis) {
     HWND h = in->owner;
     // GTK: a moldura é quem pinta as bordas; escondida no arraste, os lados ficavam transparentes enquanto a janela andava
-    if (!in->rgn.cx || (in->moving && !(!in->custom && PintaBarraNaFaixa(h))) || !IsWindowVisible(h) || IsIconic(h) || IsZoomed(h) || Fullscreen(h)) { HideCorners(in); return; }
+    if (!in->rgn.cx || (in->moving && !(!in->custom && PintaBarraNaFaixa(h))) || !IsWindowVisible(h) || IsIconic(h) || Fullscreen(h)) { HideCorners(in); return; }
     int r = CornerRadius(h), S = (int)std::ceil(SqExt((float)r, (vis.right - vis.left) / 2.f, (vis.bottom - vis.top) / 2.f)) + 2;
     // cor embaixo: só lê da tela quando o ponto é mesmo desta janela (não coberto por outra)
     // GTK (GIMP 3, Deluge) e quem desenha pela placa de vídeo: as bordas da moldura (lados e embaixo) que o PaintNC pinta
@@ -1328,7 +1329,7 @@ void ApplyRegion(Info* in) {
         }
         return;
     }
-    if (IsZoomed(h) || IsIconic(h) || Fullscreen(h)) {  // maximizada de verdade ou tela cheia: sem cantos
+    if (IsIconic(h) || Fullscreen(h)) {  // minimizada ou tela cheia: sem recorte
         if (in->rgn.cx) {
             in->rgn = {};
             SetWindowRgn(h, nullptr, TRUE);
@@ -1378,6 +1379,7 @@ RECT ZoomRect(Info* in) {
     int l, t, rr, b;
     Insets(in, l, t, rr, b);  // as mesmas bordas do recorte (com recorte o DWM informa 0)
     RECT wa = mi.rcWork;
+    zoom_area::InsetWorkArea(wa);
     return { wa.left - l, wa.top - t, wa.right + rr, wa.bottom + b };
 }
 
@@ -1575,6 +1577,7 @@ void ToggleZoom(Info* in) {
     if (in->zoomed) {
         in->zoomed = false;
         RemovePropW(h, L"MacJanelaAmpliada");
+        if (IsZoomed(h)) ShowWindow(h, SW_RESTORE);
         // o tamanho de antes não pode começar atrás da barra de menus (achado no teste do Rust: o Windows tinha gravado
         // como posição normal o topo em y=0)
         MONITORINFO mi{ sizeof(mi) };
@@ -1600,8 +1603,10 @@ void ToggleZoom(Info* in) {
     RECT z = ZoomRect(in);
     if (preIns) {
         MONITORINFO mi{ sizeof(mi) };
-        if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
+        if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) {
+            zoom_area::InsetWorkArea(mi.rcWork);
             z = { mi.rcWork.left - pl, mi.rcWork.top, mi.rcWork.right + pr, mi.rcWork.bottom + pb };
+        }
     }
     in->zoomed = true;
     SetPropW(h, L"MacJanelaAmpliada", (HANDLE)1);  // o Shell sabe que Win+↓ deve desfazer
@@ -1848,8 +1853,7 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (k >= 0 && k == in->press) {
             if (k == 0) PostMessageW(in->owner, WM_SYSCOMMAND, SC_CLOSE, 0);
             else if (k == 1 && (in->style & WS_MINIMIZEBOX)) ShowWindow(in->owner, SW_MINIMIZE);
-            else if (k == 2 && (in->style & WS_MAXIMIZEBOX) && in->custom) ShowWindow(in->owner, IsZoomed(in->owner) ? SW_RESTORE : SW_MAXIMIZE);  // (o Chromium ignora o SC_MAXIMIZE postado)
-            else if (k == 2 && (in->style & WS_MAXIMIZEBOX)) ToggleZoom(in);
+            else if (k == 2 && (in->style & WS_MAXIMIZEBOX) && (in->zoomed || !Fullscreen(in->owner))) ToggleZoom(in);
         }
         in->press = -1;
         return 0;
@@ -2561,12 +2565,14 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
     // Pedido de maximizar pelo menu do sistema (Alt+Espaço, Win+↑ do Windows, atalho do app): vira o "ampliar" ANTES
     // de o Windows maximizar. Pelo caminho de baixo (WM_SIZE maximizado) a janela aparecia um quadro maximizada,
     // voltava ao tamanho de antes e só então animava: o "salto" do OBS no vídeo do Reddit (20/11/2026).
-    if (m == WM_SYSCOMMAND && (w & 0xFFF0) == SC_MAXIMIZE && !in->custom && !IsZoomed(h) && !IsIconic(h) && (in->style & WS_MAXIMIZEBOX) && !in->zoomed && g_msgZoom) {
+    if (m == WM_SYSCOMMAND && (w & 0xFFF0) == SC_MAXIMIZE && !IsZoomed(h) && !IsIconic(h) &&
+        (in->style & WS_MAXIMIZEBOX) && (in->custom || !in->zoomed) && g_msgZoom && !Fullscreen(h)) {
         ToggleZoom(in);
         return 0;
     }
-    if (m == g_msgZoom && g_msgZoom && in->custom) {  // barra própria: Win+↑/↓ do Shell maximiza de verdade (w = 0)
-        if (w == 0) ShowWindow(h, IsZoomed(h) ? SW_RESTORE : SW_MAXIMIZE);  // o Edge ignorava o WM_SYSCOMMAND postado (testado 21/11/2026)
+    if (m == g_msgZoom && g_msgZoom && in->custom) {
+        if ((w == 0 || (w == 1 && IsZoomed(h))) && (in->style & WS_MAXIMIZEBOX) &&
+            (in->zoomed || !Fullscreen(h))) ToggleZoom(in);
         return 1;
     }
     if (m == g_msgZoom && g_msgZoom) {
@@ -3073,6 +3079,12 @@ LRESULT CALLBACK LeveProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PT
         return GetPropW(h, PROP) ? DefSubclassProc(h, m, w, l) : 1;
     }
     if (m == msgShow && msgShow) { ZoomShow(h); return 1; }
+    const bool maximizeCommand = m == WM_SYSCOMMAND && (w & 0xFFF0) == SC_MAXIMIZE && !IsZoomed(h);
+    const bool maximized = m == WM_SIZE && w == SIZE_MAXIMIZED;
+    if ((maximizeCommand || maximized) && g_msgZoom && !GetPropW(h, PROP) && !Fullscreen(h)) {
+        PostMessageW(h, g_msgZoom, maximizeCommand ? 0 : 1, 0);
+        if (maximizeCommand) return 0;
+    }
     if (m == WM_NCDESTROY) { RemovePropW(h, PROP_LEVE); RemoveWindowSubclass(h, LeveProc, LEVE_ID); }
     // Arrastar pela barra um app de barra própria maximizado (Chrome, Discord, Electron): sai do maximizado e segue o
     // ponteiro, como no Windows e no Mac. Quem fazia isso era o Snap do Windows, que o Shell desliga para usar o encaixe
@@ -3135,6 +3147,7 @@ void AttachLeve(HWND h) {
     RECT r; GetWindowRect(h, &r);
     if (r.right - r.left < 300 || r.bottom - r.top < 200) return;
     if (SetWindowSubclass(h, LeveProc, LEVE_ID, 0)) {
+        zoom_area::Attach(h, false);
         SetPropW(h, PROP_LEVE, (HANDLE)(INT_PTR)(IsZoomed(h) ? 2 : 1));  // 1 normal, 2 maximizada
         // sem a animação de maximizar do próprio Windows: ela tocava junto com a nossa e piscava no fim
         BOOL off = TRUE; DwmSetWindowAttribute(h, 3 /*DWMWA_TRANSITIONS_FORCEDISABLED*/, &off, sizeof(off));

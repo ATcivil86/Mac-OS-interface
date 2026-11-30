@@ -137,7 +137,8 @@ inline bool ProgramaChromium(const std::wstring& caminhoOriginal) {
     if (barra == std::wstring::npos) return false;
     std::wstring exe = c.substr(barra + 1), pasta = caminhoOriginal.substr(0, barra);
     static const wchar_t* NAVEGADORES[] = { L"chrome.exe", L"msedge.exe", L"brave.exe", L"vivaldi.exe", L"opera.exe", L"opera_gx.exe",
-                                            L"chromium.exe", L"thorium.exe", L"arc.exe", L"yandex.exe", L"browser.exe" };
+                                            L"chromium.exe", L"thorium.exe", L"arc.exe", L"yandex.exe", L"browser.exe",
+                                            L"code.exe", L"code - insiders.exe" };  // VS Code pode guardar os pacotes num subdiretório versionado
     for (auto n : NAVEGADORES) if (exe == n) return true;
     int marcas = 0;
     for (auto f : { L"resources.pak", L"chrome_100_percent.pak", L"icudtl.dat", L"v8_context_snapshot.bin", L"snapshot_blob.bin" })

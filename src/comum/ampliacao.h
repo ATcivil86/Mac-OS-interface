@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <dwmapi.h>
 #include <commctrl.h>
+#include "zoom_area.h"
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "dwmapi.lib")
 
@@ -79,7 +80,8 @@ inline void Alternar(HWND h) {
         BOOL on = TRUE; DwmSetWindowAttribute(h, DWMWA_CLOAK, &on, sizeof(on));
         SetTimer(h, T_SAFETY, 1500, Seguranca);
     }
-    ShowWindow(h, cmd);
+    auto* zoom = zoom_area::Attach(h, true);
+    if (!zoom || !zoom_area::Toggle(h, *zoom)) ShowWindow(h, cmd);
     if (anim) {
         UpdateWindow(h);
         SetTimer(h, T_PHOTO, 40, Foto);  // o Shell só mede o retângulo novo
@@ -147,7 +149,11 @@ inline LRESULT CALLBACK SubAbrir(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, D
     if (m == WM_NCDESTROY) RemoveWindowSubclass(h, SubAbrir, SUB_ABRIR);
     return DefSubclassProc(h, m, w, l);
 }
-inline void Janela(HWND h) { if (h) SetWindowSubclass(h, SubAbrir, SUB_ABRIR, 0); }
+inline void Janela(HWND h) {
+    if (!h) return;
+    SetWindowSubclass(h, SubAbrir, SUB_ABRIR, 0);
+    zoom_area::Attach(h, true);
+}
 // Para os apps que se escondem até o primeiro quadro: no lugar de tirar o cloak. Abrindo animado, avisa o
 // Shell (que anima e depois mostra); senão, mostra já.
 inline void Revelar(HWND h) {

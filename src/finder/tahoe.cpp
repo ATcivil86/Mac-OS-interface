@@ -312,7 +312,7 @@ void tahoe::SetPanel(HWND h, D2D1_RECT_F r, float radius) {
     } catch (...) {}
 }
 
-float tahoe::Radius(HWND h) { return IsZoomed(h) ? 0 : WindowR(); }
+float tahoe::Radius(HWND) { return WindowR(); }
 // macOS 27 Golden Gate: todas as janelas com o mesmo canto, 16 pt (medido nas capturas do 512 Pixels), bem menos redondo que os 26 pt do Tahoe
 float tahoe::WindowR() { if (!g_read) Reload(); return g_golden ? 16.f : 26.f; }
 bool tahoe::Golden() { if (!g_read) Reload(); return g_golden; }
