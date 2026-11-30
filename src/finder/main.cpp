@@ -2470,7 +2470,7 @@ static void DrawLights(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br) {
 }
 
 // Tahoe: painel de vidro da barra lateral, solto das bordas e com o raio concêntrico ao da janela
-static float SidePanelR() { return std::max(10.f, tahoe::Radius(g_hwnd) - 7); }
+static float SidePanelR() { return std::max(10.f, tahoe::WindowR() - 7); }
 // macOS 27 Golden Gate (medido no Finder das capturas do 512 Pixels): a barra lateral volta a ir até a borda, uma coluna
 // de cor cheia (237,237,236) que encosta direto no conteúdo branco, sem divisa, sem painel de vidro e sem sombra
 static bool Golden() { return g_tahoe && tahoe::Golden(); }
@@ -4605,7 +4605,7 @@ static void Render() {
 
     // barra lateral transparente (acrílico do DWM); barras de cima e de baixo sólidas, como no Finder
     dc->Clear(D2D1::ColorF(0, 0, 0, 0));
-    float winR = g_tahoe ? tahoe::Radius(g_hwnd) : 0;
+    float winR = g_tahoe ? tahoe::WindowR() : 0;
     bool winClip = g_tahoe && tahoe::PushWindowClip(dc, s, winR);
     if (Golden()) {
         pal.bar = pal.content;
@@ -4616,7 +4616,7 @@ static void Render() {
         dc->FillRectangle(D2D1::RectF(Lay::SIDEBAR_W, 0, s.width, s.height), br);
     } else if (g_tahoe) {
         // Tahoe: a janela inteira na cor do conteúdo, com a barra lateral num painel de vidro flutuante
-        // (o desfoque da janela aparece só dentro dele); barras de cima e de baixo sem faixa nem divisa
+        // (o desfoque da janela aparece só dentro dele).
         pal.bar = pal.content;
         D2D1_RECT_F panel = SidePanelRect();
         tahoe::SetPanel(g_hwnd, panel, SidePanelR());
@@ -4694,6 +4694,14 @@ static void Render() {
     if (CoverFlowH() > 0) DrawCoverFlow(dc, br);  // Leopard: o painel de capas em cima da lista
     DrawToolbar(dc, pal, br);
     DrawScrollbar(dc, pal, br);
+    const float pixel = 1.f / g_scale;
+    auto separator = [&](float y) {
+        const float top = std::round(y * g_scale) * pixel - pixel;
+        dc->FillRectangle(D2D1::RectF(Lay::SIDEBAR_W, top, s.width, top + pixel), br);
+    };
+    br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, 0.13f) : D2D1::ColorF(0, 0, 0, 0.12f));
+    if (g_tahoe || leo) separator(Lay::TOOLBAR_H);
+    separator(s.height - Lay::FOOTER_H);
     DrawRenameField(dc, pal, br);
 
     if (g_pick.on) DrawPicker(dc, pal, br);
