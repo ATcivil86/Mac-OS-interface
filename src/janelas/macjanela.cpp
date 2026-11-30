@@ -166,6 +166,12 @@ struct Info {
     wchar_t faixaTitulo[256] = {};  // último título visto: mudar de título = trocar de aba ou a página carregou
     DWORD faixaClique = 0;           // último clique numa janela filha (WM_PARENTNOTIFY): a cópia renova logo depois
     bool faixaMouse = false;         // o mouse está sobre a faixa (renova ao entrar, se a cópia já está velha)
+    // Edge: o chamariz da foto (FotoDoApp). Enquanto a faixa some para o PrintWindow da janela inteira,
+    // uma janelinha em camadas com a última imagem da faixa fica no lugar dela, com os mesmos píxeis:
+    // no ecrã a faixa nunca some (sem ele, a barra do próprio app aparecia ~25-50 ms a cada foto)
+    HWND isca = nullptr;             // a janela do chamariz (WS_POPUP em camadas, dona = a janela do app)
+    std::vector<UINT32> imgIsca;     // a última imagem que o Paint fez da faixa, para o chamariz
+    int iscaW = 0, iscaH = 0;
     DWORD recapAte = 0;
     bool recapOn = false;        // o relógio 11 (refazer a foto) está correndo
     // Chrome com o gancho: o ˅ da busca de abas (TabStripComboButton) na ponta DIREITA da linha, como no Chrome do Mac.
@@ -923,6 +929,7 @@ void Paint(Info* in) {
         POINT c = dst; ScreenToClient(in->owner, &c);
         GdiFlush();
         if (bits) DcFaixa(in, bits, w, h);  // (sem a imagem, nada: antes seguia com o ponteiro nulo)
+        if (bits && EhEdge()) { in->imgIsca.assign((UINT32*)bits, (UINT32*)bits + (size_t)w * h); in->iscaW = w; in->iscaH = h; }  // a imagem do chamariz (FotoDoApp)
         // só quando muda de lugar/tamanho ou não está no topo das filhas: a cada movimento do mouse o SetWindowPos fazia o
         // app redesenhar à toa
         RECT cur; GetWindowRect(in->overlay, &cur);
@@ -1736,7 +1743,7 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Info* in = (Info*)GetWindowLongPtrW(h, GWLP_USERDATA);
     {   // Edge: o OwnerProc avisou que a faixa mudou (clique, aba nova/fechada, título novo): renova já
         static UINT msgFaixa = RegisterWindowMessageW(L"MacJanelaFaixaSuja");
-        if (msgFaixa && m == msgFaixa) { SetTimer(h, 12, 150, nullptr); return 0; }
+        if (msgFaixa && m == msgFaixa) { SetTimer(h, 12, EhEdge() ? 50 : 150, nullptr); return 0; }  // Edge: 50 ms chegam (o PrintWindow força o desenho na hora; a foto só precisa da troca já processada)
     }
     switch (m) {
     case WM_NCHITTEST: {
@@ -1761,7 +1768,7 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (!in || LevarMenuDaSeta(in) || n > 40) { KillTimer(h, 9); RemovePropW(h, L"MacSetaMenu"); }
             return 0;
         }
-        if (w == 12) {  // Edge: a faixa mudou (aviso do OwnerProc): uma foto só, 150 ms depois do evento
+        if (w == 12) {  // Edge: a faixa mudou (aviso do OwnerProc): uma foto só, 50 ms depois do evento
             KillTimer(h, 12);
             if (in) MedirBarra(in);
             return 0;
@@ -2164,6 +2171,47 @@ void MedirSeta(Info* in, AT at, DI dist, UINT32 bg, int x0, int x1, int y0, int 
 // (medido em 30/11/2026; no Chrome a mesma superfície traz a faixa inteira). Com a foto da D3D, a MedirBarra
 // lê preto na faixa, os grupos não medem e as abas somem debaixo da nossa faixa. Só para o Edge, a foto é a
 // da janela inteira (o caminho de baixo, que esconde a faixa durante a foto), como nos apps sem a janela D3D.
+// O chamariz da foto do Edge: janela em camadas com a última imagem da faixa. Não recebe o mouse
+// (WS_EX_TRANSPARENT) e não entra na foto da janela do app (é de primeiro nível, não filha dela).
+static LRESULT CALLBACK IscaProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_ERASEBKGND) return 1;
+    if (m == WM_NCHITTEST) return HTTRANSPARENT;
+    return DefWindowProcW(h, m, w, l);
+}
+// Mostra o chamariz por cima da faixa (true = já composto no ecrã; a faixa pode sumir). A imagem é a
+// última que o Paint fez; sem imagem do tamanho actual da faixa, não há chamariz (a foto é como antes).
+static bool IscaMostra(Info* in) {
+    if (!in->overlay || in->iscaW <= 0 || in->iscaH <= 0 || in->imgIsca.size() != (size_t)in->iscaW * in->iscaH) return false;
+    RECT orr; if (!GetWindowRect(in->overlay, &orr)) return false;
+    if (orr.right - orr.left != in->iscaW || orr.bottom - orr.top != in->iscaH) return false;  // imagem de outro tamanho: a faixa mudou e ainda não repintou
+    if (!in->isca) {
+        in->isca = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"MacJanelaIsca", L"", WS_POPUP, 0, 0, 1, 1, in->owner, nullptr, g_mod, nullptr);
+        if (!in->isca) return false;
+    }
+    HDC screen = GetDC(nullptr);
+    HDC mem = CreateCompatibleDC(screen);
+    BITMAPINFO bi{}; bi.bmiHeader = { sizeof(BITMAPINFOHEADER), in->iscaW, -in->iscaH, 1, 32, BI_RGB };
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool ok = false;
+    if (dib) {
+        HGDIOBJ old = SelectObject(mem, dib);
+        memcpy(bits, in->imgIsca.data(), in->imgIsca.size() * 4);
+        POINT dst{ orr.left, orr.top }, src{ 0, 0 };
+        SIZE sz{ in->iscaW, in->iscaH };
+        BLENDFUNCTION bf{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+        ok = UpdateLayeredWindow(in->isca, screen, &dst, &sz, mem, &src, 0, &bf, ULW_ALPHA) != FALSE;
+        SelectObject(mem, old);
+        DeleteObject(dib);
+    }
+    DeleteDC(mem);
+    ReleaseDC(nullptr, screen);
+    if (!ok) return false;
+    ShowWindow(in->isca, SW_SHOWNOACTIVATE);
+    for (HWND c : in->corner) if (c && IsWindowVisible(c)) SetWindowPos(c, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);  // os cantos continuam por cima do chamariz
+    DwmFlush();  // o chamariz composto no ecrã antes de a faixa sumir
+    return true;
+}
 static bool EhEdge() {
     static int e = -1;
     if (e < 0) {
@@ -2211,9 +2259,13 @@ BOOL FotoDoApp(Info* in, HDC mdc, const RECT& wr, int W, int H) {
     // sem a janela de desenho do Chromium (aceleração desligada): a foto da janela inteira traria a nossa faixa filha
     // (as bolinhas viravam "desenho do app" e a janela era recusada); some durante a foto
     bool esconde = in->filho && in->overlay && IsWindowVisible(in->overlay);
+    // Edge: o chamariz fica no lugar da faixa durante a foto (IscaMostra): a faixa some da foto como
+    // antes, mas no ecrã nunca aparece a barra do próprio app. Sem chamariz, o caminho é o de sempre.
+    bool isca = esconde && EhEdge() && IscaMostra(in);
     if (esconde) SetWindowPos(in->overlay, nullptr, 0, 0, 0, 0, SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
     BOOL ok = PrintWindow(h, mdc, 2 /*PW_RENDERFULLCONTENT*/);
     if (esconde) SetWindowPos(in->overlay, nullptr, 0, 0, 0, 0, SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (isca) { DwmFlush(); ShowWindow(in->isca, SW_HIDE); }  // a faixa de volta ao ecrã: o chamariz sai
     return ok;
 }
 void MedirBarra(Info* in) {
@@ -2670,7 +2722,7 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
     // Edge: um clique numa filha (a superfície D3D recebe os cliques das abas), uma filha criada ou
     // destruída (aba nova, aba fechada) ou o título novo (WM_SETTEXT: troca de aba pelo teclado, página
     // a carregar) mudam a faixa sem mudar o layout: anota a hora e avisa a faixa, que renova a cópia
-    // 150 ms depois (a foto é por evento, nunca por relógio; o relógio 1 fica de reserva)
+    // 50 ms depois (a foto é por evento, nunca por relógio; o relógio 1 fica de reserva)
     if (in && EhEdge() && in->faixaW) {
         bool ev = m == WM_SETTEXT;
         if (m == WM_PARENTNOTIFY) { UINT e2 = LOWORD(w); ev = e2 == WM_LBUTTONDOWN || e2 == WM_MBUTTONDOWN || e2 == WM_RBUTTONDOWN || e2 == WM_CREATE || e2 == WM_DESTROY; }
@@ -2980,6 +3032,8 @@ void Attach(HWND h, int mode) {
         WNDCLASSW wc{}; wc.lpfnWndProc = OverlayProc; wc.hInstance = g_mod; wc.lpszClassName = L"MacJanelaBarra";
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         RegisterClassW(&wc);
+        WNDCLASSW wi{}; wi.lpfnWndProc = IscaProc; wi.hInstance = g_mod; wi.lpszClassName = L"MacJanelaIsca";
+        RegisterClassW(&wi);
         cls = true;
     }
     if (!g_d2d) {
@@ -3098,6 +3152,7 @@ void Detach(HWND h, Info* in) {
     if (in->thGrupo) { DwmUnregisterThumbnail(in->thGrupo); in->thGrupo = nullptr; }
     if (in->thSeta) { DwmUnregisterThumbnail(in->thSeta); in->thSeta = nullptr; }
     if (in->filho) DcSoltar(in);
+    if (in->isca) { DestroyWindow(in->isca); in->isca = nullptr; }
     if (in->overlay) { DestroyWindow(in->overlay); in->overlay = nullptr; }
     if (in->minis) { DestroyWindow(in->minis); in->minis = nullptr; }
     in->filho = false;
@@ -3108,7 +3163,7 @@ void Detach(HWND h, Info* in) {
     // peças órfãs desta janela na thread (moldura ou faixa de uma volta anterior, de outra cópia da DLL): somem junto
     EnumThreadWindows(GetCurrentThreadId(), [](HWND w, LPARAM owner) -> BOOL {
         wchar_t c[32] = {};
-        if (GetWindow(w, GW_OWNER) == (HWND)owner && GetClassNameW(w, c, 32) && (!wcscmp(c, L"MacJanelaCanto") || !wcscmp(c, L"MacJanelaBarra")))
+        if (GetWindow(w, GW_OWNER) == (HWND)owner && GetClassNameW(w, c, 32) && (!wcscmp(c, L"MacJanelaCanto") || !wcscmp(c, L"MacJanelaBarra") || !wcscmp(c, L"MacJanelaIsca")))
             DestroyWindow(w);
         return TRUE;
     }, (LPARAM)h);
