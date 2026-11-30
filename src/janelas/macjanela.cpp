@@ -164,6 +164,8 @@ struct Info {
     int faixaW = 0, faixaH = 0, faixaSrc = 0, faixaDst = 0, faixaTop = 0;
     std::vector<UINT32> imgFaixa;
     wchar_t faixaTitulo[256] = {};  // último título visto: mudar de título = trocar de aba ou a página carregou
+    unsigned faixaSig = 0;           // Edge: assinatura do que a faixa vai mostrar (foto + geometria das cópias); foto nova com a mesma assinatura = a troca ainda não estava desenhada
+    bool faixaRetry = false;         // Edge: já há uma segunda foto marcada para esta troca (relógio 13)
     DWORD faixaClique = 0;           // último clique numa janela filha (WM_PARENTNOTIFY): a cópia renova logo depois
     bool faixaMouse = false;         // o mouse está sobre a faixa (renova ao entrar, se a cópia já está velha)
     // Edge: o chamariz da foto (FotoDoApp). Enquanto a faixa some para o PrintWindow da janela inteira,
@@ -1743,7 +1745,11 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Info* in = (Info*)GetWindowLongPtrW(h, GWLP_USERDATA);
     {   // Edge: o OwnerProc avisou que a faixa mudou (clique, aba nova/fechada, título novo): renova já
         static UINT msgFaixa = RegisterWindowMessageW(L"MacJanelaFaixaSuja");
-        if (msgFaixa && m == msgFaixa) { SetTimer(h, 12, EhEdge() ? 50 : 150, nullptr); return 0; }  // Edge: 50 ms chegam (o PrintWindow força o desenho na hora; a foto só precisa da troca já processada)
+        if (msgFaixa && m == msgFaixa) {  // Edge: o clique (w=1) antecede a troca — foto aos 110 ms, já com a aba nova desenhada; título novo/filha criada chegam depois da troca — 25 ms chegam
+            if (EhEdge() && w == 1) SetTimer(h, 14, 110, nullptr);
+            else SetTimer(h, 12, EhEdge() ? 25 : 150, nullptr);
+            return 0;
+        }
     }
     switch (m) {
     case WM_NCHITTEST: {
@@ -1768,9 +1774,21 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (!in || LevarMenuDaSeta(in) || n > 40) { KillTimer(h, 9); RemovePropW(h, L"MacSetaMenu"); }
             return 0;
         }
-        if (w == 12) {  // Edge: a faixa mudou (aviso do OwnerProc): uma foto só, 50 ms depois do evento
-            KillTimer(h, 12);
-            if (in) MedirBarra(in);
+        if (w == 12 || w == 14) {  // Edge: a faixa mudou (aviso do OwnerProc): uma foto depois do evento
+            KillTimer(h, (UINT_PTR)w);
+            if (in) {
+                unsigned s0 = in->faixaSig;
+                MedirBarra(in);
+                // a foto pode ter apanhado a faixa antes de o app desenhar a troca (nada mudou): mais
+                // uma foto aos 130 ms, uma só — com o chamariz a esconder a troca da faixa, não se vê
+                if (EhEdge() && in->faixaSig == s0 && !in->faixaRetry) { in->faixaRetry = true; SetTimer(h, 13, 130, nullptr); }
+                else if (in->faixaSig != s0) in->faixaRetry = false;
+            }
+            return 0;
+        }
+        if (w == 13) {  // Edge: a segunda foto da mesma troca (ver os relógios 12/14)
+            KillTimer(h, 13);
+            if (in) { in->faixaRetry = false; MedirBarra(in); }
             return 0;
         }
         if (w == 11) {  // faixa filha com o mouse no grupo movido ou no ˅: refaz a foto (o realce do app aparece na cópia)
@@ -2437,6 +2455,36 @@ void MedirBarra(Info* in) {
                                         if (c >= tab0 + (int)(60 * sc)) cut = c;
                                     }
                                 }
+                                if (cut < 0) {
+                                    // aba inactiva: o corpo tem a cor do fundo (medido: dist 0) e a medida
+                                    // pela cor desiste — o grupo ficava só com o ˅ e o começo da aba (ícone
+                                    // e título) sumia debaixo dos botões do Mac. As abas têm todas a mesma
+                                    // largura: o corpo da aba activa é a única mancha comprida na linha do
+                                    // topo da foto e dá a largura desta; o conteúdo é a última tinta antes
+                                    // da zona do ×, com a mesma fórmula e os mesmos limites da cor
+                                    int yTopoI = y0 + (int)(5 * sc), runLen = 0, runCur = -1;
+                                    for (int x = x0; x < x1; x++) {
+                                        if (dist(at(x, yTopoI), bg) > 40) { if (runCur < 0) runCur = x; }
+                                        else if (runCur >= 0) { runLen = std::max(runLen, x - runCur); runCur = -1; }
+                                    }
+                                    if (runCur >= 0) runLen = std::max(runLen, x1 - runCur);
+                                    // aba fixada não tem título: sem tinta na zona do título (logo depois
+                                    // do ícone) a regra não se aplica — o desenho ali seria o da aba seguinte
+                                    bool temTitulo = false;
+                                    for (int x = tab0 + (int)(24 * sc); x < tab0 + (int)(44 * sc) && !temTitulo; x++)
+                                        for (int yy = y0 + (int)(2 * sc); yy < y0 + bh - (int)(2 * sc) && !temTitulo; yy++)
+                                            if (dist(at(x, yy), bg) > 40) temTitulo = true;
+                                    if (temTitulo && runLen >= (int)(170 * sc)) {
+                                        int tabFimI = tab0 + runLen, contI = -1;
+                                        for (int x = tab0; x < tabFimI - (int)(30 * sc); x++)
+                                            for (int yy = y0 + (int)(2 * sc); yy < y0 + bh - (int)(2 * sc); yy++)
+                                                if (dist(at(x, yy), bg) > 40) { contI = x; break; }
+                                        if (contI > 0) {
+                                            int c = std::min(contI + (int)(12 * sc), tabFimI - (int)(110 * sc));
+                                            if (c >= tab0 + (int)(60 * sc)) cut = c;
+                                        }
+                                    }
+                                }
                             }
                             int fim = cut > 0 ? cut : e0;  // sem a aba medida, o grupo é só o ˅ (como antes)
                             int cwE = fim - s0 + 1 + (int)(4 * sc);
@@ -2584,6 +2632,13 @@ void MedirBarra(Info* in) {
             if (in->chunkW != oldW || in->chunkDst != oldDst || in->chunkSrc != oldSrc || in->setaX != oldSeta[0] || in->setaY != oldSeta[1] ||
                 in->setaW != oldSeta[2] || in->setaH != oldSeta[3] || mudouRecusa || imgMudou ||
                 in->grW != oldGr[0] || in->grSrc != oldGr[1] || in->faixaW != oldFaixa) PlaceOverlay(in);
+            if (EhEdge()) {  // assinatura do que a faixa vai mostrar: os relógios 12/14 comparam antes/depois para saber se a foto apanhou a troca já desenhada
+                unsigned sg = 2166136261u;
+                auto mix = [&sg](unsigned v) { sg = (sg ^ v) * 16777619u; };
+                mix((unsigned)in->faixaSrc); mix((unsigned)in->faixaW); mix((unsigned)in->chunkSrc); mix((unsigned)in->chunkDst); mix((unsigned)in->chunkW);
+                for (int y = y0 + 2; y < y0 + bh - 2; y += 3) for (int x = x0; x < x1; x += 7) mix(at(x, y));
+                in->faixaSig = sg;
+            }
         }
     }
     SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
@@ -2725,11 +2780,12 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
     // 50 ms depois (a foto é por evento, nunca por relógio; o relógio 1 fica de reserva)
     if (in && EhEdge() && in->faixaW) {
         bool ev = m == WM_SETTEXT;
-        if (m == WM_PARENTNOTIFY) { UINT e2 = LOWORD(w); ev = e2 == WM_LBUTTONDOWN || e2 == WM_MBUTTONDOWN || e2 == WM_RBUTTONDOWN || e2 == WM_CREATE || e2 == WM_DESTROY; }
+        bool cliqueFilha = false;  // clique numa filha: chega ANTES de o app processar a troca (a foto dele espera mais, ver o OverlayProc)
+        if (m == WM_PARENTNOTIFY) { UINT e2 = LOWORD(w); ev = e2 == WM_LBUTTONDOWN || e2 == WM_MBUTTONDOWN || e2 == WM_RBUTTONDOWN || e2 == WM_CREATE || e2 == WM_DESTROY; cliqueFilha = e2 == WM_LBUTTONDOWN || e2 == WM_MBUTTONDOWN || e2 == WM_RBUTTONDOWN; }
         if (ev) {
             in->faixaClique = GetTickCount();
             static UINT msgFaixa = RegisterWindowMessageW(L"MacJanelaFaixaSuja");
-            if (msgFaixa && in->overlay) PostMessageW(in->overlay, msgFaixa, 0, 0);
+            if (msgFaixa && in->overlay) PostMessageW(in->overlay, msgFaixa, cliqueFilha ? 1 : 0, 0);
         }
     }
     if (m == WM_PAINT && GetPropW(h, L"MacJanelaPintando") == (HANDLE)1) {  // pintou: aparece em ~2 quadros (só a 1ª pintura conta)
