@@ -159,6 +159,13 @@ struct Info {
     // direita: uma cópia vai para lá (10 pt da borda) e o original fica debaixo da faixa da direita (PatchR)
     int grW = 0, grH = 0, grSrc = 0, grTop = 0;
     std::vector<UINT32> imgGrupoR;
+    // Edge (sem o gancho e sem a linha das abas na superfície D3D): cópia crua e sem deslocar da faixa das
+    // abas, desenhada no lugar dela mesma; o clique atravessa a faixa (HTTRANSPARENT) e chega no app ali
+    int faixaW = 0, faixaH = 0, faixaSrc = 0, faixaDst = 0, faixaTop = 0;
+    std::vector<UINT32> imgFaixa;
+    wchar_t faixaTitulo[256] = {};  // último título visto: mudar de título = trocar de aba ou a página carregou
+    DWORD faixaClique = 0;           // último clique numa janela filha (WM_PARENTNOTIFY): a cópia renova logo depois
+    bool faixaMouse = false;         // o mouse está sobre a faixa (renova ao entrar, se a cópia já está velha)
     DWORD recapAte = 0;
     bool recapOn = false;        // o relógio 11 (refazer a foto) está correndo
     // Chrome com o gancho: o ˅ da busca de abas (TabStripComboButton) na ponta DIREITA da linha, como no Chrome do Mac.
@@ -500,6 +507,7 @@ float PatchR(Info* in) {  // a medida do app, quando já se sabe (e o grupo leva
     return b;
 }
 RECT BarRect(Info* in);
+static bool EhEdge();  // definido junto da FotoDoApp; o OverlayProc (antes dele) também o consulta
 
 // Apps do Windows (barra de título padrão, mais alta que a do Mac): os botões 4 pt mais para dentro; na medida do
 // Mac eles pareciam colados na borda (Reddit, 20/11/2026). Os apps do WacOS, barras próprias e o Leopard ficam como estão.
@@ -766,6 +774,20 @@ void Paint(Info* in) {
                         rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(dx + 1, dy + 1, dx + iw / sc - 1, dy + ih / sc - 1), 6, 6), b);
                     }
                 };
+                if (in->faixaW > 0 && in->imgFaixa.size() == (size_t)in->faixaW * in->faixaH) {  // a faixa das abas do Edge, no lugar dela
+                    // o começo não se desenha: debaixo dos botões do Mac e da cópia do ˅ (a 1ª aba sairia cortada a meio)
+                    int clip = in->chunkW > 0 ? in->chunkDst + in->chunkW + (int)(4 * sc) : in->faixaDst;
+                    int sx = std::max(0, clip - in->faixaDst), dw = in->faixaW - sx;
+                    if (dw > 0) {
+                        ID2D1Bitmap* bm = nullptr;
+                        D2D1_BITMAP_PROPERTIES bp = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96 * sc, 96 * sc);
+                        if (SUCCEEDED(rt->CreateBitmap(D2D1::SizeU(in->faixaW, in->faixaH), in->imgFaixa.data(), in->faixaW * 4, bp, &bm))) {
+                            float dx = ox + (in->faixaDst + sx) / sc, dy = oy + in->faixaTop / sc;
+                            rt->DrawBitmap(bm, D2D1::RectF(dx, dy, dx + dw / sc, dy + in->faixaH / sc), 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1::RectF((float)sx, 0.f, (float)(sx + dw), (float)in->faixaH));
+                            bm->Release();
+                        }
+                    }
+                }
                 if (in->chunkW > 0) img(in->imgGrupo, in->chunkW, in->chunkH, ox + in->chunkDst / sc, oy + in->chunkTop / sc);
                 if (in->setaW > 0) img(in->imgSeta, in->setaW, in->setaH, W - 8 - in->setaW / sc, oy + in->setaY / sc, in->sobre == 2);
                 if (in->grW > 0) img(in->imgGrupoR, in->grW, in->grH, W - 10 - in->grW / sc, oy + in->grTop / sc, in->sobre == 3);
@@ -1712,6 +1734,10 @@ void ArrastaJanela(HWND h, POINT pt) {
 
 LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Info* in = (Info*)GetWindowLongPtrW(h, GWLP_USERDATA);
+    {   // Edge: o OwnerProc avisou que a faixa mudou (clique, aba nova/fechada, título novo): renova já
+        static UINT msgFaixa = RegisterWindowMessageW(L"MacJanelaFaixaSuja");
+        if (msgFaixa && m == msgFaixa) { SetTimer(h, 12, 150, nullptr); return 0; }
+    }
     switch (m) {
     case WM_NCHITTEST: {
         if (!in) break;
@@ -1735,8 +1761,16 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (!in || LevarMenuDaSeta(in) || n > 40) { KillTimer(h, 9); RemovePropW(h, L"MacSetaMenu"); }
             return 0;
         }
+        if (w == 12) {  // Edge: a faixa mudou (aviso do OwnerProc): uma foto só, 150 ms depois do evento
+            KillTimer(h, 12);
+            if (in) MedirBarra(in);
+            return 0;
+        }
         if (w == 11) {  // faixa filha com o mouse no grupo movido ou no ˅: refaz a foto (o realce do app aparece na cópia)
-            if (!in || (!in->sobre && (int)(GetTickCount() - in->recapAte) > 0)) { KillTimer(h, 11); if (in) in->recapOn = false; return 0; }
+            // Edge: cada foto esconde a faixa por ~25 ms e a faixa a piscar era a queixa: aqui não se refotografa;
+            // a cópia da faixa renova nos eventos do relógio 1 (título, clique nas filhas, entrada do mouse)
+            if (!in || EhEdge()) { KillTimer(h, 11); if (in) in->recapOn = false; return 0; }
+            if (!in->sobre && (int)(GetTickCount() - in->recapAte) > 0) { KillTimer(h, 11); in->recapOn = false; return 0; }
             if (in->sobre) in->recapAte = GetTickCount() + 400;  // e mais uma vez logo depois de sair (o realce apaga)
             MedirBarra(in);
             return 0;
@@ -1762,7 +1796,24 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     SetWindowPos(in->overlay, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 // onde ficam os botões: logo ao pegar a janela, depois de mudar de tamanho/ativar, e a cada 8 s ativa
                 // (um grupo de abas novo no Chrome). A foto da faixa de cima custa alguns ms; não mais que isso.
-                if (!in->layoutAt || (in->active && GetTickCount() - in->layoutAt > 8000u)) MedirBarra(in);
+                if (!in->layoutAt || (in->active && GetTickCount() - in->layoutAt > 8000u && !EhEdge())) MedirBarra(in);  // no Edge a volta de 8 s não corre: cada foto pisca a faixa (a cópia renova nos eventos, abaixo)
+                // Edge: a cópia da faixa das abas envelhece sem o layout mudar, mas cada foto esconde a faixa por
+                // ~25 ms — renovar por relógio fazia a faixa piscar sem parar com a janela à frente. Renova só
+                // quando algo muda mesmo: o título da janela (troca de aba, página a carregar), um clique numa
+                // filha (WM_PARENTNOTIFY, ver o OwnerProc) ou o mouse a entrar numa cópia já velha (20 s)
+                if (EhEdge() && in->faixaW) {
+                    wchar_t tit[256] = {};
+                    GetWindowTextW(in->owner, tit, 256);
+                    bool titMudou = in->faixaTitulo[0] && lstrcmpW(tit, in->faixaTitulo) != 0;
+                    lstrcpynW(in->faixaTitulo, tit, 256);
+                    bool clique = in->faixaClique && (int)(GetTickCount() - in->faixaClique) > 150;
+                    if (clique) in->faixaClique = 0;
+                    POINT c; GetCursorPos(&c); RECT r = BarRect(in);
+                    bool dentro = PtInRect(&r, c) != FALSE;
+                    bool entrou = dentro && !in->faixaMouse && (int)(GetTickCount() - in->layoutAt) > 20000;
+                    in->faixaMouse = dentro;
+                    if (titMudou || clique || entrou) MedirBarra(in);
+                }
             } else SampleCaption(in);
             UpdateShadow(in);
             // logo depois de aparecer ou ativar: relê a cada quadro até a cor firmar; depois, devagar
@@ -2041,6 +2092,11 @@ void SampleBar(Info* in) {
     }
     SelectObject(mem, old); DeleteObject(bmp); DeleteDC(mem); ReleaseDC(nullptr, screen);
     UINT32 left = count.empty() ? right : std::max_element(count.begin(), count.end(), [](auto& a, auto& b) { return a.second < b.second; })->first;
+    // Edge: a leitura da esquerda cai em cima da 1ª aba (logo depois dos botões do Mac fica a aba, não o
+    // fundo): com a 1ª aba ativa, a faixa inteira saía da cor dela, e a cópia do ˅ (que traz o fundo de
+    // verdade) virava uma caixa escura no meio. O fundo da faixa é o fundo da linha das abas, que se lê
+    // onde não há abas: o trecho vazio antes dos botões do app, o mesmo da direita
+    if (EhEdge()) left = right;
     barH = std::clamp(barH, (int)(30 * sc), (int)(48 * sc));  // mínimo 30 pt: a barra preta do Discord media 20 e a faixa não cobria o pé dos botões dele
     in->barCor = barH;
     if (in->barGlyph) barH = in->barGlyph;  // a medida pelos botões do app vale mais (MedirBarra)
@@ -2103,9 +2159,25 @@ void MedirSeta(Info* in, AT at, DI dist, UINT32 bg, int x0, int x1, int y0, int 
 // janela inteira trazia as bolinhas e a faixa por cima do que está embaixo (o ˅ do Chrome, os ícones a mover). O
 // Chromium desenha tudo numa filha do processo da GPU ("Intermediate D3D Window"); a foto é dela, posta no lugar dela
 // dentro da janela. Sem essa filha (ou sem a faixa filha), a foto da janela inteira, como antes.
+// Edge (msedge.exe): a superfície da janela "Intermediate D3D Window" NÃO contém a faixa das abas — no
+// PrintWindow dela as ~35 linhas de cima vêm pretas e a faixa só existe na apresentação da janela principal
+// (medido em 30/11/2026; no Chrome a mesma superfície traz a faixa inteira). Com a foto da D3D, a MedirBarra
+// lê preto na faixa, os grupos não medem e as abas somem debaixo da nossa faixa. Só para o Edge, a foto é a
+// da janela inteira (o caminho de baixo, que esconde a faixa durante a foto), como nos apps sem a janela D3D.
+static bool EhEdge() {
+    static int e = -1;
+    if (e < 0) {
+        wchar_t p[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, p, MAX_PATH);
+        const wchar_t* base = p;
+        for (const wchar_t* s = p; *s; s++) if (*s == L'\\' || *s == L'/') base = s + 1;
+        e = lstrcmpiW(base, L"msedge.exe") == 0 ? 1 : 0;
+    }
+    return e == 1;
+}
 BOOL FotoDoApp(Info* in, HDC mdc, const RECT& wr, int W, int H) {
     HWND h = in->owner;
-    if (in->filho) {
+    if (in->filho && !EhEdge()) {
         struct B { HWND achou; int area; } b{ nullptr, 0 };
         EnumChildWindows(h, [](HWND c, LPARAM l) -> BOOL {
             auto* b = (B*)l;
@@ -2230,12 +2302,29 @@ void MedirBarra(Info* in) {
                 }
             }
             if (pr > 0 && std::fabs(pr - in->patchR) >= 1) { in->patchR = pr; g_ultimoPatch = pr; PlaceOverlay(in); }
+            // Edge (sem o gancho): a altura da faixa é a da linha das abas na foto, fixada no barGlyph (que o
+            // SampleBar prefere à medida pela cor). Pela cor, a varredura lia a própria faixa já desenhada e
+            // confirmava a altura errada para sempre: com a faixa escondida na troca da DLL ela atravessou o
+            // fundo uniforme do app e bateu no teto de 48 pt, e a correcção pelos botões nunca dispara no Edge.
+            // A coluna de medida é a última antes dos botões do app: fundo da linha das abas até outra cor
+            if (EhEdge() && in->patchR > 0) {
+                int cx = x1 - (int)(in->patchR * sc) - (int)(4 * sc), sh = 0;
+                for (int y = ya; y <= std::min(H - 1, y0 + (int)(50 * sc)); y++)
+                    if (dist(at(cx, y), bg) > 40) { sh = y - y0; break; }
+                if (sh >= (int)(24 * sc) && sh <= (int)(46 * sc)) {
+                    bool mudou = sh != in->barGlyph || sh != in->barH;
+                    in->barGlyph = sh; in->barH = sh; bh = sh;
+                    yb = std::min(H, y0 + bh - (int)(3 * sc));
+                    if (mudou) PlaceOverlay(in);
+                }
+            }
             // (3) sem o gancho (a barra é a página do app): o grupo de ícones que começa debaixo dos botões do Mac e
             // termina num vão de 24 pt anda para depois deles, se lá estiver vazio
-            int oldW = in->chunkW, oldDst = in->chunkDst, oldSrc = in->chunkSrc, oldSeta[4] = { in->setaX, in->setaY, in->setaW, in->setaH };
+            int oldW = in->chunkW, oldDst = in->chunkDst, oldSrc = in->chunkSrc, oldSeta[4] = { in->setaX, in->setaY, in->setaW, in->setaH }, oldFaixa = in->faixaW;
             int oldGr[2] = { in->grW, in->grSrc };
             in->grW = 0;
             in->chunkW = 0;
+            in->faixaW = 0;
             // sem os três botões do app medidos, a faixa da direita cobriria uma largura chutada: também recusa
             bool recusa = in->patchR <= 0;
             int porque = recusa ? 1 : 0;  // MacJanelaRecusa: 1 botões do app não medidos, 2 desenho do app debaixo dos botões do Mac
@@ -2247,7 +2336,76 @@ void MedirBarra(Info* in) {
                 auto ink = [&](int x) { for (int y = ba; y < bb; y++) if (dist(at(x, y), bg) > 40) return true; return false; };
                 int lights = (int)(PatchL(in) * sc), s0 = -1;
                 for (int x = x0 + 1; x < std::min(x1, x0 + lights); x++) if (ink(x)) { s0 = x; break; }
-                if (s0 >= 0) {
+                if (EhEdge()) {
+                    // Edge (a foto é a da janela inteira, ver FotoDoApp): o grupo da esquerda é só o botão das
+                    // abas (o ˅), separado da 1ª aba por um vão de poucos px: a regra geral (vão de 24 pt)
+                    // fundia os dois num grupo só e a sobra recusava a faixa. As abas não andam de lugar:
+                    // uma cópia crua e sem deslocar (a faixa) desenha a linha no sítio dela, e o clique
+                    // continua a atravessar a faixa para o app nas coordenadas de verdade
+                    int faixaSrcE = -1;
+                    if (s0 >= 0) {
+                        int needE = std::max(2, (int)(2 * sc)), e0 = s0, gap = 0;
+                        for (int x = s0; x < std::min(x1, s0 + (int)(64 * sc)); x++) { if (ink(x)) { e0 = x; gap = 0; } else if (++gap >= needE) break; }
+                        if (e0 - s0 + 1 <= (int)(64 * sc)) {
+                            float lx0, lp, lr; LightsLayout(in, lx0, lp, lr);
+                            int srcE = std::max(x0, s0 - (int)(2 * sc)), dstE = x0 + (int)((lx0 + 2 * lp + lr + 16) * sc) - (s0 - srcE);
+                            int tab0 = -1;  // a 1ª aba, logo depois do vão do ˅
+                            for (int x = e0 + 1; x < x1; x++) if (ink(x)) { tab0 = x; break; }
+                            // o grupo leva também o começo da 1ª aba (ícone e título): sem isso ela fica debaixo
+                            // dos botões do Mac e da cópia do ˅ e some, ou fica ilegível (queixa de 30/11/2026).
+                            // O corte cai no meio do corpo da aba, uma cor só: a costura com a cópia sem deslocar
+                            // não se vê. O fim da aba (o ×) fica fora do grupo, na cópia sem deslocar, clicável
+                            int cut = -1;
+                            if (tab0 > 0) {
+                                // a cor do corpo da aba: a mais comum no topo dela
+                                std::vector<std::pair<UINT32, int>> cb;
+                                for (int yy = y0 + (int)(3 * sc); yy < y0 + (int)(10 * sc); yy++)
+                                    for (int xx = tab0 + (int)(4 * sc); xx < tab0 + (int)(60 * sc); xx++) {
+                                        UINT32 v = at(xx, yy);
+                                        auto it = std::find_if(cb.begin(), cb.end(), [&](auto& p) { return p.first == v; });
+                                        if (it == cb.end()) { if (cb.size() < 64) cb.push_back({ v, 1 }); } else it->second++;
+                                    }
+                                UINT32 corpo = cb.empty() ? bg : std::max_element(cb.begin(), cb.end(), [](auto& a, auto& b) { return a.second < b.second; })->first;
+                                if (dist(corpo, bg) > 40) {
+                                    int yTopo = y0 + (int)(5 * sc), tabFim = -1, blank = 0;
+                                    for (int x = tab0; x < x1; x++) {
+                                        if (dist(at(x, yTopo), corpo) <= 40) { tabFim = x; blank = 0; }
+                                        else if (tabFim >= 0 && ++blank > (int)(2 * sc)) break;
+                                        else if (tabFim < 0 && x - tab0 > (int)(10 * sc)) break;
+                                    }
+                                    // o último desenho dentro da aba (ícone, letras), fora a zona do × (os últimos 30 pt)
+                                    int cont = -1;
+                                    if (tabFim > 0) for (int x = tab0; x < tabFim - (int)(30 * sc); x++)
+                                        for (int yy = y0 + (int)(2 * sc); yy < y0 + bh - (int)(2 * sc); yy++)
+                                            if (dist(at(x, yy), corpo) > 40 && dist(at(x, yy), bg) > 40) { cont = x; break; }
+                                    // depois do corte têm de sobrar ~110 pt de corpo: é o que a cópia sem deslocar
+                                    // "salta" (o deslocamento do grupo) sem engolir o × nem a curva do fim da aba
+                                    if (cont > 0 && tabFim - tab0 >= (int)(170 * sc)) {
+                                        int c = std::min(cont + (int)(12 * sc), tabFim - (int)(110 * sc));
+                                        if (c >= tab0 + (int)(60 * sc)) cut = c;
+                                    }
+                                }
+                            }
+                            int fim = cut > 0 ? cut : e0;  // sem a aba medida, o grupo é só o ˅ (como antes)
+                            int cwE = fim - s0 + 1 + (int)(4 * sc);
+                            int gt = INT_MAX, gb = -1;
+                            for (int yy = ya; yy <= std::min(yb, H - 1); yy++)
+                                for (int xx = s0; xx <= fim; xx++) if (dist(at(xx, yy), bg) > 40) { gt = std::min(gt, yy); gb = yy; break; }
+                            // com a aba no grupo, o desenho dela encosta no pé da faixa (a aba ativa funde-se com a
+                            // barra de ferramentas): o gb no pé não recusa, a cópia corta na altura da faixa (tb)
+                            if (gb >= 0 && (cut > 0 || gb < yb)) {
+                                int ta = std::max(y0 + 1, gt - (int)(2 * sc)), tb = std::min(y0 + bh, gb + 1 + (int)(2 * sc));
+                                if (tb > ta && dstE + cwE < x1) { in->chunkW = cwE; in->chunkH = tb - ta; in->chunkSrc = srcE - x0; in->chunkDst = dstE - x0; in->chunkTop = ta - y0; }
+                            }
+                            if (tab0 > 0) faixaSrcE = std::max(x0, (cut > 0 ? cut : tab0) - (int)(2 * sc));
+                        }
+                    }
+                    if (faixaSrcE < 0) faixaSrcE = x0 + lights;  // sem o botão medido: a cópia começa depois dos botões do Mac
+                    int fx1 = x1 - (int)(in->patchR * sc);
+                    if (in->patchR > 0 && fx1 - faixaSrcE > (int)(40 * sc)) {
+                        in->faixaSrc = faixaSrcE - x0; in->faixaDst = in->faixaSrc; in->faixaTop = 0; in->faixaH = bh; in->faixaW = fx1 - faixaSrcE;
+                    }
+                } else if (s0 >= 0) {
                     int need = (int)(24 * sc), e0 = s0, gap = 0, x = s0;
                     for (; x < std::min(x1, x0 + (int)(220 * sc)); x++) { if (ink(x)) { e0 = x; gap = 0; } else if (++gap >= need) break; }
                     int cw = e0 - s0 + 1 + (int)(4 * sc);  // com uma folga em volta
@@ -2280,13 +2438,13 @@ void MedirBarra(Info* in) {
                 for (int y = ya; y < yb && !sobra && sw > 0; y++) {
                     int n = 0, fora = 0;
                     for (int x = x0 + 2; x < pl; x++)
-                        if (dist(at(x, y), bg) > 40) { n++; if (!in->chunkW || x < x0 + in->chunkSrc || x >= x0 + in->chunkSrc + in->chunkW || y < y0 + in->chunkTop || y >= y0 + in->chunkTop + in->chunkH) { if (!fora) px1 = x - x0, py1 = y - y0; fora++; } }
+                        if (dist(at(x, y), bg) > 40) { n++; bool noGrupo = !in->chunkW || x < x0 + in->chunkSrc || x >= x0 + in->chunkSrc + in->chunkW || y < y0 + in->chunkTop || y >= y0 + in->chunkTop + in->chunkH; bool naFaixa = in->faixaW && x >= x0 + in->faixaDst && x < x0 + in->faixaDst + in->faixaW && y >= y0 + in->faixaTop && y < y0 + in->faixaTop + in->faixaH; if (noGrupo && !naFaixa) { if (!fora) px1 = x - x0, py1 = y - y0; fora++; } }
                     if (fora && n * 10 < sw * 8) sobra = true;
                 }
                 // (5) o grupo do app logo antes dos botões do Windows vai para a borda direita (só com a faixa filha,
                 // que desenha a cópia): o que estiver até 80 pt antes da faixa da direita, até um vão de 24 pt, no
                 // máximo 200 pt, inteiro dentro da barra
-                if (in->filho && in->patchR > 0) {
+                if (in->filho && in->patchR > 0 && !EhEdge()) {  // no Edge o grupo da direita já está na cópia da faixa
                     int pr0 = x1 - (int)(in->patchR * sc), e1 = -1, need = (int)(24 * sc);
                     for (int x = pr0 - 1; x > std::max(x0 + lights, pr0 - (int)(80 * sc)); x--) if (ink(x)) { e1 = x; break; }
                     if (e1 >= 0) {
@@ -2339,9 +2497,33 @@ void MedirBarra(Info* in) {
                     }
                     if (n != v) { v.swap(n); imgMudou = true; }
                 };
-                copia(in->imgGrupo, x0 + in->chunkSrc, y0 + in->chunkTop, in->chunkW, in->chunkH);
+                // Edge: também o grupo vai cru (o corpo da aba, pouco mais claro que o fundo, saía lavado pela chave)
+                if (EhEdge()) {
+                    std::vector<UINT32> cruaG;
+                    if (in->chunkW > 0 && in->chunkH > 0) {
+                        cruaG.resize((size_t)in->chunkW * in->chunkH);
+                        for (int y = 0; y < in->chunkH; y++) for (int x = 0; x < in->chunkW; x++) {
+                            int X = std::clamp(x0 + in->chunkSrc + x, 0, W - 1), Y = std::clamp(y0 + in->chunkTop + y, 0, H - 1);
+                            cruaG[(size_t)y * in->chunkW + x] = 0xFF000000u | (px[(size_t)Y * W + X] & 0xFFFFFF);
+                        }
+                    }
+                    if (cruaG != in->imgGrupo) { in->imgGrupo.swap(cruaG); imgMudou = true; }
+                } else copia(in->imgGrupo, x0 + in->chunkSrc, y0 + in->chunkTop, in->chunkW, in->chunkH);
                 copia(in->imgSeta, x0 + in->setaX, y0 + in->setaY, in->setaW, in->setaH);
                 copia(in->imgGrupoR, x0 + in->grSrc, y0 + in->grTop, in->grW, in->grH);
+                // Edge: a cópia da faixa das abas é crua (opaca). Pela chave de alfa do copia() o corpo da aba,
+                // pouco mais claro que o fundo da linha, saía meio transparente e a aba não se lia
+                if (EhEdge()) {
+                    std::vector<UINT32> crua;
+                    if (in->faixaW > 0 && in->faixaH > 0) {
+                        crua.resize((size_t)in->faixaW * in->faixaH);
+                        for (int y = 0; y < in->faixaH; y++) for (int x = 0; x < in->faixaW; x++) {
+                            int X = std::clamp(x0 + in->faixaSrc + x, 0, W - 1), Y = std::clamp(y0 + in->faixaTop + y, 0, H - 1);
+                            crua[(size_t)y * in->faixaW + x] = 0xFF000000u | (px[(size_t)Y * W + X] & 0xFFFFFF);
+                        }
+                    }
+                    if (crua != in->imgFaixa) { in->imgFaixa.swap(crua); imgMudou = true; }
+                }
             }
             if (g_lpSlot) recusa = false, porque = 0;  // Chrome com o gancho: o espaço é aberto pelo próprio Chrome
             SetPropW(h, L"MacJanelaRecusa", (HANDLE)(INT_PTR)(recusa ? porque : 0));
@@ -2349,7 +2531,7 @@ void MedirBarra(Info* in) {
             in->recusa = recusa;
             if (in->chunkW != oldW || in->chunkDst != oldDst || in->chunkSrc != oldSrc || in->setaX != oldSeta[0] || in->setaY != oldSeta[1] ||
                 in->setaW != oldSeta[2] || in->setaH != oldSeta[3] || mudouRecusa || imgMudou ||
-                in->grW != oldGr[0] || in->grSrc != oldGr[1]) PlaceOverlay(in);
+                in->grW != oldGr[0] || in->grSrc != oldGr[1] || in->faixaW != oldFaixa) PlaceOverlay(in);
         }
     }
     SelectObject(mdc, old); DeleteObject(bmp); DeleteDC(mdc);
@@ -2485,6 +2667,19 @@ bool ClampTopDrag(HWND h, RECT* r) {
 
 LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR ref) {
     Info* in = (Info*)ref;
+    // Edge: um clique numa filha (a superfície D3D recebe os cliques das abas), uma filha criada ou
+    // destruída (aba nova, aba fechada) ou o título novo (WM_SETTEXT: troca de aba pelo teclado, página
+    // a carregar) mudam a faixa sem mudar o layout: anota a hora e avisa a faixa, que renova a cópia
+    // 150 ms depois (a foto é por evento, nunca por relógio; o relógio 1 fica de reserva)
+    if (in && EhEdge() && in->faixaW) {
+        bool ev = m == WM_SETTEXT;
+        if (m == WM_PARENTNOTIFY) { UINT e2 = LOWORD(w); ev = e2 == WM_LBUTTONDOWN || e2 == WM_MBUTTONDOWN || e2 == WM_RBUTTONDOWN || e2 == WM_CREATE || e2 == WM_DESTROY; }
+        if (ev) {
+            in->faixaClique = GetTickCount();
+            static UINT msgFaixa = RegisterWindowMessageW(L"MacJanelaFaixaSuja");
+            if (msgFaixa && in->overlay) PostMessageW(in->overlay, msgFaixa, 0, 0);
+        }
+    }
     if (m == WM_PAINT && GetPropW(h, L"MacJanelaPintando") == (HANDLE)1) {  // pintou: aparece em ~2 quadros (só a 1ª pintura conta)
         SetPropW(h, L"MacJanelaPintando", (HANDLE)2);
         SetTimer(h, 0x4D50, 34, UncloakShown);
