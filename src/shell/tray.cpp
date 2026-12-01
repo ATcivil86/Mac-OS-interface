@@ -34,9 +34,12 @@ static HWND ExplorerTray() {
 }
 
 static int Find(const NotifyIconData32& n) {
+    // com NIF_GUID o Windows identifica o ícone só pelo GUID: dois ícones de GUIDs diferentes na mesma janela e com o
+    // mesmo uid (quase sempre 0) se confundiam e um apagava o outro
+    const bool byGuid = (n.uFlags & NIF_GUID) && n.guidItem != GUID{};
     for (int i = 0; i < (int)tray::icons.size(); i++) {
         auto& c = tray::icons[i];
-        if ((n.uFlags & NIF_GUID) && n.guidItem != GUID{} && c.guid == n.guidItem) return i;
+        if (byGuid) { if (c.guid == n.guidItem) return i; continue; }
         if (c.hwnd == (HWND)(ULONG_PTR)n.hWnd && c.uid == n.uID) return i;
     }
     return -1;
@@ -73,13 +76,24 @@ static BOOL OnNotify(DWORD msg, const NotifyIconData32& n) {
     int i = Find(n);
     auto& v = tray::icons;
     switch (msg) {
-    case NIM_ADD:
+    case NIM_MODIFY:
+        // MODIFY de um ícone que não temos: entra como ADD. Antes voltava FALSE, mas a barra do Windows (escondida,
+        // Forward) conhece o ícone e responde TRUE, então o app nunca mandava o ADD de novo e o ícone não aparecia
+        // na lista ("<"): os que já estavam na barra do Windows antes do Shell e não respondem ao TaskbarCreated
+        // (o docs\estudo-bandeja.md conta com isso: "só aparecem quando o app atualizar o ícone")
+        if (i < 0 && !((n.uFlags & NIF_ICON) && n.hIcon && IsWindow((HWND)(ULONG_PTR)n.hWnd))) return FALSE;
         if (i >= 0) { Apply(v[i], n); break; }
+        [[fallthrough]];
+    case NIM_ADD:
+        if (i >= 0) {  // o mesmo GUID de novo (o app reabriu): fica com a janela e o uid novos, senão o clique ia à morta
+            v[i].hwnd = (HWND)(ULONG_PTR)n.hWnd; v[i].uid = n.uID;
+            Apply(v[i], n);
+            break;
+        }
         { TrayIcon c; c.hwnd = (HWND)(ULONG_PTR)n.hWnd; c.uid = n.uID; Apply(c, n); v.push_back(c);
           wchar_t cls[64] = {}; GetClassNameW(c.hwnd, cls, 64);
-          Log(L"bandeja: + %ls uid %u guid %08lX tip \"%ls\"", cls, c.uid, c.guid.Data1, c.tip.c_str()); }
+          Log(L"bandeja: + %ls uid %u guid %08lX tip \"%ls\"%ls", cls, c.uid, c.guid.Data1, c.tip.c_str(), msg == NIM_MODIFY ? L" (pelo MODIFY)" : L""); }
         break;
-    case NIM_MODIFY: if (i < 0) return FALSE; Apply(v[i], n); break;
     case NIM_DELETE:
         if (i < 0) return FALSE;
         if (v[i].icon) DestroyIcon(v[i].icon);
@@ -216,6 +230,23 @@ void tray::Keepalive() {
     }
     if (g_tray && FindWindowW(L"Shell_TrayWnd", nullptr) != g_tray)
         SetWindowPos(g_tray, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    // ícones de janelas que morreram sem NIM_DELETE (app fechado à força, ou o DELETE foi à barra do Windows): antes
+    // só saíam ao clicar neles e ficavam na lista como fantasmas. A cada 2 s.
+    static DWORD limpezaAt;
+    if (g_tray && GetTickCount() - limpezaAt > 2000) {
+        limpezaAt = GetTickCount();
+        size_t antes = icons.size();
+        for (size_t k = icons.size(); k-- > 0;)
+            if (!IsWindow(icons[k].hwnd)) {
+                if (icons[k].icon) DestroyIcon(icons[k].icon);
+                icons.erase(icons.begin() + k);
+            }
+        if (icons.size() != antes) {
+            Log(L"bandeja: %zu ícone(s) de janela fechada removido(s)", antes - icons.size());
+            if (g_changed) g_changed();
+            ilha::PrivacidadeMudou();
+        }
+    }
 }
 
 static void SendIcon(const TrayIcon& c, UINT ev, POINT pt) {
