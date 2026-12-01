@@ -493,7 +493,7 @@ void LerStatus(Status& st) {
         }
         st.ssid.clear();
         st.wifiOn = st.wlan && WifiName(st.ssid);
-        // cabo ligado (placa Ethernet com rede)? Aí o Wi-Fi desconectado não aparece na barra
+        // cabo ligado (placa Ethernet com rede)? Aí, com o Wi-Fi desconectado, a barra mostra o ícone de Ethernet
         st.wired = false;
         ULONG sz = 16 * 1024;
         std::vector<BYTE> buf(sz);
@@ -1756,10 +1756,12 @@ void Render() {
         }
     };
     if (!batteries.empty()) drawBluetooth();
-    // como no Mac: só quem tem Wi-Fi; no cabo, o Wi-Fi desconectado não aparece
-    if (g_st.wlan && (g_st.wifiOn || !g_st.wired) && shell::Setting(L"barra_wifi", L"1") == L"1") {
+    // o ícone de rede aparece sempre com "Mostrar na Barra de Menus" ligado: antes sumia no cabo com o Wi-Fi desconectado
+    // e em quem não tem placa Wi-Fi, e não havia ícone de Ethernet. Wi-Fi conectado > cabo (Ethernet) > Wi-Fi riscado.
+    if (shell::Setting(L"barra_wifi", L"1") == L"1") {
         auto bx = slot(18, K_NET, 0);
-        if (!sym(g_st.wifiOn ? L"wifi" : L"wifi.slash", bx, 14)) rt->DrawTextW(L"", 1, g_tfIcon, bx, br);
+        if (g_st.wired && !g_st.wifiOn) rt->DrawTextW(L"\xE839", 1, g_tfIcon, bx, br);  // Ethernet (Segoe Fluent Icons e MDL2 Assets)
+        else if (!sym(g_st.wifiOn ? L"wifi" : L"wifi.slash", bx, 14)) rt->DrawTextW(L"\xE701", 1, g_tfIcon, bx, br);
     }
     if (g_st.batt && shell::Setting(L"barra_bateria", L"1") == L"1") {
         const wchar_t* name = g_st.charging ? L"battery.100percent.bolt" : g_st.pct > 87 ? L"battery.100percent" : g_st.pct > 62 ? L"battery.75percent"
@@ -2262,8 +2264,9 @@ void Click(D2D1_POINT_2F p, bool right) {
     case K_STATS: shell::OpenMonitor(); break;  // issue #44: o uso do sistema abre o Monitor de Atividade
     case K_NET: {
         std::wstring ssid = g_st.ssid.empty() ? Tr(L"Conectado") : g_st.ssid;  // sem a permissão de localização o nome não vem
-        bool wifi = g_st.wifiOn;
-        ShowAt(hit, { I(wifi ? L"Wi-Fi: " + ssid : L"Ethernet", 0, true), Sep(), I(Tr(L"Ajustes de Rede…"), 1) }, [](int) { Open(L"ms-settings:network"); });
+        // o ícone agora aparece também sem conexão nenhuma: aí o menu diz que o Wi-Fi não está conectado
+        std::wstring top = g_st.wifiOn ? L"Wi-Fi: " + ssid : g_st.wired ? std::wstring(L"Ethernet") : std::wstring(L"Wi-Fi: ") + Tr(L"Não conectado");
+        ShowAt(hit, { I(top, 0, true), Sep(), I(Tr(L"Ajustes de Rede…"), 1) }, [](int) { Open(L"ms-settings:network"); });
         break;
     }
     case K_SOUND: {  // menu "Som" do Mac (som.cpp): volume, saídas e Ajustes de Som
@@ -2348,7 +2351,7 @@ void RenderIfChanged() {
     std::wstring sig = g_appName + L"|" + ClockText() + L"|" + std::to_wstring(ui::Dark()) + L"|" + std::to_wstring(g_titles.size());
     for (auto& t : g_titles) sig += t;
     wchar_t b[128];
-    swprintf_s(b, L"|%d%d%d%d%d%d%d|%d|%d|%p|%d", g_st.wlan, g_st.wifiOn, g_st.batt, g_st.charging, g_st.bt, g_st.sound, g_st.muted,
+    swprintf_s(b, L"|%d%d%d%d%d%d%d%d|%d|%d|%p|%d", g_st.wlan, g_st.wifiOn, g_st.wired, g_st.batt, g_st.charging, g_st.bt, g_st.sound, g_st.muted,
                g_st.pct, (int)std::lround(g_st.vol * 3), (void*)g_st.hkl, g_st.phones);
     sig += b;
     for (auto& t : tray::icons) { swprintf_s(b, L"|%p%d%d", (void*)t.icon, t.hidden, IsShown(t)); sig += b; }
