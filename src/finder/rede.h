@@ -144,6 +144,7 @@ void AddFavorite(const std::wstring& addr);
 void RemoveFavorite(int idx);
 bool IsFavorite(const std::wstring& addr);
 std::vector<std::wstring> Recents();
+void AddRecent(const std::wstring& addr);
 void ClearRecents();
 
 std::vector<ConnectedServer> ConnectedServers();

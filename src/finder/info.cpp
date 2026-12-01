@@ -114,8 +114,8 @@ std::wstring Human(unsigned long long b) {
 
 std::wstring FullDate(const FILETIME& ft) {
     if (!ft.dwLowDateTime && !ft.dwHighDateTime) return L"--";
-    FILETIME lt; SYSTEMTIME st;
-    FileTimeToLocalFileTime(&ft, &lt); FileTimeToSystemTime(&lt, &st);
+    FILETIME lt{}; SYSTEMTIME st{};
+    if (!FileTimeToLocalFileTime(&ft, &lt) || !FileTimeToSystemTime(&lt, &st) || st.wYear <= 1601) return L"--";
     wchar_t d[96] = {}, t[32] = {};
     GetDateFormatEx(idioma::Locale(), 0, &st, idioma::DatePattern(idioma::D_LONG), d, 96, nullptr);
     GetTimeFormatEx(L"pt-BR", 0, &st, L"HH:mm", t, 32);
@@ -123,8 +123,9 @@ std::wstring FullDate(const FILETIME& ft) {
 }
 
 std::wstring ShortDate(const FILETIME& ft) {  // cabeçalho: "Hoje, 18:20", "Ontem, 09:02" ou a data
-    FILETIME lt; SYSTEMTIME st, now;
-    FileTimeToLocalFileTime(&ft, &lt); FileTimeToSystemTime(&lt, &st);
+    if (!ft.dwLowDateTime && !ft.dwHighDateTime) return L"--";
+    FILETIME lt{}; SYSTEMTIME st{}, now{};
+    if (!FileTimeToLocalFileTime(&ft, &lt) || !FileTimeToSystemTime(&lt, &st) || st.wYear <= 1601) return L"--";
     GetLocalTime(&now);
     wchar_t t[32] = {};
     GetTimeFormatEx(L"pt-BR", 0, &st, L"HH:mm", t, 32);
@@ -371,7 +372,7 @@ void Gather(Info& in) {
     in.created = FullDate(fa.ftCreationTime);
     in.modified = FullDate(fa.ftLastWriteTime);
     in.accessed = FullDate(fa.ftLastAccessTime);
-    in.headerDate = Tr(L"Modificado: ") + ShortDate(fa.ftLastWriteTime);
+    in.headerDate = in.modified == L"--" ? L"" : (Tr(L"Modificado: ") + ShortDate(fa.ftLastWriteTime));
     in.tagMask = tags::Read(p);
     if (in.isDrive) {
         ULARGE_INTEGER freeB{}, total{}, totalFree{};

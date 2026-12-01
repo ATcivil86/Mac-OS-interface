@@ -174,10 +174,19 @@ static void DrawMacField(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
 // Sheet 1: Conectar ao Servidor (Ctrl+K)
 
 struct ConnectSheet {
+    struct SuggItem {
+        std::wstring addr;
+        bool fromRecent = false;
+    };
     bool open = false;
     bool busy = false;
     TextField addr;
     std::vector<std::wstring> favs;
+    std::vector<SuggItem> sugg;
+    bool suggOpen = false;
+    bool hasRecents = false;
+    int selSugg = -1;
+    int hoverSugg = -1;
     int selFav = -1;
     float favScroll = 0;
     int focusPart = 0;  // 0 = campo de endereço, 1 = lista de favoritos
@@ -185,7 +194,62 @@ struct ConnectSheet {
 };
 static ConnectSheet g_connSheet;
 
-static void ConnectSyncFavs() {
+static std::wstring ConnLower(std::wstring s) {
+    for (auto& c : s) c = (wchar_t)std::towlower(c);
+    return s;
+}
+
+static void ConnRefreshSugg(bool openPopup) {
+    std::wstring raw = g_connSheet.addr.text;
+    while (!raw.empty() && iswspace(raw.back())) raw.pop_back();
+    while (!raw.empty() && iswspace(raw.front())) raw.erase(0, 1);
+
+    auto rec = rede::Recents();
+    g_connSheet.hasRecents = !rec.empty();
+    g_connSheet.sugg.clear();
+    g_connSheet.selSugg = -1;
+    g_connSheet.hoverSugg = -1;
+
+    if (raw.empty()) {
+        g_connSheet.suggOpen = false;
+        return;
+    }
+
+    std::wstring q = ConnLower(raw);
+    auto stripProto = [](const std::wstring& l) -> std::wstring {
+        if (l.rfind(L"smb://", 0) == 0) return l.substr(6);
+        if (l.rfind(L"ftp://", 0) == 0) return l.substr(6);
+        if (l.rfind(L"\\\\", 0) == 0) return l.substr(2);
+        return l;
+    };
+
+    struct Ranked { ConnectSheet::SuggItem item; int tier; };
+    std::vector<Ranked> matches;
+    auto consider = [&](const std::wstring& addr, bool isRec) {
+        if (addr.empty()) return;
+        for (const auto& m : matches) if (rede::SameRemotePath(m.item.addr, addr)) return;
+        std::wstring low = ConnLower(addr);
+        std::wstring hostLow = stripProto(low);
+        int tier = -1;
+        if (low.rfind(q, 0) == 0 || hostLow.rfind(q, 0) == 0) tier = 0;
+        else if (low.find(q) != std::wstring::npos) tier = 1;
+        if (tier >= 0) matches.push_back({ { addr, isRec }, tier });
+    };
+
+    for (const auto& a : rec) consider(a, true);
+    for (const auto& a : g_connSheet.favs) consider(a, false);
+    std::stable_sort(matches.begin(), matches.end(), [](const Ranked& a, const Ranked& b) {
+        return a.tier < b.tier;
+    });
+
+    for (size_t i = 0; i < matches.size() && i < 5; i++)
+        g_connSheet.sugg.push_back(std::move(matches[i].item));
+
+    bool exactOnly = g_connSheet.sugg.size() == 1 && !_wcsicmp(g_connSheet.sugg[0].addr.c_str(), raw.c_str());
+    g_connSheet.suggOpen = openPopup && !g_connSheet.sugg.empty() && !exactOnly;
+}
+
+static void ConnSyncFavs() {
     g_connSheet.favs = rede::Favorites();
     if (g_connSheet.selFav >= (int)g_connSheet.favs.size())
         g_connSheet.selFav = (int)g_connSheet.favs.size() - 1;
@@ -201,6 +265,11 @@ static void ConnectOpen(bool on) {
         rede::LoadStore();
         ConnectSyncFavs();
         auto rec = rede::Recents();
+        g_connSheet.hasRecents = !rec.empty();
+        g_connSheet.sugg.clear();
+        g_connSheet.suggOpen = false;
+        g_connSheet.selSugg = -1;
+        g_connSheet.hoverSugg = -1;
         if (g_connSheet.addr.text.empty()) {
             if (!rec.empty()) g_connSheet.addr.SetText(rec[0], true);
             else if (!g_connSheet.favs.empty()) g_connSheet.addr.SetText(g_connSheet.favs[0], true);
@@ -213,6 +282,7 @@ static void ConnectOpen(bool on) {
         g_caretOn = true;
         SetTimer(g_hwnd, T_CARET, 530, nullptr);
     } else {
+        g_connSheet.suggOpen = false;
         if (!g_searchFocus && g_renameIdx < 0) KillTimer(g_hwnd, T_CARET);
     }
     g_connSheet.open = on;
@@ -241,8 +311,24 @@ static D2D1_RECT_F ConnMinusRect() { auto r = ConnRect(); return { r.left + 20, 
 static D2D1_RECT_F ConnRecentRect() { auto r = ConnRect(); return { r.left + 58, r.bottom - 44, r.left + 162, r.bottom - 16 }; }
 static D2D1_RECT_F ConnOkRect() { auto r = ConnRect(); return { r.right - 118, r.bottom - 44, r.right - 20, r.bottom - 16 }; }
 static D2D1_RECT_F ConnCancelRect() { auto o = ConnOkRect(); return { o.left - 102, o.top, o.left - 10, o.bottom }; }
+static D2D1_RECT_F ConnDropRect() {
+    auto r = ConnRect();
+    auto ar = ConnAddrRect();
+    int n = std::min((int)g_connSheet.sugg.size(), 5);
+    float h = 8.f + n * 25.f + (g_connSheet.hasRecents ? 26.f : 0.f);
+    return { ar.left, ar.bottom + 3.f, r.right - 20.f, ar.bottom + 3.f + h };
+}
+static D2D1_RECT_F ConnDropRowRect(int i) {
+    auto dr = ConnDropRect();
+    return { dr.left + 4.f, dr.top + 4.f + i * 25.f, dr.right - 4.f, dr.top + 4.f + (i + 1) * 25.f };
+}
+static D2D1_RECT_F ConnDropClearRect() {
+    auto dr = ConnDropRect();
+    return { dr.left + 4.f, dr.bottom - 26.f, dr.right - 4.f, dr.bottom - 2.f };
+}
 
 static void ConnSubmit() {
+    g_connSheet.suggOpen = false;
     std::wstring raw = g_connSheet.addr.text;
     while (!raw.empty() && iswspace(raw.back())) raw.pop_back();
     while (!raw.empty() && iswspace(raw.front())) raw.erase(0, 1);
@@ -351,6 +437,54 @@ static void DrawConnectSheet(ID2D1DeviceContext* dc, const Palette& pal, ID2D1So
     DrawMacButton(dc, pal, br, ConnCancelRect(), Tr(L"Cancelar"), BTN_SECONDARY, false, false);
     DrawMacButton(dc, pal, br, ConnOkRect(), g_connSheet.busy ? Tr(L"Conectando…") : Tr(L"Conectar"),
                   BTN_PRIMARY, false, g_connSheet.addr.text.empty() || g_connSheet.busy);
+
+    if (g_connSheet.suggOpen && !g_connSheet.sugg.empty()) {
+        auto dr = ConnDropRect();
+        D2D1_RECT_F sh{ dr.left + 1, dr.top + 4, dr.right - 1, dr.bottom + 8 };
+        br->SetColor(D2D1::ColorF(0, 0, 0, g_dark ? 0.45f : 0.16f));
+        dc->FillRoundedRectangle(D2D1::RoundedRect(sh, 10, 10), br);
+        br->SetColor(g_dark ? D2D1::ColorF(0.16f, 0.16f, 0.18f, 0.99f) : D2D1::ColorF(0.99f, 0.99f, 1.0f, 0.99f));
+        dc->FillRoundedRectangle(D2D1::RoundedRect(dr, 8, 8), br);
+        br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, 0.16f) : D2D1::ColorF(0, 0, 0, 0.14f));
+        dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(dr.left + 0.5f, dr.top + 0.5f, dr.right - 0.5f, dr.bottom - 0.5f), 7.5f, 7.5f), br, 1);
+
+        int vis = std::min((int)g_connSheet.sugg.size(), 5);
+        for (int i = 0; i < vis; i++) {
+            auto rr = ConnDropRowRect(i);
+            bool sel = i == g_connSheet.selSugg;
+            bool hov = !sel && i == g_connSheet.hoverSugg;
+            if (sel) {
+                br->SetColor(pal.accent);
+                dc->FillRoundedRectangle(D2D1::RoundedRect(rr, 5, 5), br);
+            } else if (hov) {
+                br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, 0.09f) : D2D1::ColorF(0, 0, 0, 0.06f));
+                dc->FillRoundedRectangle(D2D1::RoundedRect(rr, 5, 5), br);
+            }
+            const auto& item = g_connSheet.sugg[i];
+            bool ftp = rede::IsFtpPath(item.addr);
+            br->SetColor(sel ? D2D1::ColorF(1, 1, 1) : pal.accent);
+            DrawGlyph(dc, ftp ? 0xE774 : 0xE968, D2D1::RectF(rr.left + 6, rr.top, rr.left + 26, rr.bottom), br);
+            br->SetColor(sel ? D2D1::ColorF(1, 1, 1) : pal.text);
+            dc->DrawTextW(item.addr.c_str(), (UINT32)item.addr.size(), g_tfRow,
+                          D2D1::RectF(rr.left + 28, rr.top, rr.right - 26, rr.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            br->SetColor(sel ? D2D1::ColorF(1, 1, 1, 0.85f) : pal.text2);
+            DrawGlyph(dc, item.fromRecent ? 0xE823 : 0xE734, D2D1::RectF(rr.right - 22, rr.top, rr.right - 6, rr.bottom), br);
+        }
+        if (g_connSheet.hasRecents) {
+            float ly = dr.bottom - 27.f;
+            br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, 0.10f) : D2D1::ColorF(0, 0, 0, 0.08f));
+            Line(dc, br, dr.left + 8, ly, dr.right - 8, ly, 1);
+            auto cr = ConnDropClearRect();
+            if (g_connSheet.hoverSugg == -2) {
+                br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, 0.08f) : D2D1::ColorF(0, 0, 0, 0.05f));
+                dc->FillRoundedRectangle(D2D1::RoundedRect(cr, 5, 5), br);
+            }
+            br->SetColor(pal.text2);
+            DrawGlyph(dc, 0xE74D, D2D1::RectF(cr.left + 6, cr.top, cr.left + 24, cr.bottom), br);
+            const wchar_t* clr = Tr(L"Limpar Recentes");
+            dc->DrawTextW(clr, (UINT32)wcslen(clr), g_tfStatus, D2D1::RectF(cr.left + 26, cr.top, cr.right - 8, cr.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -673,6 +807,20 @@ static void DrawNetLoadingLine(ID2D1DeviceContext* dc, const Palette& pal, ID2D1
 // ---------------------------------------------------------------------------
 // Entrada de teclado, mouse e cursor para as folhas
 
+static void NetOverlayHover(D2D1_POINT_2F p) {
+    if (!g_connSheet.open || !g_connSheet.suggOpen || g_connSheet.sugg.empty()) return;
+    int nh = -1;
+    if (In(ConnDropRect(), p)) {
+        int vis = std::min((int)g_connSheet.sugg.size(), 5);
+        for (int i = 0; i < vis; i++) if (In(ConnDropRowRect(i), p)) { nh = i; break; }
+        if (nh < 0 && g_connSheet.hasRecents && In(ConnDropClearRect(), p)) nh = -2;
+    }
+    if (nh != g_connSheet.hoverSugg) {
+        g_connSheet.hoverSugg = nh;
+        Invalidate();
+    }
+}
+
 static bool NetOverlayCursor(D2D1_POINT_2F p) {
     if (g_connSheet.open) return In(ConnAddrRect(), p);
     if (g_authSheet.open && !g_authSheet.guest) return In(AuthUserRect(), p) || (In(AuthPassRect(), p) && !In(AuthEyeRect(), p));
@@ -707,9 +855,22 @@ static bool NetOverlayKey(UINT vk, bool shift, bool ctrl) {
         return true;
     }
     if (g_connSheet.open) {
-        if (vk == VK_ESCAPE) { ConnectOpen(false); return true; }
+        if (vk == VK_ESCAPE) {
+            if (g_connSheet.suggOpen) { g_connSheet.suggOpen = false; g_connSheet.selSugg = -1; Invalidate(); return true; }
+            ConnectOpen(false);
+            return true;
+        }
         if (vk == VK_RETURN) { ConnSubmit(); return true; }
         if (vk == VK_TAB) {
+            if (g_connSheet.suggOpen && !g_connSheet.sugg.empty()) {
+                int idx = g_connSheet.selSugg >= 0 ? g_connSheet.selSugg : 0;
+                g_connSheet.addr.SetText(g_connSheet.sugg[idx].addr, false);
+                g_connSheet.addr.Select((int)g_connSheet.addr.text.size(), (int)g_connSheet.addr.text.size());
+                g_connSheet.suggOpen = false;
+                g_connSheet.selSugg = -1;
+                Invalidate();
+                return true;
+            }
             if (!g_connSheet.favs.empty()) {
                 g_connSheet.focusPart = 1 - g_connSheet.focusPart;
                 if (g_connSheet.focusPart == 1 && g_connSheet.selFav < 0) g_connSheet.selFav = 0;
@@ -717,18 +878,41 @@ static bool NetOverlayKey(UINT vk, bool shift, bool ctrl) {
             Invalidate();
             return true;
         }
-        if ((vk == VK_DOWN || vk == VK_UP) && !g_connSheet.favs.empty()) {
-            int n = (int)g_connSheet.favs.size();
-            if (g_connSheet.selFav < 0) g_connSheet.selFav = 0;
-            else g_connSheet.selFav = std::clamp(g_connSheet.selFav + (vk == VK_DOWN ? 1 : -1), 0, n - 1);
-            g_connSheet.addr.SetText(g_connSheet.favs[g_connSheet.selFav], false);
-            g_connSheet.addr.Select((int)g_connSheet.addr.text.size(), (int)g_connSheet.addr.text.size());
-            Invalidate();
-            return true;
+        if (vk == VK_DOWN || vk == VK_UP) {
+            if (!g_connSheet.suggOpen && g_connSheet.focusPart == 0 && !g_connSheet.addr.text.empty()) {
+                ConnRefreshSugg(true);
+                if (g_connSheet.suggOpen && !g_connSheet.sugg.empty()) {
+                    g_connSheet.selSugg = 0;
+                    g_connSheet.addr.SetText(g_connSheet.sugg[0].addr, false);
+                    g_connSheet.addr.Select((int)g_connSheet.addr.text.size(), (int)g_connSheet.addr.text.size());
+                    Invalidate();
+                    return true;
+                }
+            }
+            if (g_connSheet.suggOpen && !g_connSheet.sugg.empty()) {
+                int n = std::min((int)g_connSheet.sugg.size(), 5);
+                if (g_connSheet.selSugg < 0) g_connSheet.selSugg = (vk == VK_DOWN) ? 0 : n - 1;
+                else g_connSheet.selSugg = std::clamp(g_connSheet.selSugg + (vk == VK_DOWN ? 1 : -1), 0, n - 1);
+                g_connSheet.addr.SetText(g_connSheet.sugg[g_connSheet.selSugg].addr, false);
+                g_connSheet.addr.Select((int)g_connSheet.addr.text.size(), (int)g_connSheet.addr.text.size());
+                Invalidate();
+                return true;
+            }
+            if (!g_connSheet.favs.empty()) {
+                int n = (int)g_connSheet.favs.size();
+                if (g_connSheet.selFav < 0) g_connSheet.selFav = 0;
+                else g_connSheet.selFav = std::clamp(g_connSheet.selFav + (vk == VK_DOWN ? 1 : -1), 0, n - 1);
+                g_connSheet.addr.SetText(g_connSheet.favs[g_connSheet.selFav], false);
+                g_connSheet.addr.Select((int)g_connSheet.addr.text.size(), (int)g_connSheet.addr.text.size());
+                Invalidate();
+                return true;
+            }
         }
         if (g_connSheet.focusPart == 0 && g_connSheet.addr.OnKey(vk, shift, ctrl)) {
             g_connSheet.error.clear();
             g_caretOn = true;
+            if (vk == VK_BACK || vk == VK_DELETE || (ctrl && (vk == 'V' || vk == 'X' || vk == 'Z' || vk == 'Y')))
+                ConnRefreshSugg(true);
             Invalidate();
         }
         return true;
@@ -752,6 +936,7 @@ static bool NetOverlayChar(wchar_t ch) {
         g_connSheet.addr.OnChar(ch);
         g_connSheet.error.clear();
         g_caretOn = true;
+        ConnRefreshSugg(true);
         Invalidate();
         return true;
     }
@@ -806,9 +991,34 @@ static bool NetOverlayClick(D2D1_POINT_2F p, bool dblClick = false) {
     }
     if (g_connSheet.open) {
         if (!In(ConnRect(), p) || In(ConnCancelRect(), p)) { ConnectOpen(false); return true; }
+        if (g_connSheet.suggOpen && !g_connSheet.sugg.empty() && In(ConnDropRect(), p)) {
+            int vis = std::min((int)g_connSheet.sugg.size(), 5);
+            for (int i = 0; i < vis; i++) {
+                if (In(ConnDropRowRect(i), p)) {
+                    g_connSheet.addr.SetText(g_connSheet.sugg[i].addr, false);
+                    g_connSheet.addr.Select((int)g_connSheet.addr.text.size(), (int)g_connSheet.addr.text.size());
+                    g_connSheet.suggOpen = false;
+                    g_connSheet.selSugg = -1;
+                    g_connSheet.focusPart = 0;
+                    g_connSheet.error.clear();
+                    g_caretOn = true;
+                    Invalidate();
+                    return true;
+                }
+            }
+            if (g_connSheet.hasRecents && In(ConnDropClearRect(), p)) {
+                rede::ClearRecents();
+                ConnRefreshSugg(true);
+                Invalidate();
+                return true;
+            }
+            return true;
+        }
         if (In(ConnOkRect(), p)) { ConnSubmit(); return true; }
         if (!g_connSheet.addr.text.empty() && In(ConnClearRect(), p)) {
             g_connSheet.addr.SetText(L"", false);
+            g_connSheet.sugg.clear();
+            g_connSheet.suggOpen = false;
             g_connSheet.focusPart = 0;
             g_connSheet.error.clear();
             Invalidate();
@@ -817,10 +1027,12 @@ static bool NetOverlayClick(D2D1_POINT_2F p, bool dblClick = false) {
         if (In(ConnAddrRect(), p)) {
             g_connSheet.focusPart = 0;
             g_connSheet.addr.Click(g_tfSearch, p, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+            ConnRefreshSugg(!g_connSheet.addr.text.empty());
             g_caretOn = true;
             Invalidate();
             return true;
         }
+        g_connSheet.suggOpen = false;
         if (In(ConnPlusRect(), p) && !g_connSheet.addr.text.empty()) {
             if (rede::IsFavorite(g_connSheet.addr.text)) {
                 for (int i = 0; i < (int)g_connSheet.favs.size(); i++) {
@@ -860,8 +1072,10 @@ static bool NetOverlayClick(D2D1_POINT_2F p, bool dblClick = false) {
             POINT pt{ (LONG)(rr.left * g_scale), (LONG)((rr.bottom + 4) * g_scale) };
             ClientToScreen(g_hwnd, &pt);
             int id = ctxmenu::ShowItems(g_hwnd, pt, items);
-            if (id == 1) rede::ClearRecents();
-            else if (id >= 100 && id - 100 < (int)rec.size()) {
+            if (id == 1) {
+                rede::ClearRecents();
+                g_connSheet.hasRecents = false;
+            } else if (id >= 100 && id - 100 < (int)rec.size()) {
                 g_connSheet.addr.SetText(rec[id - 100], false);
                 g_connSheet.addr.Select((int)g_connSheet.addr.text.size(), (int)g_connSheet.addr.text.size());
                 g_connSheet.focusPart = 0;

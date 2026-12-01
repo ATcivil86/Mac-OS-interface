@@ -241,7 +241,7 @@ void RecordRecentLocked(const std::wstring& addr) {
     g_recServers.erase(std::remove_if(g_recServers.begin(), g_recServers.end(),
         [&](const std::wstring& x) { return SameRemotePath(x, addr); }), g_recServers.end());
     g_recServers.insert(g_recServers.begin(), addr);
-    if (g_recServers.size() > 12) g_recServers.resize(12);
+    if (g_recServers.size() > 25) g_recServers.resize(25);
 }
 
 ServerCred* FindCredLocked(const std::wstring& serverKey) {
@@ -996,6 +996,15 @@ std::vector<std::wstring> Recents() {
     std::lock_guard<std::mutex> lk(g_storeMx);
     EnsureLoadedLocked();
     return g_recServers;
+}
+
+void AddRecent(const std::wstring& addr) {
+    ParsedTarget t = ParseTarget(addr);
+    if (t.kind == TargetKind::Local || t.host.empty()) return;
+    std::lock_guard<std::mutex> lk(g_storeMx);
+    EnsureLoadedLocked();
+    RecordRecentLocked(t.canonical);
+    SaveStoreLocked();
 }
 
 void ClearRecents() {
