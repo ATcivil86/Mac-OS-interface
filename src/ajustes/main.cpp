@@ -52,6 +52,7 @@ const UINT_PTR T_REFRESH = 1, T_ANIM = 2, T_CARET = 3, T_FRENTE = 4, T_BARRA = 5
 // e some 0,9 s depois da última rolagem
 DWORD g_barraAte = 0;
 float MaxScroll();
+void PrendeRolo();
 // issue #61 (sem roda do mouse não havia como rolar): como no Mac, o indicador também aparece com o ponteiro na borda
 // direita do conteúdo, fica mais largo e dá para arrastar; clicar no trilho pula uma tela. PgUp/PgDn/Home/End/Espaço rolam.
 bool g_barraHover = false;
@@ -1676,7 +1677,7 @@ void RenderLeopard() {
 
 // ================= Quadro
 void Render() {
-    if (Leo()) { RenderLeopard(); return; }  // Mac OS X Leopard: as Preferências do Sistema do 10.5 (desenho próprio)
+    if (Leo()) { RenderLeopard(); PrendeRolo(); return; }  // Mac OS X Leopard: as Preferências do Sistema do 10.5 (desenho próprio)
     auto* dc = gfx::Begin(g_dpi);
     if (!dc) return;
     if (!g_round) {
@@ -1852,6 +1853,7 @@ void Render() {
     gfx::End(g_rol.on ? &g_rol.parte[3] : nullptr);
     Marca(-1);
     if (!g_toggleAnim.empty()) SetTimer(g_hwnd, T_ANIM, 15, nullptr);
+    PrendeRolo();
 }
 
 const Hit* HitAt(D2D1_POINT_2F p) {
@@ -2047,6 +2049,15 @@ void Click(D2D1_POINT_2F p, bool right) {
 }
 
 float MaxScroll() { return std::max(0.f, g_contentH - (ClientDip().height - TOOL_H)); }
+// a página encolheu (ex.: "Mostrar todas as resoluções" desligado em Telas): g_contentH só é medido ao desenhar, e a
+// rolagem ficava além do fim, com o pé da janela vazio até rolar de novo. Traz a rolagem de volta e redesenha.
+void PrendeRolo() {
+    float m = MaxScroll();
+    if (g_scroll <= m && g_scrollTarget <= m) return;
+    g_scroll = std::min(g_scroll, m);
+    g_scrollTarget = std::min(g_scrollTarget, m);
+    Invalidate();
+}
 // o indicador de rolagem: trilho (top, h) e o pedaço (by, bh), em DIP
 void BarraGeo(float maxS, float& top, float& h, float& by, float& bh) {
     top = TOOL_H + 4; h = ClientDip().height - 6 - top;
