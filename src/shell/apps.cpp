@@ -1260,43 +1260,120 @@ static void LaunchNow(App a, const std::wstring& args) {
     Log(L"dock: abrindo %ls", a.name.c_str());
 }
 
+// #254: ha apps cuja janela e "sempre por cima" (o WPS e um deles). Trazer a janela que o utilizador abriu para a
+// frente nao chega: a "sempre por cima" continua por cima dela e parece que a janela ficou tapada. Baixamos para o
+// plano normal as janelas por cima que nao sao nossas e que se cruzam com a nossa; ficam baixadas (o app volta a
+// por-se por cima quando o utilizador o ativar), senao o problema voltava minutos depois, como no #254.
+static std::vector<HWND> g_baixados;
+
+static void BaixaQuemTapa(HWND h) {
+    if (!h || !IsWindow(h) || IsIconic(h)) return;
+    RECT r; if (!GetWindowRect(h, &r)) return;
+    DWORD eu = GetCurrentProcessId();
+    for (HWND w = GetTopWindow(nullptr); w && w != h; w = GetWindow(w, GW_HWNDNEXT)) {
+        if (!(GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TOPMOST)) break;  // acabou a faixa das "sempre por cima"
+        if (!IsWindowVisible(w)) continue;
+        DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
+        if (pid == eu) continue;  // a barra, o Dock e a ilha sao nossos e continuam por cima
+        RECT o; if (!GetWindowRect(w, &o)) continue;
+        if (o.right <= r.left || o.left >= r.right || o.bottom <= r.top || o.top >= r.bottom) continue;
+        // so desce quem tapa de verdade: uma janela pequena (o bicho da mesa, por exemplo) nao justifica descer
+        // a "sempre por cima" de outro app
+        const double alvo = (double)(r.right - r.left) * (double)(r.bottom - r.top);
+        const double cruza = (double)(std::min(o.right, r.right) - std::max(o.left, r.left)) *
+                             (double)(std::min(o.bottom, r.bottom) - std::max(o.top, r.top));
+        if (alvo <= 0 || cruza < alvo * 0.5) continue;
+        // ja conhecida: desce outra vez (o app pode ter voltado a por-se por cima), mas sem repetir o aviso
+        const bool novo = std::find(g_baixados.begin(), g_baixados.end(), w) == g_baixados.end();
+        if (!SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER)) continue;
+        if (!novo) continue;
+        g_baixados.push_back(w);
+        wchar_t t[96] = {}; GetWindowTextW(w, t, 96);
+        Log(L"apps: %ls estava sempre por cima; baixado para a janela aberta aparecer", t);
+    }
+    g_baixados.erase(std::remove_if(g_baixados.begin(), g_baixados.end(), [](HWND w) { return !IsWindow(w); }), g_baixados.end());
+}
+
+static void SobeNoPlano(HWND h) {
+    SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
+
 static void ForceForeground(HWND h) {
+    BaixaQuemTapa(h);  // #254: a janela "sempre por cima" de outro app desce antes de darmos a frente a esta
+    // #254: descer nao chega. Quem era "sempre por cima" continua no topo do plano normal, por isso esta sobe
+    // acima dele; sem isto a barra de menus muda para a janela nova e o ecra continua a mostrar a outra.
+    SobeNoPlano(h);
     if (SetForegroundWindow(h)) return;
     // o clique foi para o nosso processo, então costuma funcionar; senão, o truque do Alt
     shell::LiberaFrente();
     SetForegroundWindow(h);
+    SobeNoPlano(h);
 }
 
 // apps::EsperaAbrir (issues #268 e #254)
+// O guarda antigo desistia ao fim de 3 s. Aplicativos como o WPS pegam a frente de novo bem depois de a janela ter
+// aparecido (a queixa do #254 é que o problema volta alguns minutos depois), então o guarda agora fica até o usuário
+// mexer no teclado ou no mouse, e devolve a frente sempre que alguém a tira sem ele ter mexido.
 static ULONGLONG g_abrindo;        // quando um app foi aberto (0 = nada esperando)
 static HWND g_abriu;               // a janela que apareceu
-static ULONGLONG g_abriuEm;
+static ULONGLONG g_abriuAte;       // até quando o guarda olha (o usuário mexendo põe fim a ele)
+static int g_abriuVoltas;          // quantas vezes já devolvemos a frente
 static HWINEVENTHOOK g_abrindoEv;
+// teto só para o temporizador não viver para sempre. A queixa do #254 é que o WPS retoma a frente minutos depois de a
+// janela abrir, então o guarda não pode desistir em segundos: quem o encerra é o usuário (teclado/mouse).
+static const ULONGLONG GUARDA_MS = 2ULL * 60 * 60 * 1000;
+static const DWORD INATIVO_MS = 400;       // há quanto tempo ninguém encosta no teclado ou no mouse
+
+// o TrazPraFrente manda um Alt sintético quando o Windows recusa a troca; esse Alt entra no GetLastInputInfo e
+// faria o guarda achar que foi o usuário. Enquanto estamos devolvendo a frente, o teclado/mouse não conta.
+static ULONGLONG g_semOlhar;
+
+// o usuário tocou no teclado ou no mouse há pouco? (o app que rouba a frente aparece sozinho, sem clique)
+static bool TocouAgora(DWORD ms) {
+    if (GetTickCount64() < g_semOlhar) return false;
+    LASTINPUTINFO li{};
+    li.cbSize = sizeof(li);
+    if (!GetLastInputInfo(&li)) return false;
+    return (DWORD)(GetTickCount() - li.dwTime) < ms;
+}
 static void CALLBACK VigiaAbriu(HWND, UINT, UINT_PTR id, DWORD) {
     HWND h = g_abriu;
-    bool clicou = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
-    if (!h || !IsWindow(h) || !IsWindowVisible(h) || IsIconic(h) || clicou || GetTickCount64() - g_abriuEm > 3000) { KillTimer(nullptr, id); g_abriu = nullptr; return; }
+    if (!h || !IsWindow(h) || !IsWindowVisible(h) || IsIconic(h) || GetTickCount64() > g_abriuAte || g_abriuVoltas > 8) { KillTimer(nullptr, id); g_abriu = nullptr; return; }
+    BaixaQuemTapa(h);  // #254: se outra janela se pos por cima entretanto (o WPS faze-lo minutos depois), desce agora
     HWND fg = GetForegroundWindow();
     DWORD pa = 0, pf = 0;
     GetWindowThreadProcessId(h, &pa);
     if (fg) GetWindowThreadProcessId(fg, &pf);
-    if (fg == h || pf == pa) return;  // na frente (ou outra janela dele, como a principal depois da de abertura)
+    if (fg == h || pf == pa) {  // na frente (ou outra janela dele, como a principal depois da de abertura)
+        if (TocouAgora(INATIVO_MS)) { KillTimer(nullptr, id); g_abriu = nullptr; }  // o usuário já está no app: guarda cumprido
+        return;
+    }
     if (fg && shell::Nossa(fg) && GetAncestor(fg, GA_ROOT) == fg && IsWindowVisible(fg)) {
         wchar_t c[64] = {}; GetClassNameW(fg, c, 64);
         if (wcsncmp(c, L"ShellSpotlight", 14)) return;  // um painel nosso aberto depois (menu, Launchpad): fica
     }
+    if (TocouAgora(INATIVO_MS)) { KillTimer(nullptr, id); g_abriu = nullptr; return; }  // quem trocou foi o usuário
     wchar_t c[64] = {}; if (fg) GetClassNameW(fg, c, 64);
-    Log(L"apps: o app aberto foi para trás (frente: %ls); trazendo de volta", c);
-    KillTimer(nullptr, id); g_abriu = nullptr;
-    shell::TrazPraFrente(h);
+    Log(L"apps: %ls tirou a frente do app aberto; devolvendo", c);
+    g_abriuVoltas++;
+    g_semOlhar = GetTickCount64() + 800;  // o Alt do ForceForeground é nosso, não do usuário
+    ForceForeground(h);  // #254: devolver a frente nao chega se a janela voltou a ser "sempre por cima"
 }
 static void CALLBACK AbriuJanela(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG, DWORD, DWORD) {
     if (obj != OBJID_WINDOW || !h || !g_abrindo) return;
     if (GetTickCount64() - g_abrindo > 8000) { g_abrindo = 0; return; }
     if (GetAncestor(h, GA_ROOT) != h || shell::Nossa(h) || !IsTaskbarWindow(h)) return;
     g_abrindo = 0;
-    g_abriu = h; g_abriuEm = GetTickCount64();
-    SetTimer(nullptr, 0, 100, VigiaAbriu);
+    g_abriu = h; g_abriuAte = GetTickCount64() + GUARDA_MS; g_abriuVoltas = 0;
+    SetTimer(nullptr, 0, 250, VigiaAbriu);
+}
+// #254: a janela que volta pelo Dock também precisa do guarda, e não há WinEvent de janela nova para esperar: o
+// WPS pega a frente minutos depois de a janela voltar, então o guarda começa já com a janela que acabou de voltar.
+static void Guarda(HWND h) {
+    if (!h || !IsWindow(h) || shell::Nossa(h)) return;
+    g_abriu = h; g_abriuAte = GetTickCount64() + GUARDA_MS; g_abriuVoltas = 0;
+    g_semOlhar = GetTickCount64() + 800;   // o Alt do ForceForeground é nosso, não do usuário
+    SetTimer(nullptr, 0, 250, VigiaAbriu);
 }
 void apps::EsperaAbrir() {
     g_abrindo = GetTickCount64();
@@ -1325,9 +1402,10 @@ void apps::Activate(App& a) {
             g_hiddenWins.erase(back[0]);
             // a da frente sai do ícone do app pelo gênio, como entrou (issue #29)
             RECT de = dock::AppIconTarget(back[0]);
-            if (de.right > de.left && genio::Restore(back[0], de)) { Log(L"dock: %ls volta pelo gênio (%zu janelas)", a.name.c_str(), back.size()); return; }
+            if (de.right > de.left && genio::Restore(back[0], de)) { Guarda(back[0]); Log(L"dock: %ls volta pelo gênio (%zu janelas)", a.name.c_str(), back.size()); return; }
             ShowWindowAsync(back[0], SW_SHOWNOACTIVATE);
             ForceForeground(back[0]);
+            Guarda(back[0]);
             Log(L"dock: %ls volta (%zu janelas)", a.name.c_str(), back.size());
             return;
         }
@@ -1337,11 +1415,12 @@ void apps::Activate(App& a) {
     if (!anyShown) {  // tudo minimizado: volta a mais recente
         shell::Restaurar(a.wins[0].hwnd);
         ForceForeground(a.wins[0].hwnd);
+        Guarda(a.wins[0].hwnd);
         return;
     }
     for (int i = (int)a.wins.size() - 1; i >= 0; i--)  // de trás para frente: a ordem entre elas se mantém
         if (!a.wins[i].minimized) SetWindowPos(a.wins[i].hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
-    for (auto& w : a.wins) if (!w.minimized) { ForceForeground(w.hwnd); break; }
+    for (auto& w : a.wins) if (!w.minimized) { ForceForeground(w.hwnd); Guarda(w.hwnd); break; }
 }
 
 static HWND g_ocultaGenio;  // a janela da frente do app que está sendo ocultado: só ela entra no ícone pelo gênio
