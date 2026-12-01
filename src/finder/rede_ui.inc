@@ -249,7 +249,7 @@ static void ConnRefreshSugg(bool openPopup) {
     g_connSheet.suggOpen = openPopup && !g_connSheet.sugg.empty() && !exactOnly;
 }
 
-static void ConnSyncFavs() {
+static void ConnectSyncFavs() {
     g_connSheet.favs = rede::Favorites();
     if (g_connSheet.selFav >= (int)g_connSheet.favs.size())
         g_connSheet.selFav = (int)g_connSheet.favs.size() - 1;
