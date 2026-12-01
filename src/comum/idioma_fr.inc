@@ -1616,6 +1616,7 @@
 { L"Ocultar Barra Lateral", L"Masquer la barre latérale" },
 { L"Atualizar a Biblioteca", L"Actualiser la photothèque" },
 { L"Minimizar janelas no ícone do aplicativo", L"Réduire les fenêtres dans l’icône de l’application" },
+{ L"Mostrar miniaturas das janelas ao passar o ponteiro", L"Afficher l’aperçu des fenêtres au survol" },
 { L"Para usar o PIN, confirme no Windows Hello.", L"Pour utiliser le code PIN, confirmez-le dans Windows Hello." },
 { L"Mostrar o uso do microfone e da câmera", L"Afficher l’utilisation du micro et de la caméra" },
 { L"Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles.", L"Un point orange (micro) ou vert (caméra) apparaît à côté de la date pendant qu’une app utilise l’un d’eux." },

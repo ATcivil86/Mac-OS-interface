@@ -1616,6 +1616,7 @@
 { L"Ocultar Barra Lateral", L"サイドバーを非表示" },
 { L"Atualizar a Biblioteca", L"ライブラリを更新" },
 { L"Minimizar janelas no ícone do aplicativo", L"ウインドウをアプリケーションアイコンにしまう" },
+{ L"Mostrar miniaturas das janelas ao passar o ponteiro", L"ポインタを合わせたときにウインドウのプレビューを表示" },
 { L"Para usar o PIN, confirme no Windows Hello.", L"PINを使うには、Windows Helloで確認してください。" },
 { L"Mostrar o uso do microfone e da câmera", L"マイクとカメラの使用状況を表示" },
 { L"Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles.", L"アプリがマイクまたはカメラを使用している間、日付の横にオレンジ（マイク）または緑（カメラ）の点が表示されます。" },

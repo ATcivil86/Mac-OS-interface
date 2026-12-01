@@ -1999,11 +1999,12 @@ Page MesaDock() {
     // issue #8 (macOS: "Minimizar janelas no ícone do aplicativo"): a janela minimizada vai para o ícone do app, sem a
     // miniatura entre Downloads e a Lixeira; clicar no ícone traz de volta
     Row minIcon = Toggle(L"Minimizar janelas no ícone do aplicativo", flag(L"dock_minimizar_no_icone", L"0"), setFlag(L"dock_minimizar_no_icone"));
+    Row hoverPreview = Toggle(L"Mostrar miniaturas das janelas ao passar o ponteiro", flag(L"dock_miniaturas_hover", L"0"), setFlag(L"dock_miniaturas_hover"));
     Row anim = Toggle(L"Animar aplicativos ao abrir", flag(L"animar_abertura", L"1"), setFlag(L"animar_abertura"));
     Row ind = Toggle(L"Mostrar indicadores de aplicativos abertos", flag(L"indicadores", L"1"), setFlag(L"indicadores"));
     Row dl = Toggle(L"Mostrar a pasta Downloads no Dock", flag(L"dock_downloads", L"1"), setFlag(L"dock_downloads"));
     Row pers = Link(L"Personalizar o Dock…", [] { Push(L"Personalizar o Dock", PersonalizarDock); });
-    p.groups.push_back(G({ size, mag, magSize, pos, monRow, hide, minIcon, anim, ind, dl, pers }, L"Dock"));
+    p.groups.push_back(G({ size, mag, magSize, pos, monRow, hide, minIcon, hoverPreview, anim, ind, dl, pers }, L"Dock"));
     // como no macOS 15/26 (Mesa e Dock > Área de Trabalho e Organizador Visual)
     // macOS 14+: "Mostrar Itens: Na Mesa" (o mesmo que o menu da mesa "Ocultar Ícones da Mesa")
     Row icons = Toggle(L"Mostrar ícones na mesa", [] { return Setting(L"mesa_icones", L"1") != L"0"; }, [](bool v) { SetSetting(L"mesa_icones", v ? L"1" : L"0"); });

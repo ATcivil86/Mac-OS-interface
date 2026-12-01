@@ -1616,6 +1616,7 @@
 { L"Ocultar Barra Lateral", L"사이드바 가리기" },
 { L"Atualizar a Biblioteca", L"보관함 새로 고침" },
 { L"Minimizar janelas no ícone do aplicativo", L"윈도우를 응용 프로그램 아이콘으로 최소화" },
+{ L"Mostrar miniaturas das janelas ao passar o ponteiro", L"포인터를 올릴 때 윈도우 미리 보기 보기" },
 { L"Para usar o PIN, confirme no Windows Hello.", L"PIN을 사용하려면 Windows Hello에서 확인하세요." },
 { L"Mostrar o uso do microfone e da câmera", L"마이크 및 카메라 사용 표시" },
 { L"Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles.", L"앱이 마이크나 카메라를 사용하는 동안 날짜 옆에 주황색(마이크) 또는 초록색(카메라) 점이 나타납니다." },

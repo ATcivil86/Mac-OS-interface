@@ -2,6 +2,7 @@
 // janela com alfa por pixel onde ficam os ícones (podem crescer para fora do fundo na ampliação;
 // onde não há nada desenhado, o clique passa). Ver docs/dock-e-barra-de-menus.md.
 #include "shell.h"
+#include "dock_previews.h"
 #include <wrl/client.h>
 #include "../menu/context_menu.h"
 #include "../comum/ajustes_arquivo.h"  // ajarq::GravarTexto (dock-pastas.txt)
@@ -40,6 +41,7 @@ bool g_mostraFinder = true;
 int g_indicador = 0;         // dock_indicador: 0 ponto, 1 traço
 bool g_minNoIcone = false;   // dock_minimizar_no_icone (issue #8): minimizada vai para o ícone do app, sem miniatura no Dock
 bool g_rotulos = true;       // dock_rotulos: o nome do app ao passar o ponteiro
+bool g_previewsHover = false;  // dock_miniaturas_hover: prévia das janelas abertas ao passar o ponteiro
 float g_large = 128;        // tamanho máximo na ampliação
 bool g_magnify = false;
 bool g_autohide = false;
@@ -938,6 +940,7 @@ bool WindowOverDock() {
 
 // Esconder agora? Sempre (ocultação comum) ou só com janela por cima (inteligente); o mouse na borda de baixo mostra.
 bool WantHidden() {
+    if (dock_previews::IsOpenForDock(&View())) return false;
     POINT c; GetCursorPos(&c);
     RECT mon = Monitor();
     float sc = Sc();
@@ -1211,6 +1214,7 @@ struct LabelBox { D2D1_RECT_F r{}; D2D1_POINT_2F tri[3]{}; std::wstring t; };
 bool LabelGeom(int lab, LabelBox& L) {
     if (!g_rotulos || lab < 0 || lab >= (int)View().items.size() || View().items[lab].kind == I_SEP || View().reveal <= 0.9f) return false;
     auto& it = View().items[lab];
+    if (it.kind == I_APP && it.app >= 0 && it.app < (int)apps::list.size() && dock_previews::IsOpenForApp(&View(), apps::list[it.app].id)) return false;
     L.t = Label(it);
     float tw = ui::TextWidth(g_tfLabel, L.t) + 22, th = 26;
     float baseline = View().bg.top + PAD_TOP + View().tile;
@@ -1857,7 +1861,38 @@ RECT IconSlotRect(const Item& it) {
     return ToScreenRect({ it.cx - s / 2, top, it.cx + s / 2, top + s });
 }
 
+void UpdateHoverPreview(int hv) {
+    if (!g_previewsHover || View().dragging || View().resizing || View().fullscreen || View().reveal <= 0.5f ||
+        ctxmenu::IsOpen() || pilhas::IsOpen()) {
+        dock_previews::Close();
+        return;
+    }
+    if (hv < 0 || hv >= (int)View().items.size()) {
+        dock_previews::HoverOutside();
+        return;
+    }
+    const auto& it = View().items[hv];
+    if (it.kind != I_APP || it.app < 0 || it.app >= (int)apps::list.size()) {
+        dock_previews::HoverItem(nullptr, nullptr, false);
+        return;
+    }
+    const App& a = apps::list[it.app];
+    dock_previews::Anchor anchor{};
+    anchor.dockId = &View();
+    anchor.appId = a.id;
+    anchor.appName = apps::NomeVisivel(IconName(a), IconExe(a));
+    anchor.itemIndex = hv;
+    anchor.dockPos = Pos();
+    anchor.monitor = DockMon();
+    float baseline = View().bg.top + PAD_TOP + View().tile;
+    float s = std::max(it.size, View().tile);
+    anchor.iconScreen = ToScreenRect({ it.cx - s / 2, baseline - s, it.cx + s / 2, baseline });
+    anchor.dockGlassScreen = ToScreenRect(View().bg);
+    dock_previews::HoverItem(&anchor, &a, true);
+}
+
 void LeftClick(int i) {
+    dock_previews::Close();
     auto& it = View().items[i];
     if (it.kind == I_MINWIN) {  // volta para a tela pelo funil (gênio ao contrário) e sai do Dock
         HWND h = it.win;
@@ -2106,6 +2141,7 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         // o clique de quem vai do Dock para algo logo acima dele (a etiqueta some, como no Mac)
         float head = g_magnify ? g_large - View().tile : 0;
         if (y < View().bg.top - head || x < View().bg.left - View().tile || x > View().bg.right + View().tile) {
+            dock_previews::HoverOutside();
             if (View().mouseX >= 0 || View().hover >= 0) { View().mouseX = -1; View().hover = -1; if (Animating()) ui::FrameClock(View().icons, WM_DOCKFRAME, true); Paint(); }
             return 0;
         }
@@ -2115,12 +2151,15 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (Animating()) ui::FrameClock(View().icons, WM_DOCKFRAME, true);
         int hv = HitTest(x, y);
         if (hv != View().hover || g_magnify) { View().hover = hv; Paint(); }
+        UpdateHoverPreview(hv);
         return 0;
     }
     case WM_MOUSELEAVE:
+        dock_previews::HoverOutside();
         if (!View().dragging) { View().mouseX = -1; View().hover = -1; if (Animating()) ui::FrameClock(View().icons, WM_DOCKFRAME, true); Paint(); }
         return 0;
     case WM_LBUTTONDOWN: {
+        dock_previews::Close();
         D2D1_POINT_2F lp = ToLocal(GET_X_LPARAM(l) / sc, GET_Y_LPARAM(l) / sc);
         if (HitSep(lp.x, lp.y)) {
             POINT c; GetCursorPos(&c);
@@ -2183,6 +2222,7 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_MBUTTONUP: {  // botão do meio: uma janela nova do app (como na barra do Windows)
+        dock_previews::Close();
         D2D1_POINT_2F lp = ToLocal(GET_X_LPARAM(l) / sc, GET_Y_LPARAM(l) / sc);
         int i = HitTest(lp.x, lp.y);
         if (i < 0) return 0;
@@ -2202,6 +2242,7 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_RBUTTONUP: {
+        dock_previews::Close();
         D2D1_POINT_2F lp = ToLocal(GET_X_LPARAM(l) / sc, GET_Y_LPARAM(l) / sc);
         int i = HitTest(lp.x, lp.y);
         View().hover = -1;
@@ -2306,6 +2347,7 @@ static void ReadSettings() {
     g_indicador = shell::Setting(L"dock_indicador", L"ponto") == L"traco" ? 1 : 0;
     g_minNoIcone = shell::Setting(L"dock_minimizar_no_icone", L"0") == L"1";
     g_rotulos = shell::Setting(L"dock_rotulos", L"1") != L"0";
+    g_previewsHover = shell::Setting(L"dock_miniaturas_hover", L"0") == L"1";
     std::wstring pos = shell::Setting(L"dock_posicao", L"baixo");
     g_pos = pos == L"esquerda" ? 1 : pos == L"direita" ? 2 : 0;
     g_customIcon.clear();  // a pasta de ícones próprios pode ter mudado
@@ -2342,6 +2384,7 @@ void dock::ReloadSettings() {
     bool hide = g_autohide, smart = g_smart, desligado = g_desligado;
     int pos = g_pos, reserva = dock::ReservedHeight();
     ReadSettings();
+    if (!g_previewsHover) dock_previews::Close();
     if (!View().icons) return;
     if (pos != g_pos) {  // mudou de lado: a área de trabalho reserva a borda nova (e as janelas maximizadas se ajeitam)
         Log(L"Dock: posição %ls", g_pos == 1 ? L"esquerda" : g_pos == 2 ? L"direita" : L"embaixo");
@@ -2515,6 +2558,7 @@ void dock::Update() {
         if (View().icons && Animating()) ui::FrameClock(View().icons, WM_DOCKFRAME, true);
         Paint();
     });
+    dock_previews::Refresh();
 }
 
 void dock::SetFullscreen(bool on, HMONITOR monitor) {
@@ -2523,6 +2567,7 @@ void dock::SetFullscreen(bool on, HMONITOR monitor) {
         if (!View().icons || hide == View().fullscreen) return;
         View().fullscreen = hide;
         if (hide) {
+            if (dock_previews::IsOpenForDock(&View())) dock_previews::Close();
             for (HWND w : { View().icons, View().back, View().thumbWnd }) if (w) ShowWindow(w, SW_HIDE);
             return;
         }
@@ -2547,10 +2592,14 @@ int dock::ReservedOn(HMONITOR monitor) {
 }
 
 void dock::StopSecondary() {
+    dock_previews::Destroy();
     if (g_primaryDock.icons) KillTimer(g_primaryDock.icons, TIMER_DISPLAYS);
     for (auto& [monitor, view] : g_docks) DestroyView(*view);
     g_docks.clear();
 }
+
+bool dock::PreviewOpen() { return dock_previews::IsOpen(); }
+void dock::ClosePreview() { dock_previews::Close(); }
 
 void dock::ApplyTheme() {
     ForEachDock([] {

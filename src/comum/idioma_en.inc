@@ -1622,6 +1622,7 @@
 { L"Ocultar Barra Lateral", L"Hide Sidebar" },
 { L"Atualizar a Biblioteca", L"Refresh Library" },
 { L"Minimizar janelas no ícone do aplicativo", L"Minimize windows into application icon" },
+{ L"Mostrar miniaturas das janelas ao passar o ponteiro", L"Show window previews on hover" },
 { L"Para usar o PIN, confirme no Windows Hello.", L"To use your PIN, confirm it in Windows Hello." },
 { L"Mostrar o uso do microfone e da câmera", L"Show microphone and camera use" },
 { L"Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles.", L"An orange (microphone) or green (camera) dot appears next to the date while an app is using one." },

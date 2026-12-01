@@ -81,6 +81,7 @@ static bool g_capturaExe;   // WacOSScreenshot.exe existe: Win+Shift+3/4/5/S sã
 // Ajustes > Teclado > "Atalhos do Mac para apps" (atalhos_mac); desligado, os atalhos voltam ao Windows
 const UINT WM_APP_MACKEY = WM_APP + 43;
 const UINT WM_APP_EXPOSE = WM_APP + 44;  // Ctrl+Win+↓: Exposé do app da frente (Ctrl+↓ no Mac)
+const UINT WM_APP_DOCK_CLOSE_PREVIEW = WM_APP + 46;
 static volatile bool g_macKeys = true;
 // issue #64: Win+H no Windows é a digitação por voz; com os atalhos do Mac ele ocultava o app (Cmd+H). atalho_win_h=voz
 // deixa o Win+H para o Windows (Ajustes > Teclado), mantendo Win+Q e Win+W.
@@ -231,6 +232,9 @@ static LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
         if ((alt && (vk == VK_TAB || vk == VK_ESCAPE || vk == VK_F4 || vk == VK_SPACE)) || (ctrl && vk == VK_ESCAPE)) return 1;
         g_altTab = false;
         return CallNextHookEx(g_kbHook, code, w, l);
+    }
+    if (code == HC_ACTION && (w == WM_KEYDOWN || w == WM_SYSKEYDOWN) && ((KBDLLHOOKSTRUCT*)l)->vkCode == VK_ESCAPE && dock::PreviewOpen()) {
+        PostMessageW(g_msg, WM_APP_DOCK_CLOSE_PREVIEW, 0, 0);
     }
     if (!g_fullHook) return CallNextHookEx(g_kbHook, code, w, l);
     if (code == HC_ACTION) {
@@ -1511,6 +1515,7 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_APP_SWITCH: seletor::Step((int)(INT_PTR)w); return 0;
     case WM_APP_SWITCH_KEY: seletor::Key((UINT)w); return 0;
     case WM_APP_SWITCH_END: seletor::Release(); return 0;
+    case WM_APP_DOCK_CLOSE_PREVIEW: dock::ClosePreview(); return 0;
     case WM_APP_SIRI:
         if (launchpad::IsOpen()) launchpad::Toggle();
         if (spotlight::IsOpen()) spotlight::Toggle();

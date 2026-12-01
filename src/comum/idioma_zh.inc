@@ -1619,6 +1619,7 @@
 { L"Ocultar Barra Lateral", L"隐藏边栏" },
 { L"Atualizar a Biblioteca", L"刷新图库" },
 { L"Minimizar janelas no ícone do aplicativo", L"将窗口最小化至应用程序图标" },
+{ L"Mostrar miniaturas das janelas ao passar o ponteiro", L"悬停时显示窗口预览" },
 { L"Para usar o PIN, confirme no Windows Hello.", L"要使用 PIN，请在 Windows Hello 中确认。" },
 { L"Mostrar o uso do microfone e da câmera", L"显示麦克风和摄像头的使用" },
 { L"Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles.", L"当有应用在使用麦克风或摄像头时，日期旁会出现橙色（麦克风）或绿色（摄像头）圆点。" },

@@ -187,6 +187,7 @@ bool LaunchNoOcclusion(const std::wstring& target, const std::wstring& args = L"
 // ou não abriu (quem chamou tenta o jeito comum).
 bool ActivatePackaged(const std::wstring& target, const std::wstring& args = L"");
 void Activate(App& a);          // traz todas as janelas para frente
+void FocusWindow(HWND h, RECT restoreFrom = {});  // traz uma janela específica para frente (ou restaura se minimizada)
 void Hide(App& a);            // Ocultar do Mac: as janelas somem (sem gênio, sem ir para o Dock); clicar no ícone traz de volta
 bool IsHidden(HWND h);
 bool OcultaComGenio(HWND h);  // a janela da frente que o clique no ícone do Dock está ocultando (vai pelo gênio)        // janela oculta pelo Ocultar (minimizada por baixo, mas não aparece no Dock)
@@ -634,6 +635,8 @@ void StopSecondary();
 RECT MinimizeTarget(HWND h = nullptr);
 RECT AppIconTarget(HWND h);  // tela: o ícone do app dono da janela (vazio se não está no Dock)  // tela: onde a janela minimizada vai parar (h: no ícone do app com dock_minimizar_no_icone)
 void BadgesChanged();   // chegou ou saiu notificação: redesenha os badges vermelhos
+bool PreviewOpen();     // prévia de janelas ao passar o ponteiro no Dock está aberta
+void ClosePreview();    // fecha a prévia de janelas do Dock
 }
 
 namespace backdrop {  // vidro desfocado com recorte arredondado suave (backdrop.cpp)

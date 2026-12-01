@@ -1616,6 +1616,7 @@
 { L"Ocultar Barra Lateral", L"Kenar Çubuğunu Gizle" },
 { L"Atualizar a Biblioteca", L"Arşivi Yenile" },
 { L"Minimizar janelas no ícone do aplicativo", L"Pencereleri uygulama simgesine küçült" },
+{ L"Mostrar miniaturas das janelas ao passar o ponteiro", L"Üzerine gelindiğinde pencere önizlemelerini göster" },
 { L"Para usar o PIN, confirme no Windows Hello.", L"PIN'i kullanmak için Windows Hello'da onaylayın." },
 { L"Mostrar o uso do microfone e da câmera", L"Mikrofon ve kamera kullanımını göster" },
 { L"Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles.", L"Bir uygulama mikrofonu veya kamerayı kullanırken tarihin yanında turuncu (mikrofon) ya da yeşil (kamera) bir nokta görünür." },

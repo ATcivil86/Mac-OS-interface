@@ -1614,6 +1614,7 @@
 { L"Ocultar Barra Lateral", L"Ẩn thanh bên" },
 { L"Atualizar a Biblioteca", L"Làm mới thư viện" },
 { L"Minimizar janelas no ícone do aplicativo", L"Thu nhỏ cửa sổ vào biểu tượng ứng dụng" },
+{ L"Mostrar miniaturas das janelas ao passar o ponteiro", L"Hiển thị bản xem trước cửa sổ khi di chuột" },
 { L"Para usar o PIN, confirme no Windows Hello.", L"Để dùng mã PIN, hãy xác nhận trong Windows Hello." },
 { L"Mostrar o uso do microfone e da câmera", L"Hiển thị việc sử dụng micrô và camera" },
 { L"Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles.", L"Một chấm màu cam (micrô) hoặc xanh lục (camera) xuất hiện cạnh ngày khi có ứng dụng đang dùng một trong hai." },

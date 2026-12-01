@@ -1616,6 +1616,7 @@
 { L"Ocultar Barra Lateral", L"Скрыть боковое меню" },
 { L"Atualizar a Biblioteca", L"Обновить медиатеку" },
 { L"Minimizar janelas no ícone do aplicativo", L"Убирать окно в значок программы" },
+{ L"Mostrar miniaturas das janelas ao passar o ponteiro", L"Показывать миниатюры окон при наведении" },
 { L"Para usar o PIN, confirme no Windows Hello.", L"Чтобы использовать PIN-код, подтвердите его в Windows Hello." },
 { L"Mostrar o uso do microfone e da câmera", L"Показывать использование микрофона и камеры" },
 { L"Uma bolinha laranja (microfone) ou verde (câmera) aparece ao lado da data enquanto um app usa um deles.", L"Пока приложение использует микрофон или камеру, рядом с датой появляется оранжевая (микрофон) или зелёная (камера) точка." },
