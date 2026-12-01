@@ -154,6 +154,14 @@ themes).
 - **13 languages**: English (default), Portuguese, Spanish, French, German, Italian, Japanese, Chinese, Korean,
   Russian, Polish, Turkish and Vietnamese (System Settings > General > Language). Dates follow the language too.
 
+### Dynamic Island activities (C++ edition)
+
+In System Settings > Dynamic Island, turn on **Google agenda** or **Pomodoro**. The Settings page can open each tab directly, including when the Island only appears during activities. **Light pill theme** is available for the Pill and Activity-only styles.
+
+To connect Google Calendar, enable Google Calendar API in a Google Cloud project, configure its OAuth consent screen and create a **Desktop app** OAuth client. If the project is in Testing, add your account as a test user. Download the client JSON, then use **Account and calendars > Open in Island > Connect** to select the file and authorize in your browser. The app asks for read-only access. Select a calendar in the Island and enable **Meeting countdown** if desired. **Disconnect** removes the saved session. Keep the client JSON and credentials out of Git.
+
+See [Google's desktop OAuth setup](https://developers.google.com/identity/protocols/oauth2/native-app#creatingcred) and [Calendar API scopes](https://developers.google.com/workspace/calendar/api/auth).
+
 ## Siri with AI
 
 New in WacOS: **Siri** that actually answers, powered by the AI you choose. The answer appears in a glass panel at

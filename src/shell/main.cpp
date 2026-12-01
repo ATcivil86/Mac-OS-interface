@@ -1193,6 +1193,8 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     if (m == openCC && openCC) { central::Toggle(); return 0; }
+    static UINT openAgenda = RegisterWindowMessageW(L"ShellAbrirAgendaIlha");
+    if (m == openAgenda) { if (w) ilha::OpenTimer(); else ilha::OpenAgenda(); return 0; }
     static UINT openNC = RegisterWindowMessageW(L"ShellAbrirNotificacoes");  // abre/fecha a Central de Notificações de fora
     if (m == openNC && openNC) { notificacoes::Toggle(); return 0; }
     static UINT openSP = RegisterWindowMessageW(L"ShellAbrirSpotlight");  // abre/fecha o Spotlight de fora (como o Win+Espaço)

@@ -1820,6 +1820,23 @@ Page CentralControle() {
 static float NumSetting(const wchar_t* k, float def) { std::wstring v = Setting(k, L""); return v.empty() ? def : (float)_wtof(v.c_str()); }
 static std::function<void(float)> SetNum(const wchar_t* k) { std::wstring kk = k; return [kk](float v) { SetSetting(kk.c_str(), std::to_wstring((int)std::lround(v))); }; }
 
+static Row DuracaoPomodoro(const wchar_t* label, const wchar_t* key, const wchar_t* defaultMinutes) {
+    std::wstring minutos = std::to_wstring(std::clamp(_wtoi(Setting(key, defaultMinutes).c_str()), 1, 180));
+    return Button(label, minutos, [label, key, minutos] {
+        const wchar_t* intervalo = L"Digite de 1 a 180 minutos.";
+        AskText(Tr(label), Tr(intervalo), L"Salvar", false, [label, key, intervalo](const std::wstring& texto) {
+            wchar_t* fim = nullptr;
+            long valor = wcstol(texto.c_str(), &fim, 10);
+            if (fim != texto.c_str() + texto.size() || valor < 1 || valor > 180) {
+                MessageBoxW(Window(), Tr(intervalo), Tr(label), MB_OK | MB_ICONWARNING);
+                return;
+            }
+            SetSetting(key, std::to_wstring(valor));
+            Rebuild();
+        }, minutos);
+    });
+}
+
 // ================= Ilha Dinâmica (issue #8: página própria; antes ficava no fim da Central de Controle)
 Page IlhaDinamica() {
     Page p;
@@ -1828,12 +1845,16 @@ Page IlhaDinamica() {
     auto set = [](const wchar_t* k) { std::wstring kk = k; return std::function<void(bool)>([kk](bool v) { SetSetting(kk.c_str(), v ? L"1" : L"0"); Rebuild(); }); };
     std::vector<Row> ilha = { Toggle(L"Ilha Dinâmica", on(L"ilha", L"0"), set(L"ilha"),
                                      L"Mostra no topo da tela a música tocando, timers, notificações, downloads, o volume e uma estante de arquivos. Passe o ponteiro sobre ela para abrir.") };
-    if (Setting(L"ilha", L"0") == L"1") {
+    const bool ligada = Setting(L"ilha", L"0") == L"1";
+    const std::wstring estilo = Setting(L"ilha_estilo", L"notch");
+    if (ligada) {
         // estilo: notch (entalhe grudado no topo), ilha (pílula sempre na barra) ou só quando acontece algo
         Row est = Popup(L"Estilo", { L"Notch", L"Ilha", L"Só quando houver algo" },
                         [] { std::wstring v = Setting(L"ilha_estilo", L"notch"); return v == L"ilha" ? 1 : v == L"notificacao" ? 2 : 0; },
                         [](int i) { SetSetting(L"ilha_estilo", i == 1 ? L"ilha" : i == 2 ? L"notificacao" : L"notch"); });
         ilha.push_back(est);
+        if (estilo == L"ilha" || estilo == L"notificacao")
+            ilha.push_back(Toggle(L"Tema claro da pílula", on(L"ilha_pilula_clara", L"0"), set(L"ilha_pilula_clara")));
         ilha.push_back(Toggle(L"Abrir ao passar o ponteiro", on(L"ilha_passar", L"1"), set(L"ilha_passar")));
         ilha.push_back(Toggle(L"Mostrar notificações na ilha", on(L"ilha_notificacoes", L"1"), set(L"ilha_notificacoes")));
         ilha.push_back(Toggle(L"Mostrar o volume na ilha", on(L"ilha_volume", L"1"), set(L"ilha_volume")));
@@ -1841,11 +1862,11 @@ Page IlhaDinamica() {
                               L"Um aviso rápido na ilha quando você copia um texto, uma imagem ou arquivos."));
     }
     // issue #40: com a ilha desligada (ou no estilo "Só quando houver algo"), aparece na Estante ao arrastar um arquivo até o topo
-    if (Setting(L"ilha", L"0") != L"1" || Setting(L"ilha_estilo", L"notch") == L"notificacao")
+    if (!ligada || estilo == L"notificacao")
         ilha.push_back(Toggle(L"Mostrar ao arrastar arquivos", on(L"ilha_arrastar", L"1"), set(L"ilha_arrastar"),
                               L"Arraste um arquivo até o topo da tela e a ilha aparece aberta na Estante, mesmo quando ela não fica à mostra."));
     p.groups.push_back(G(ilha, L"Ilha Dinâmica"));
-    if (Setting(L"ilha", L"0") == L"1") {
+    if (ligada) {
         bool tahoe = Setting(L"liquid_glass", L"0") == L"1";
         std::vector<Row> fundo = { Toggle(L"Fundo de vidro", on(L"ilha_vidro", L"0"), set(L"ilha_vidro"),
                                           L"Deixa a ilha com transparência em vidro (Liquid Glass ou fosco), como o Dock e os outros módulos.") };
@@ -1861,6 +1882,27 @@ Page IlhaDinamica() {
             fundo.push_back(opac);
         }
         p.groups.push_back(G(fundo, L"Fundo"));
+        std::vector<Row> atividades = { Toggle(L"Agenda do Google", on(L"ilha_agenda", L"0"), set(L"ilha_agenda")) };
+        if (Setting(L"ilha_agenda", L"0") == L"1") {
+            atividades.push_back(Toggle(L"Contagem regressiva para reuniões", on(L"ilha_agenda_contagem", L"0"),
+                                        set(L"ilha_agenda_contagem")));
+            atividades.push_back(Button(L"Conta e calendários", L"Abrir na ilha", [] {
+                if (HWND shell = FindWindowW(L"ShellMensagens", nullptr))
+                    PostMessageW(shell, RegisterWindowMessageW(L"ShellAbrirAgendaIlha"), 0, 0);
+            }));
+        }
+        atividades.push_back(Toggle(L"Pomodoro", on(L"ilha_pomodoro", L"0"), set(L"ilha_pomodoro")));
+        if (Setting(L"ilha_pomodoro", L"0") == L"1") {
+            atividades.push_back(Button(L"Timer", L"Abrir na ilha", [] {
+                if (HWND shell = FindWindowW(L"ShellMensagens", nullptr))
+                    PostMessageW(shell, RegisterWindowMessageW(L"ShellAbrirAgendaIlha"), 1, 0);
+            }));
+            atividades.push_back(DuracaoPomodoro(L"Foco (min)", L"ilha_pomodoro_foco", L"25"));
+            atividades.push_back(DuracaoPomodoro(L"Pausa (min)", L"ilha_pomodoro_pausa", L"5"));
+            atividades.push_back(Toggle(L"Iniciar a próxima etapa automaticamente", on(L"ilha_pomodoro_auto", L"0"),
+                                        set(L"ilha_pomodoro_auto")));
+        }
+        p.groups.push_back(G(atividades));
         p.groups.push_back(G({ Note(L"Na ilha também ficam a bolinha laranja (microfone) ou verde (câmera) em uso, o timer (aba Timer: pausar, parar, ±1 minuto) e o histórico do que você copiou (aba Transferência).") }));
     }
     return p;

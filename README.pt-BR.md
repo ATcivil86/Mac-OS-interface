@@ -121,6 +121,14 @@ O visual Aqua de 2007, desenhado do zero (sem reutilizar elementos dos temas mod
 - **Calendário** com feriados do seu país e início da semana na segunda-feira ou no domingo, **Clima** com qualquer cidade como localização e **Relógio** com cidades personalizadas e alarmes.
 - **12 idiomas**: inglês (padrão), português, espanhol, francês, alemão, italiano, japonês, chinês, coreano, russo, polonês e turco (Ajustes do Sistema > Geral > Idioma). As datas também seguem o idioma selecionado.
 
+### Atividades da Ilha Dinâmica (edição C++)
+
+Em Ajustes do Sistema > Ilha Dinâmica, ative **Agenda do Google** ou **Pomodoro**. A página de ajustes pode abrir cada aba diretamente, inclusive no estilo que só aparece quando há atividade. O **Tema claro da pílula** está disponível nos estilos Pílula e Só quando houver algo.
+
+Para conectar o Google Calendar, ative a API do Google Calendar em um projeto do Google Cloud, configure a tela de consentimento OAuth e crie um cliente OAuth do tipo **Aplicativo para computador**. Se o projeto estiver em teste, adicione sua conta à lista de usuários de teste. Baixe o JSON do cliente e use **Conta e calendários > Abrir na ilha > Conectar** para selecionar o arquivo e autorizar no navegador. O acesso é somente de leitura. Selecione um calendário na ilha e, se quiser, ative a **Contagem regressiva para reuniões**. **Desconectar** remove a sessão salva. Mantenha o JSON do cliente e as credenciais fora do Git.
+
+Consulte a [configuração de OAuth para desktop](https://developers.google.com/identity/protocols/oauth2/native-app#creatingcred) e os [escopos da API do Calendar](https://developers.google.com/workspace/calendar/api/auth).
+
 ## Siri com IA
 
 Novidade no WacOS: **Siri** que realmente responde, com tecnologia de IA escolhida por você. A resposta aparece em um painel de vidro na parte superior da tela, palavra por palavra, enquanto o brilho do Apple Intelligence percorre sua borda durante o processamento.

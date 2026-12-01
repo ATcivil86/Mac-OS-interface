@@ -24,6 +24,8 @@
 // Ocioso tem que ser ocioso: mídia, microfone/câmera, downloads e área de transferência chegam por eventos; o relógio
 // de quadros só roda enquanto a mola mexe; barrinhas (30 q/s), timer (4/s) e Sistema (1/s) só enquanto aparecem.
 #include "shell.h"
+#include "ilha_agenda.h"
+#include <optional>
 #include "../comum/ajustes_arquivo.h"
 #include "../comum/simbolos.h"
 #include <mmdeviceapi.h>
@@ -74,8 +76,8 @@ ULONGLONG g_fullChecado;   // quando a tela cheia foi conferida (ilha::SetFullsc
 bool g_fullPendente;
 
 enum Style { S_NOTCH, S_ILHA, S_AVISO };
-enum Mode { M_HIDDEN, M_IDLE, M_MEDIA, M_TIMER, M_HUD, M_PEEK, M_OPEN };
-enum Tab { TAB_HOME, TAB_TIMER, TAB_CLIP, TAB_SHELF, TAB_STATS, TAB_N };
+enum Mode { M_HIDDEN, M_IDLE, M_MEDIA, M_TIMER, M_HUD, M_PEEK, M_OPEN, M_AGENDA };
+enum Tab { TAB_HOME, TAB_TIMER, TAB_CLIP, TAB_SHELF, TAB_STATS, TAB_AGENDA, TAB_N };
 enum HudKind { HUD_VOL, HUD_CAPS, HUD_BAT, HUD_COPY, HUD_SHOT, HUD_BRI };
 
 // medidas em pt
@@ -105,7 +107,7 @@ struct Spr {
 HWND g_wnd, g_back;
 ui::GpuSurface g_s;
 bool g_on, g_notesOn, g_volOn, g_hoverOpen, g_copyOn;
-bool g_glass, g_glassOn, g_inGlass;
+bool g_glass, g_glassOn, g_inGlass, g_lightPill;
 int g_glassCor;         // 0 automática, 1 clara, 2 escura, 3 cor de destaque
 float g_glassOpac = -1; // -1 = padrão do tema; senão 0..1
 bool g_copyFiles;            // o aviso "Copiado" é de arquivos (CF_HDROP)
@@ -143,6 +145,10 @@ int g_privReg;               // o que o registro diz (o ícone de privacidade do
 bool g_hasBattery;
 
 // ---- timer
+enum class PomodoroPhase { None, Focus, Break };
+PomodoroPhase g_pomoPhase = PomodoroPhase::None;
+bool g_pomoEnabled, g_pomoAuto;
+int g_focusMinutes = 25, g_breakMinutes = 5;
 bool g_tRun, g_tPaused; double g_tEnd, g_tLeft, g_tTotal;  // ms (anim::Now); g_tLeft quando pausado
 
 // ---- mídia (escrita pela thread da mídia; a janela copia ao receber WM_IL_MEDIA)
@@ -187,7 +193,8 @@ ULONGLONG g_lastIdle, g_lastKern, g_lastUser; double g_lastNetAt;
 
 // ---- interação
 enum HitId { H_NONE, H_TAB, H_GEAR, H_PREV, H_PLAY, H_NEXT, H_LYR, H_OUT, H_SEEK, H_ART, H_PRESET, H_TPAUSE, H_TSTOP, H_TPLUS,
-             H_CLIP, H_CLIPCLR, H_SHELF, H_SHELFCLR, H_TMINUS };
+             H_CLIP, H_CLIPCLR, H_SHELF, H_SHELFCLR, H_TMINUS, H_POMO_START, H_POMO_SKIP, H_POMO_RESET,
+             H_AG_CONNECT, H_AG_SYNC, H_AG_LIST, H_AG_SELECT, H_AG_DISCONNECT, H_AG_PAGE, H_AG_JOIN };
 struct Hit { HitId id; D2D1_RECT_F r; int arg = 0; };
 std::vector<Hit> g_hits;
 HitId g_hoverHit = H_NONE; int g_hoverArg = -1;
@@ -196,16 +203,19 @@ double g_flashAt; int g_flashClip = -1;  // "Copiado" no item clicado
 
 float Sc() { return ui::Scale(g_wnd); }
 D2D1_COLOR_F WHITE{ 1, 1, 1, 1 }, GRAY{ 1, 1, 1, 0.55f }, GRAY2{ 1, 1, 1, 0.35f };
-const D2D1_COLOR_F ORANGE{ 1.f, 0.62f, 0.04f, 1 }, GREEN{ 0.2f, 0.84f, 0.29f, 1 }, RED{ 1.f, 0.27f, 0.23f, 1 };
+D2D1_COLOR_F ORANGE{ 1.f, 0.62f, 0.04f, 1 }, GREEN{ 0.2f, 0.84f, 0.29f, 1 }, RED{ 1.f, 0.27f, 0.23f, 1 };
 
 bool UseGlass() { return g_glassOn && g_glass; }
+bool LightPill() { return g_lightPill && g_style != S_NOTCH; }
 bool GlassDark() {
+    if (LightPill()) return false;
     if (!UseGlass()) return true;
     if (g_glassCor == 1) return false;
     if (g_glassCor == 2 || g_glassCor == 3) return true;
     return ui::Dark();
 }
 D2D1_COLOR_F GlassTint() {
+    if (LightPill()) return D2D1::ColorF(0.98f, 0.98f, 0.99f, std::max(0.82f, g_glassOpac));
     bool dark = ui::Dark();
     bool tahoe = liquid::On();
     D2D1_COLOR_F tint = dark ? D2D1::ColorF(0.13f, 0.14f, 0.15f, 0.45f) : D2D1::ColorF(0.98f, 0.98f, 0.99f, 0.45f);
@@ -233,6 +243,170 @@ void ClearSurface() {
 void Update();
 void Paint();
 void UpdateTimers();
+
+constexpr UINT WM_IL_AGENDA = WM_APP + 8;
+constexpr UINT_PTR TM_AGENDA = 30;
+constexpr size_t AGENDA_ROWS = 3;
+bool g_agendaEnabled, g_agendaBusy, g_agendaList, g_agendaCountdown;
+size_t g_agendaPage;
+std::wstring g_agendaCalendar;
+ilha_agenda::RefreshResult g_agenda;
+struct AgendaWorker {
+    std::mutex mutex;
+    std::optional<ilha_agenda::RefreshResult> result;
+    std::optional<ilha_agenda::Client> client;  // criado e usado só pela thread de trabalho
+};
+const auto g_agendaWorker = std::make_shared<AgendaWorker>();
+ULONGLONG g_agendaNextSync;
+
+enum class AgendaAction { Refresh, Connect, Disconnect };
+AgendaAction g_agendaLastAction;
+
+void AgendaWork(AgendaAction action, std::wstring path = {}) {
+    if (!g_agendaEnabled || g_agendaBusy) return;
+    g_agendaBusy = true;
+    g_agendaLastAction = action;
+    std::wstring calendar = g_agendaCalendar;
+    HWND window = g_wnd;
+    // A thread mantém a sessão e a caixa de resultados vivas mesmo se o shell estiver saindo.
+    std::thread([action, path = std::move(path), calendar = std::move(calendar), window, worker = g_agendaWorker] {
+        ilha_agenda::RefreshResult result;
+        try {
+            if (!worker->client) worker->client.emplace();
+            auto& client = *worker->client;
+            if (action == AgendaAction::Disconnect) result.state = client.disconnect();
+            else if (action == AgendaAction::Connect) {
+                result.state = client.connect(path);
+                if (result.state.connection == ilha_agenda::ConnectionState::connected) result = client.refresh(calendar);
+            } else {
+                result.state = client.state();
+                if (result.state.connection == ilha_agenda::ConnectionState::connected) result = client.refresh(calendar);
+            }
+        } catch (...) {
+            result.state = { ilha_agenda::ConnectionState::disconnected, L"Agenda unavailable" };
+        }
+        {
+            std::lock_guard<std::mutex> lock(worker->mutex);
+            worker->result = std::move(result);
+        }
+        PostMessageW(window, WM_IL_AGENDA, 0, 0);
+    }).detach();
+}
+
+void AgendaConnect() {
+    // O diálogo roda apenas por pedido explícito. OAuth e rede ficam na thread da agenda.
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return;
+    dlg->SetTitle(Tr(L"Cliente OAuth do Google Calendar"));
+    const COMDLG_FILTERSPEC filtro[] = { { L"Google OAuth JSON", L"*.json" } };
+    dlg->SetFileTypes(1, filtro);
+    if (SUCCEEDED(dlg->Show(nullptr))) {
+        IShellItem* item = nullptr;
+        if (SUCCEEDED(dlg->GetResult(&item))) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                AgendaWork(AgendaAction::Connect, path);
+                CoTaskMemFree(path);
+            }
+            item->Release();
+        }
+    }
+    dlg->Release();
+}
+
+bool AgendaConnected() {
+    return g_agenda.state.connection == ilha_agenda::ConnectionState::connected;
+}
+
+bool AgendaTime(const std::wstring& iso, FILETIME& time) {
+    unsigned short y, m, d, h, min, sec;
+    if (iso.size() < 20 || swscanf_s(iso.c_str(), L"%4hu-%2hu-%2huT%2hu:%2hu:%2hu",
+                                      &y, &m, &d, &h, &min, &sec) != 6) return false;
+    SYSTEMTIME st{ y, m, 0, d, h, min, sec, 0 };
+    if (!SystemTimeToFileTime(&st, &time)) return false;
+    size_t tz = iso.find_first_of(L"Z+-", 19);
+    if (tz == std::wstring::npos) return false;
+    if (iso[tz] == L'Z') return tz + 1 == iso.size();
+    unsigned short oh, om;
+    if (iso.size() != tz + 6 || swscanf_s(iso.c_str() + tz + 1, L"%2hu:%2hu", &oh, &om) != 2 || oh > 23 || om > 59) return false;
+    ULARGE_INTEGER utc{ { time.dwLowDateTime, time.dwHighDateTime } };
+    const LONGLONG offset = (oh * 60LL + om) * 600000000LL;
+    utc.QuadPart = iso[tz] == L'+' ? utc.QuadPart - offset : utc.QuadPart + offset;
+    time = { utc.LowPart, utc.HighPart };
+    return true;
+}
+
+std::wstring AgendaWhen(const ilha_agenda::Event& event) {
+    SYSTEMTIME local{};
+    if (event.all_day) {
+        if (swscanf_s(event.start.c_str(), L"%4hu-%2hu-%2hu", &local.wYear, &local.wMonth, &local.wDay) != 3) return {};
+        FILETIME check{};
+        SYSTEMTIME verified{};
+        if (!SystemTimeToFileTime(&local, &check) || !FileTimeToSystemTime(&check, &verified)) return {};
+        local = verified;
+    } else {
+        FILETIME utc{};
+        SYSTEMTIME universal{};
+        if (!AgendaTime(event.start, utc) || !FileTimeToSystemTime(&utc, &universal) ||
+            !SystemTimeToTzSpecificLocalTimeEx(nullptr, &universal, &local)) return {};
+    }
+    wchar_t date[64]{}, hour[64]{};
+    GetDateFormatEx(idioma::Locale(), DATE_SHORTDATE, &local, nullptr, date, 64, nullptr);
+    if (!event.all_day) GetTimeFormatEx(idioma::Locale(), TIME_NOSECONDS, &local, nullptr, hour, 64);
+    return event.all_day ? std::wstring(date) + L" · " + Tr(L"Dia inteiro") : std::wstring(date) + L" · " + hour;
+}
+
+bool AgendaMeetingLink(const std::wstring& url) {
+    if (url.rfind(L"https://", 0) != 0 || url.find_first_of(L"\\\r\n\t ") != std::wstring::npos) return false;
+    const size_t path = url.find(L'/', 8);
+    if (path == std::wstring::npos || path + 1 == url.size()) return false;
+    std::wstring host = url.substr(8, path - 8);
+    std::transform(host.begin(), host.end(), host.begin(), [](wchar_t c) { return (wchar_t)towlower(c); });
+    for (const std::wstring domain : { L"meet.google.com", L"teams.microsoft.com", L"teams.live.com",
+                                       L"zoom.us", L"zoomgov.com", L"webex.com" }) {
+        if (host == domain || (host.size() > domain.size() && host.ends_with(L"." + domain))) return true;
+    }
+    return false;
+}
+
+// Uma reunião pode estar nos dados de conferência do Google ou num link
+// colado no local/descrição. Só aceitamos HTTPS dos provedores conhecidos.
+void AgendaFindConference(ilha_agenda::Event& event) {
+    if (AgendaMeetingLink(event.conference_url)) return;
+    event.conference_url.clear();
+    for (const auto* field : { &event.location, &event.description }) {
+        size_t start = 0;
+        while ((start = field->find(L"https://", start)) != std::wstring::npos) {
+            size_t end = field->find_first_of(L" \t\r\n<>\"\'()", start);
+            if (end == std::wstring::npos) end = field->size();
+            while (end > start && ((*field)[end - 1] == L'.' || (*field)[end - 1] == L',')) --end;
+            std::wstring candidate = field->substr(start, end - start);
+            if (AgendaMeetingLink(candidate)) {
+                event.conference_url = std::move(candidate);
+                return;
+            }
+            start += 8;
+        }
+    }
+}
+
+const ilha_agenda::Event* AgendaImminent(int& minutes) {
+    if (!g_agendaEnabled || !g_agendaCountdown || !AgendaConnected() || !g_agenda.state.last_error.empty()) return nullptr;
+    FILETIME now{};
+    GetSystemTimeAsFileTime(&now);
+    ULARGE_INTEGER n{ { now.dwLowDateTime, now.dwHighDateTime } };
+    for (const auto& event : g_agenda.events) {
+        FILETIME ft{};
+        if (event.all_day || !AgendaMeetingLink(event.conference_url) || !AgendaTime(event.start, ft)) continue;
+        ULARGE_INTEGER t{ { ft.dwLowDateTime, ft.dwHighDateTime } };
+        if (t.QuadPart <= n.QuadPart) continue;
+        auto delta = t.QuadPart - n.QuadPart;
+        if (delta > 10 * 600000000ULL) continue;
+        minutes = (int)((delta + 599999999) / 600000000ULL);
+        return &event;
+    }
+    return nullptr;
+}
 
 // ================= mídia (thread própria, por eventos)
 void MediaWake(bool rebind) {
@@ -963,6 +1137,8 @@ Mode Want() {
     if (g_openOn) return M_OPEN;
     if (ShowsMedia()) return M_MEDIA;
     if (g_tRun) return M_TIMER;
+    int minutes = 0;
+    if (AgendaImminent(minutes)) return M_AGENDA;
     if (g_style == S_AVISO && !g_priv) return M_HIDDEN;
     return M_IDLE;
 }
@@ -980,12 +1156,14 @@ std::wstring g_letraT, g_letraA;  // a faixa cuja letra já foi pedida
 float LetraH() { return (g_letraOn && g_m.has && letra::Tem()) ? 24.f : 0.f; }
 Size SizeOf(Mode m) {
     float priv = g_priv ? 16.f : 0.f;  // ponto verde/laranja na ponta direita
+    const float phaseWidth = g_tRun && g_pomoPhase != PomodoroPhase::None ? 40.f : 0.f;
     if (Notch()) {
         const float H = g_barPt;
         if (liquid::Leopard()) {  // o HUD do 10.5 pendurado reto da barra (sem as orelhas do entalhe moderno), cantos de painel 6/10
             switch (m) {
             case M_IDLE:  return { NOTCH_W + priv, H, 0, 6 };
-            case M_MEDIA: case M_TIMER: return { NOTCH_W + 2 * WING_ACT + priv, H, 0, 6 };
+            case M_MEDIA: case M_TIMER: return { NOTCH_W + 2 * WING_ACT + priv + phaseWidth, H, 0, 6 };
+            case M_AGENDA: return { NOTCH_W + 2 * WING_ACT + priv, H, 0, 6 };
             case M_HUD:   return { NOTCH_W + 2 * WING_HUD, H, 0, 6 };
             case M_PEEK:  return { 320, H + 50, 0, 10 };
             case M_OPEN:  return { OPEN_W, H + BODY_H + LetraH(), 0, 10 };
@@ -994,7 +1172,8 @@ Size SizeOf(Mode m) {
         }
         switch (m) {
         case M_IDLE:  return { NOTCH_W + priv, H, 6, 9 };
-        case M_MEDIA: case M_TIMER: return { NOTCH_W + 2 * WING_ACT + priv, H, 6, 9 };
+        case M_MEDIA: case M_TIMER: return { NOTCH_W + 2 * WING_ACT + priv + phaseWidth, H, 6, 9 };
+        case M_AGENDA: return { NOTCH_W + 2 * WING_ACT + priv, H, 6, 9 };
         case M_HUD:   return { NOTCH_W + 2 * WING_HUD, H, 6, 9 };
         case M_PEEK:  return { 320 + 2 * 12, H + 50, 12, 20 };
         case M_OPEN:  return { OPEN_W + 2 * 19, H + BODY_H + LetraH(), 19, 24 };  // largura com as orelhas (Atoll: 19 em cima, 24 embaixo)
@@ -1003,7 +1182,8 @@ Size SizeOf(Mode m) {
     }
     switch (m) {
     case M_IDLE:  return { 112 + priv, PILL_H, 11, 11 };
-    case M_MEDIA: case M_TIMER: return { 150 + priv, PILL_H, 11, 11 };
+    case M_MEDIA: case M_TIMER: return { 150 + priv + phaseWidth, PILL_H, 11, 11 };
+    case M_AGENDA: return { 150 + priv, PILL_H, 11, 11 };
     case M_HUD:   return { 176, PILL_H, 11, 11 };
     case M_PEEK:  return { 320, 54, 20, 20 };
     case M_OPEN: {  // cantos do cartão por tema: Golden Gate maiores (macOS 27), Leopard o HUD do 10.5
@@ -1122,7 +1302,24 @@ void TimerStart(double minutes) {
     Log(L"ilha: timer de %.0f min", minutes);
     Update();
 }
-void TimerStop() { g_tRun = g_tPaused = false; Update(); }
+void TimerStop() {
+    g_tRun = g_tPaused = false;
+    g_pomoPhase = PomodoroPhase::None;
+    Update();
+}
+
+const wchar_t* PomodoroLabel(PomodoroPhase phase) {
+    return Tr(phase == PomodoroPhase::Focus ? L"Foco" : L"Intervalo");
+}
+
+PomodoroPhase NextPomodoroPhase() {
+    return g_pomoPhase == PomodoroPhase::Focus ? PomodoroPhase::Break : PomodoroPhase::Focus;
+}
+
+void StartPomodoro(PomodoroPhase phase) {
+    g_pomoPhase = phase;
+    TimerStart(phase == PomodoroPhase::Focus ? g_focusMinutes : g_breakMinutes);
+}
 
 std::wstring Clock(double s) {
     int t = (int)std::max(0.0, std::ceil(s - 0.001));
@@ -1233,6 +1430,7 @@ Theme ThemeNow() { return liquid::Leopard() ? TH_LEOPARD : liquid::Golden() ? TH
 bool Glassy() { return g_theme == TH_TAHOE || g_theme == TH_GOLDEN; }
 float ChipR(float h) { return g_theme == TH_LEOPARD ? 5.f : g_theme == TH_GOLDEN ? h / 2 : g_theme == TH_TAHOE ? h / 2 : 9.f; }
 D2D1_COLOR_F Accent() {
+    if (LightPill()) return WHITE;
     if (g_theme == TH_LEOPARD) return D2D1::ColorF(0.33f, 0.6f, 1.f, 1);
     if (Glassy()) { D2D1_COLOR_F a = ui::Accent(); return D2D1::ColorF(a.r * 0.7f + 0.3f, a.g * 0.7f + 0.3f, a.b * 0.7f + 0.3f, 1); }
     return WHITE;
@@ -1270,14 +1468,15 @@ void DrawProgressT(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F
 }
 
 // ---- abas
-const wchar_t TAB_GLYPH[TAB_N] = { 0xE80F, 0xE916, 0xE77F, 0xE7B8, 0xE9D9 };
-const wchar_t* TAB_NAME[TAB_N] = { L"Início", L"Timer", L"Transferência", L"Estante", L"Sistema" };
+const wchar_t TAB_GLYPH[TAB_N] = { 0xE80F, 0xE916, 0xE77F, 0xE7B8, 0xE9D9, 0xE787 };
+const wchar_t* TAB_NAME[TAB_N] = { L"Início", L"Timer", L"Transferência", L"Estante", L"Sistema", L"Agenda do Google" };
 
 // b = o corpo (no notch, sem as orelhas); o cabeçalho fica na faixa da barra de menus, como as abas do Atoll
 void DrawHeader(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b) {
     float H = HeadH(), cy = b.top + H / 2 + (Notch() ? 0 : 2);
     float x = b.left + 12;
     for (int i = 0; i < TAB_N; i++) {
+        if (i == TAB_AGENDA && !g_agendaEnabled) continue;
         D2D1_RECT_F r = D2D1::RectF(x, cy - 9, x + 24, cy + 9);
         bool on = g_tab == i;
         if (on && g_theme == TH_LEOPARD) {  // o segmento escolhido em gel azul Aqua
@@ -1289,7 +1488,7 @@ void DrawHeader(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b)
             br->SetColor(D2D1::ColorF(0, 0, 0, 0.5f));
             dc->DrawRoundedRectangle(D2D1::RoundedRect(r, rr, rr), br, 0.75f);
         } else if (on || Hover(H_TAB, i)) Chip(dc, br, r, ChipR(18), on ? 1.f : 0.f);
-        Glyph(dc, br, TAB_GLYPH[i], g_tfIconS, r, on ? WHITE : GRAY);
+        Glyph(dc, br, TAB_GLYPH[i], g_tfIconS, r, on && g_theme == TH_LEOPARD && LightPill() ? D2D1::ColorF(1, 1, 1) : on ? WHITE : GRAY);
         AddHit(H_TAB, r, i);
         x += 27;
     }
@@ -1340,7 +1539,7 @@ void DrawHome(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, f
     if (has) pos = std::clamp(g_m.pos + (g_m.playing ? (anim::Now() - g_m.at) / 1000.0 : 0), 0.0, len > 0 ? len : 0.0);
     D2D1_RECT_F tr = D2D1::RectF(L + 36, ty - 1.5f, R - 38, ty + 1.5f);
     Text(dc, br, tl ? ClockFloor(pos) : L"", g_tfSmall, D2D1::RectF(L, ty - 7, tr.left - 4, ty + 7), WHITE);
-    Text(dc, br, tl ? L"-" + ClockFloor(len - pos) : L"", g_tfSmallR, D2D1::RectF(tr.right + 4, ty - 7, R, ty + 7), g_theme == TH_LEOPARD ? Accent() : g_m.tint);
+    Text(dc, br, tl ? L"-" + ClockFloor(len - pos) : L"", g_tfSmallR, D2D1::RectF(tr.right + 4, ty - 7, R, ty + 7), (g_theme == TH_LEOPARD || LightPill()) ? Accent() : g_m.tint);
     DrawProgressT(dc, br, Hover(H_SEEK) ? D2D1::RectF(tr.left, ty - 2.5f, tr.right, ty + 2.5f) : tr, tl ? (float)(pos / len) : 0);
     if (tl) AddHit(H_SEEK, D2D1::RectF(tr.left, ty - 7, tr.right, ty + 7));
     float cy = y0 + 82, cx = (b.left + b.right) / 2;
@@ -1358,7 +1557,7 @@ void DrawHome(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, f
         if (live && (Hover(bt.id) || g_pressHit == bt.id)) Chip(dc, br, r, s / 2, g_pressHit == bt.id ? 2.f : 1.f);
         switch (bt.id) {
         case H_LYR: {  // #342: acesa quando a letra desta faixa está carregada
-            D2D1_COLOR_F c = has && g_letraOn && letra::Tem() ? (g_theme == TH_SEQUOIA ? g_m.tint : Accent()) : has ? WHITE : GRAY2;
+            D2D1_COLOR_F c = has && g_letraOn && letra::Tem() ? (g_theme == TH_SEQUOIA && !LightPill() ? g_m.tint : Accent()) : has ? WHITE : GRAY2;
             if (!simbolo::Draw(dc, L"text.alignleft", r, br)) Glyph(dc, br, 0xE8D2, g_tfIconS, r, c);
             break;
         }
@@ -1408,13 +1607,25 @@ void DrawTimer(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, 
     const float L = b.left + 14, R = b.right - 14;
     if (!g_tRun) {
         static const int mins[6] = { 1, 3, 5, 10, 15, 30 };
-        float gap = 8, cw = (R - L - 2 * gap) / 3, ch = 32;
+        float gap = 8, cw = (R - L - 2 * gap) / 3, ch = g_pomoEnabled ? 24.f : 32.f;
         for (int i = 0; i < 6; i++) {
             float x = L + (i % 3) * (cw + gap), y = y0 + 6 + (i / 3) * (ch + gap);
             D2D1_RECT_F r = D2D1::RectF(x, y, x + cw, y + ch);
             Chip(dc, br, r, ChipR(ch), Hover(H_PRESET, mins[i]) ? (g_pressHit == H_PRESET ? 2.f : 1.f) : 0.f);
             Text(dc, br, std::to_wstring(mins[i]) + Tr(L" min"), g_tfChip, r, WHITE);
             AddHit(H_PRESET, r, mins[i]);
+        }
+        if (g_pomoEnabled) {
+            D2D1_RECT_F r = D2D1::RectF(L, y0 + 70, R, y0 + 96);
+            Chip(dc, br, r, ChipR(26), Hover(H_POMO_START) ? 1.f : 0.f);
+            std::wstring label = Tr(L"Iniciar Pomodoro");
+            if (g_pomoPhase != PomodoroPhase::None) {
+                label = Tr(L"Iniciar");
+                label += L" · ";
+                label += PomodoroLabel(g_pomoPhase);
+            }
+            Text(dc, br, label, g_tfChip, r, WHITE);
+            AddHit(H_POMO_START, r);
         }
         return;
     }
@@ -1440,22 +1651,89 @@ void DrawTimer(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, 
             wchar_t b2[160]; swprintf_s(b2, Tr(L"Termina às %ls"), hm);
             sub = b2;
         }
+        if (g_pomoPhase != PomodoroPhase::None) sub = std::wstring(PomodoroLabel(g_pomoPhase)) + L" · " + sub;
         Text(dc, br, sub, g_tfSmall, D2D1::RectF(x + 2, y0 + 40, R, y0 + 52), g_tPaused ? ORANGE : GRAY);
     }
     float by = y0 + 70;
     D2D1_RECT_F rp = D2D1::RectF(x, by - 14, x + 28, by + 14), rs = D2D1::RectF(x + 36, by - 14, x + 64, by + 14), r1 = D2D1::RectF(x + 128, by - 13, x + 180, by + 13);
     D2D1_RECT_F rm = D2D1::RectF(x + 72, by - 13, x + 122, by + 13);
-    Chip(dc, br, rm, ChipR(26), Hover(H_TMINUS) ? 1.f : 0.f);
-    Text(dc, br, Tr(L"−1 min"), g_tfChip, rm, left > 61000 ? WHITE : GRAY);
-    AddHit(H_TMINUS, rm);
+    const bool pomo = g_pomoPhase != PomodoroPhase::None;
+    HitId leftButton = pomo ? H_POMO_RESET : H_TMINUS;
+    HitId rightButton = pomo ? H_POMO_SKIP : H_TPLUS;
+    Chip(dc, br, rm, ChipR(26), Hover(leftButton) ? 1.f : 0.f);
+    Text(dc, br, Tr(pomo ? L"Reiniciar" : L"−1 min"), g_tfChip, rm, pomo || left > 61000 ? WHITE : GRAY);
+    AddHit(leftButton, rm);
     Chip(dc, br, rp, 14, Hover(H_TPAUSE) ? 1.f : 0.f);
     if (g_tPaused) Sym(dc, br, L"play.fill", Around(x + 15, by, 10, 11), ORANGE);
     else Sym(dc, br, L"pause.fill", Around(x + 14, by, 9, 11), ORANGE);
     Chip(dc, br, rs, 14, Hover(H_TSTOP) ? 1.f : 0.f);
     Glyph(dc, br, 0xE711, g_tfIconS, rs, WHITE);
-    Chip(dc, br, r1, ChipR(26), Hover(H_TPLUS) ? 1.f : 0.f);
-    Text(dc, br, Tr(L"+1 min"), g_tfChip, r1, WHITE);
-    AddHit(H_TPAUSE, rp); AddHit(H_TSTOP, rs); AddHit(H_TPLUS, r1);
+    Chip(dc, br, r1, ChipR(26), Hover(rightButton) ? 1.f : 0.f);
+    Text(dc, br, Tr(pomo ? L"Pular" : L"+1 min"), g_tfChip, r1, WHITE);
+    AddHit(H_TPAUSE, rp); AddHit(H_TSTOP, rs); AddHit(rightButton, r1);
+}
+
+void DrawAgenda(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, float y0) {
+    const float l = b.left + 12, r = b.right - 12;
+    auto button = [&](HitId id, const wchar_t* caption, D2D1_RECT_F box, int arg = 0) {
+        Chip(dc, br, box, ChipR(box.bottom - box.top), Hover(id, arg) ? 1.f : 0.f);
+        Text(dc, br, Tr(caption), g_tfChip, box, WHITE);
+        AddHit(id, box, arg);
+    };
+    if (!AgendaConnected()) {
+        const bool disconnectFailed = g_agendaLastAction == AgendaAction::Disconnect && !g_agenda.state.last_error.empty();
+        const wchar_t* label = L"Conecte o Google Calendar";
+        if (g_agendaBusy) label = g_agendaLastAction == AgendaAction::Connect ? L"Aguarde a autorização no navegador" : L"Atualizando agenda…";
+        else if (disconnectFailed) label = L"Não foi possível concluir a desconexão";
+        else if (!g_agenda.state.last_error.empty()) label = L"Não foi possível conectar ao Google Calendar";
+        Text(dc, br, Tr(label), g_tfSmallC, D2D1::RectF(l, y0 + 8, r, y0 + 28), GRAY);
+        if (!g_agendaBusy) {
+            button(disconnectFailed ? H_AG_DISCONNECT : H_AG_CONNECT, disconnectFailed ? L"Desconectar" : L"Conectar…",
+                   D2D1::RectF(l + 30, y0 + 37, r - 30, y0 + 64));
+        }
+        if (!disconnectFailed) Text(dc, br, Tr(L"Selecione o JSON OAuth para desktop."),
+                                    g_tfSmallC, D2D1::RectF(l, y0 + 72, r, y0 + 99), GRAY);
+        return;
+    }
+
+    const float top = y0 + 2;
+    button(H_AG_LIST, g_agendaList ? L"Eventos" : L"Calendários", D2D1::RectF(l, top, l + 84, top + 20));
+    if (!g_agendaBusy) {
+        button(H_AG_SYNC, L"Atualizar", D2D1::RectF(l + 89, top, l + 165, top + 20));
+        button(H_AG_DISCONNECT, L"Desconectar", D2D1::RectF(r - 88, top, r, top + 20));
+    }
+    const size_t count = g_agendaList ? g_agenda.calendars.size() : g_agenda.events.size();
+    const size_t pages = count ? (count - 1) / AGENDA_ROWS + 1 : 1;
+    const size_t page = std::min(g_agendaPage, pages - 1);
+    if (!g_agendaList && (g_agendaBusy || !g_agenda.state.last_error.empty() || !count)) {
+        const wchar_t* status = g_agendaBusy ? L"Atualizando agenda…" :
+            !g_agenda.state.last_error.empty() ? L"Não foi possível atualizar a agenda" : L"Nenhum evento próximo";
+        Text(dc, br, Tr(status), g_tfSmallC, D2D1::RectF(l, top + 40, r, top + 62), GRAY);
+        return;
+    }
+    float right = pages > 1 ? r - 25 : r;
+    for (size_t i = page * AGENDA_ROWS; i < count && i < (page + 1) * AGENDA_ROWS; ++i) {
+        float y = top + 24 + (float)(i % AGENDA_ROWS) * 24;
+        D2D1_RECT_F row = D2D1::RectF(l + 2, y, right, y + 22);
+        if (g_agendaList) {
+            const auto& cal = g_agenda.calendars[i];
+            bool current = cal.id == g_agenda.selected_calendar_id || (g_agendaCalendar.empty() && cal.primary);
+            if (current || Hover(H_AG_SELECT, (int)i)) Chip(dc, br, row, ChipR(22), current ? 1.f : 0.f);
+            Text(dc, br, cal.summary.empty() ? cal.id : cal.summary, g_tfSub, D2D1::RectF(l + 8, y, right - 4, y + 22), WHITE);
+            if (!g_agendaBusy) AddHit(H_AG_SELECT, row, (int)i);
+        } else {
+            const auto& event = g_agenda.events[i];
+            const bool canJoin = AgendaMeetingLink(event.conference_url);
+            const float edge = canJoin ? right - 62 : right;
+            Text(dc, br, event.summary.empty() ? Tr(L"Evento sem título") : event.summary, g_tfSub,
+                 D2D1::RectF(l + 4, y, edge, y + 12), WHITE);
+            Text(dc, br, AgendaWhen(event), g_tfSmall,
+                 D2D1::RectF(l + 4, y + 10, edge, y + 24), GRAY);
+            if (canJoin) button(H_AG_JOIN, L"Entrar", D2D1::RectF(edge + 3, y + 1, right, y + 21), (int)i);
+        }
+    }
+    if (page > 0) button(H_AG_PAGE, L"↑", D2D1::RectF(r - 20, top + 25, r, top + 47), -1);
+    if (page + 1 < pages) button(H_AG_PAGE, L"↓", D2D1::RectF(r - 20, top + 52, r, top + 74), 1);
 }
 
 void DrawClip(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F b, float y0) {
@@ -1593,6 +1871,16 @@ void DrawContent(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, Mode m, doubl
     float wingL = b.left + (Notch() ? 6 : 4), wingR = b.right - (Notch() ? 8 : 7) - (g_priv ? 18 : 0);
     D2D1_RECT_F closedBox = D2D1::RectF(b.left, b.top, b.right - (Notch() ? 2 : 0), b.top + closedH);
     switch (m) {
+    case M_AGENDA: {
+        int minutes = 0;
+        if (AgendaImminent(minutes)) {
+            Glyph(dc, br, 0xE787, g_tfIconS, Around(wingL + 10, cy, 17, 18), WHITE);
+            std::wstring label = Tr(L"Reunião em") + std::wstring(L" ") + std::to_wstring(minutes) + Tr(L" min");
+            Text(dc, br, label, g_tfWingR, D2D1::RectF(wingL + 22, cy - 8, wingR, cy + 8), WHITE);
+        }
+        DrawPrivDot(dc, br, closedBox);
+        break;
+    }
     case M_IDLE:
         DrawPrivDot(dc, br, closedBox);
         break;
@@ -1604,7 +1892,11 @@ void DrawContent(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, Mode m, doubl
             if (g_tPaused) Sym(dc, br, L"pause.fill", D2D1::RectF(wingL + 5, cy - 3.5f, wingL + 11, cy + 3.5f), GRAY);
             else Sym(dc, br, L"timer", D2D1::RectF(wingL + 3, cy - 5, wingL + 13, cy + 5), ORANGE);
         }
-        if (g_tRun) Text(dc, br, Clock(TimerLeft() / 1000), g_tfWingR, D2D1::RectF(wingR - 60, cy - 8, wingR, cy + 8), g_tPaused ? GRAY : ORANGE);
+        if (g_tRun) {
+            std::wstring time = Clock(TimerLeft() / 1000);
+            if (g_pomoPhase != PomodoroPhase::None) time = std::wstring(PomodoroLabel(g_pomoPhase)) + L" · " + time;
+            Text(dc, br, time, g_tfWingR, D2D1::RectF(wingL + 22, cy - 8, wingR, cy + 8), g_tPaused ? GRAY : ORANGE);
+        }
         else DrawBars(dc, br, D2D1::RectF(wingR - 18, cy - 6, wingR, cy + 6));
         DrawPrivDot(dc, br, closedBox);
         break;
@@ -1689,6 +1981,7 @@ void DrawContent(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, Mode m, doubl
         case TAB_CLIP: DrawClip(dc, br, b, y0); break;
         case TAB_SHELF: DrawShelf(dc, br, b, y0); break;
         case TAB_STATS: DrawStats(dc, br, b, y0); break;
+        case TAB_AGENDA: DrawAgenda(dc, br, b, y0); break;
         default: break;
         }
         if (e < 1) { dc->PopLayer(); dc->SetTransform(old); }
@@ -1818,7 +2111,11 @@ void Paint() {
     if (!dc) dc = ui::GpuBegin(g_s, wpx, hpx, sc);
     if (!dc) return;
 
-    const bool dk = !g_inGlass || GlassDark();
+    const bool lightPill = LightPill();
+    const bool dk = !lightPill && (!g_inGlass || GlassDark());
+    ORANGE = lightPill ? D2D1::ColorF(0.60f, 0.29f, 0.01f) : D2D1::ColorF(1.f, 0.62f, 0.04f);
+    GREEN = lightPill ? D2D1::ColorF(0.08f, 0.45f, 0.21f) : D2D1::ColorF(0.2f, 0.84f, 0.29f);
+    RED = lightPill ? D2D1::ColorF(0.71f, 0.14f, 0.12f) : D2D1::ColorF(1.f, 0.27f, 0.23f);
     WHITE = dk ? D2D1::ColorF(1, 1, 1, 1) : D2D1::ColorF(0.08f, 0.08f, 0.09f, 0.95f);
     GRAY  = dk ? D2D1::ColorF(1, 1, 1, 0.55f) : D2D1::ColorF(0.08f, 0.08f, 0.09f, 0.58f);
     GRAY2 = dk ? D2D1::ColorF(1, 1, 1, 0.35f) : D2D1::ColorF(0.08f, 0.08f, 0.09f, 0.36f);
@@ -1887,6 +2184,7 @@ void Paint() {
         D2D1_COLOR_F fill = D2D1::ColorF(0, 0, 0, 1);
         if (pill && Glassy()) fill = D2D1::ColorF(0.055f, 0.055f, 0.065f, 0.95f);
         if (pill && g_theme == TH_LEOPARD) fill = D2D1::ColorF(0.10f, 0.10f, 0.11f, 0.90f);
+        if (lightPill) fill = D2D1::ColorF(0.96f, 0.96f, 0.98f);
         br->SetColor(fill);
         if (leoNotch) {
             // grafite do HUD: degradê de cima (mais claro) para baixo, e o verniz Aqua na faixa da barra de menus
@@ -2051,6 +2349,38 @@ void SetTab(int t) {
 void ClickHit(const Hit& h, D2D1_POINT_2F p) {
     switch (h.id) {
     case H_TAB: SetTab(h.arg); break;
+    case H_AG_CONNECT: if (!g_agendaBusy) AgendaConnect(); break;
+    case H_AG_SYNC: AgendaWork(AgendaAction::Refresh); break;
+    case H_AG_DISCONNECT:
+        g_agendaCalendar.clear();
+        shell::SetSetting(L"ilha_agenda_calendario", L"");
+        g_agendaList = false;
+        g_agendaPage = 0;
+        AgendaWork(AgendaAction::Disconnect);
+        break;
+    case H_AG_LIST: g_agendaList = !g_agendaList; g_agendaPage = 0; break;
+    case H_AG_PAGE:
+        if (h.arg > 0) ++g_agendaPage;
+        else if (g_agendaPage) --g_agendaPage;
+        break;
+    case H_AG_SELECT:
+        if (!g_agendaBusy && h.arg >= 0 && (size_t)h.arg < g_agenda.calendars.size()) {
+            g_agendaCalendar = g_agenda.calendars[h.arg].id;
+            shell::SetSetting(L"ilha_agenda_calendario", g_agendaCalendar);
+            g_agendaList = false;
+            g_agendaPage = 0;
+            AgendaWork(AgendaAction::Refresh);
+        }
+        break;
+    case H_AG_JOIN:
+        if (h.arg >= 0 && (size_t)h.arg < g_agenda.events.size()) {
+            const auto& url = g_agenda.events[h.arg].conference_url;
+            if (AgendaMeetingLink(url)) {
+                Close();
+                shell::Abrir(L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            }
+        }
+        break;
     case H_GEAR: Close(); shell::OpenSettings(L"ilha"); break;  // a página própria da ilha (issue #8)
     case H_PLAY: g_m.playing = !g_m.playing; MediaCmd(1); break;  // já mostra o novo estado; o evento confirma
     case H_NEXT: MediaCmd(2); break;
@@ -2069,7 +2399,12 @@ void ClickHit(const Hit& h, D2D1_POINT_2F p) {
         break;
     }
     case H_ART: Close(); Activate(g_m.aumid); break;
-    case H_PRESET: TimerStart(h.arg); break;
+    case H_PRESET: g_pomoPhase = PomodoroPhase::None; TimerStart(h.arg); break;
+    case H_POMO_START:
+        StartPomodoro(g_pomoPhase == PomodoroPhase::None ? PomodoroPhase::Focus : g_pomoPhase);
+        break;
+    case H_POMO_SKIP: StartPomodoro(NextPomodoroPhase()); break;
+    case H_POMO_RESET: StartPomodoro(g_pomoPhase); break;
     case H_TPAUSE:
         if (g_tPaused) { g_tEnd = anim::Now() + g_tLeft; g_tPaused = false; }
         else { g_tLeft = TimerLeft(); g_tPaused = true; }
@@ -2098,6 +2433,26 @@ void ClickHit(const Hit& h, D2D1_POINT_2F p) {
 
 LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
+    case WM_IL_AGENDA: {
+        g_agendaBusy = false;
+        std::optional<ilha_agenda::RefreshResult> result;
+        {
+            std::lock_guard<std::mutex> lock(g_agendaWorker->mutex);
+            result.swap(g_agendaWorker->result);
+        }
+        if (result && g_agendaEnabled) {
+            for (auto& event : result->events) AgendaFindConference(event);
+            g_agenda = std::move(*result);
+            const size_t count = g_agendaList ? g_agenda.calendars.size() : g_agenda.events.size();
+            g_agendaPage = std::min(g_agendaPage, count ? (count - 1) / AGENDA_ROWS : 0);
+        }
+        g_agendaNextSync = GetTickCount64() + 5 * 60000;
+        if (g_agendaEnabled && AgendaConnected()) SetTimer(h, TM_AGENDA, 30000, nullptr);
+        else KillTimer(h, TM_AGENDA);
+        Update();
+        if (!g_running) Paint();
+        return 0;
+    }
     case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); Paint(); return 0; }
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_IL_FRAME: ui::FrameAck(h, WM_IL_FRAME); if (g_running) Frame(); return 0;
@@ -2190,7 +2545,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case TM_FULL: KillTimer(h, TM_FULL); g_fullPendente = false; g_fullChecado = 0; ilha::SetFullscreen(bloqueio::Active()); break;
         case TM_CLIP: KillTimer(h, TM_CLIP); ReadClipboard(); if (g_mode == M_OPEN && g_tab == TAB_CLIP && !g_running) Paint(); break;
         case TM_EQ: StepBars(); if (!g_running) Paint(); UpdateTimers(); break;
-        case TM_HOVER: KillTimer(h, TM_HOVER); if (g_hoverIn && g_mode != M_OPEN && g_mode != M_PEEK) { if (g_mode == M_TIMER) g_tab = TAB_TIMER; g_openOn = true; Update(); } break;
+        case TM_HOVER: KillTimer(h, TM_HOVER); if (g_hoverIn && g_mode != M_OPEN && g_mode != M_PEEK) { if (g_mode == M_TIMER) g_tab = TAB_TIMER; else if (g_mode == M_AGENDA) g_tab = TAB_AGENDA; g_openOn = true; Update(); } break;
         case TM_LEAVE: KillTimer(h, TM_LEAVE); if (!g_hoverIn && !g_dragIn) { Log(L"ilha: ponteiro saiu, fecha"); Close(); if (g_peekOn) SetTimer(h, TM_PEEK, 1500, nullptr); if (g_temp) SetTimer(h, TM_TEMPOFF, 700, nullptr); } break;
         case TM_TEMPOFF: KillTimer(h, TM_TEMPOFF); if (g_temp && !g_openOn && !g_dragIn && !g_hoverIn) { g_temp = false; Update(); } break;
         case TM_ARRASTO: {  // botão apertado: andou um pouco (arrasto) e ainda está apertado? A faixa espera o arquivo no topo
@@ -2204,6 +2559,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case TM_HUD: KillTimer(h, TM_HUD); g_hudOn = false; Update(); break;
         case TM_PAUSE: KillTimer(h, TM_PAUSE); g_pauseHold = false; Update(); break;
         case TM_GONE: KillTimer(h, TM_GONE); PostMessageW(h, WM_IL_MEDIA, 1, 0); break;  // w = 1: aplica mesmo sem mídia
+        case TM_AGENDA:
+            if (g_agendaEnabled && AgendaConnected() && GetTickCount64() >= g_agendaNextSync) AgendaWork(AgendaAction::Refresh);
+            if (g_agendaCountdown) Update();
+            if (!g_running && (g_mode == M_AGENDA || (g_mode == M_OPEN && g_tab == TAB_AGENDA))) Paint();
+            break;
         case TM_STATS: SampleStats(); if (!g_running) Paint(); break;
         case TM_OLA: {  // o "olá" ao ligar: uma vez por sessão do Windows (o Shell reiniciando não repete)
             KillTimer(h, TM_OLA);
@@ -2236,8 +2596,16 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 KillTimer(h, TM_TICK);
                 shell::Sound(L"Glass");
                 Log(L"ilha: timer concluído");
+                const auto finished = g_pomoPhase;
+                const double elapsed = g_tTotal;
+                if (finished != PomodoroPhase::None) {
+                    g_pomoPhase = NextPomodoroPhase();
+                    if (g_on && g_pomoAuto) StartPomodoro(g_pomoPhase);
+                }
                 if (g_on) {
-                    Peek pk; pk.title = Tr(L"Timer concluído"); pk.sub = Clock(g_tTotal / 1000);
+                    Peek pk;
+                    pk.title = finished == PomodoroPhase::None ? Tr(L"Timer concluído") : PomodoroLabel(finished);
+                    pk.sub = Clock(elapsed / 1000);
                     pk.glyph = 0xE916; pk.color = ORANGE;
                     ShowPeek(pk, 6000);
                 } else Update();
@@ -2306,7 +2674,12 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             g_peekOn = false; g_peek = {}; KillTimer(h, TM_PEEK);
             Update();
             if (click) click();
-        } else if (g_mode != M_OPEN) { KillTimer(h, TM_HOVER); g_openOn = true; Update(); }
+        } else if (g_mode != M_OPEN) {
+            KillTimer(h, TM_HOVER);
+            if (g_mode == M_AGENDA) g_tab = TAB_AGENDA;
+            g_openOn = true;
+            Update();
+        }
         return 0;
     }
     case WM_RBUTTONUP: {
@@ -2423,6 +2796,15 @@ void ilha::Reload() {
     g_letraOn = shell::Setting(L"ilha_letra", L"0") == L"1";  // desligada até a pessoa pedir (a busca usa a internet)
     bool wasGlass = UseGlass();
     g_glassOn = shell::Setting(L"ilha_vidro", L"0") == L"1";
+    g_lightPill = shell::Setting(L"ilha_pilula_clara", L"0") == L"1";
+    g_pomoEnabled = shell::Setting(L"ilha_pomodoro", L"0") == L"1";
+    g_pomoAuto = shell::Setting(L"ilha_pomodoro_auto", L"0") == L"1";
+    g_focusMinutes = std::clamp(_wtoi(shell::Setting(L"ilha_pomodoro_foco", L"25").c_str()), 1, 180);
+    g_breakMinutes = std::clamp(_wtoi(shell::Setting(L"ilha_pomodoro_pausa", L"5").c_str()), 1, 180);
+    if (!g_pomoEnabled && g_pomoPhase != PomodoroPhase::None) {
+        g_pomoPhase = PomodoroPhase::None;
+        g_tRun = g_tPaused = false;
+    }
     std::wstring gc = shell::Setting(L"ilha_cor", L"auto");
     g_glassCor = gc == L"clara" ? 1 : gc == L"escura" ? 2 : gc == L"destaque" ? 3 : 0;
     std::wstring go = shell::Setting(L"ilha_opacidade", L"");
@@ -2451,6 +2833,21 @@ void ilha::Reload() {
     if (nowGlass != wasGlass) {
         if (nowGlass) ClearSurface();
         else if (g_back) ShowWindow(g_back, SW_HIDE);
+    }
+    bool agenda = g_on && shell::Setting(L"ilha_agenda", L"0") == L"1";
+    g_agendaCountdown = shell::Setting(L"ilha_agenda_contagem", L"0") == L"1";
+    if (agenda != g_agendaEnabled) {
+        g_agendaEnabled = agenda;
+        if (agenda) {
+            g_agendaCalendar = shell::Setting(L"ilha_agenda_calendario", L"");
+            AgendaWork(AgendaAction::Refresh);
+        } else {
+            KillTimer(g_wnd, TM_AGENDA);
+            g_agenda = {};
+            g_agendaList = false;
+            g_agendaPage = 0;
+            if (g_tab == TAB_AGENDA) g_tab = TAB_HOME;
+        }
     }
     if (!g_volOn && g_hud == HUD_VOL) g_hudOn = false;
     if (!g_notesOn) g_peekOn = false;
@@ -2576,6 +2973,21 @@ void ilha::Captura(bool copiada) {
 }
 
 bool ilha::On() { return g_on; }
+
+namespace {
+void OpenIslandTab(Tab tab) {
+    if (!g_wnd || !g_on || g_full) return;
+    SetTab(tab);
+    g_openOn = true;
+    g_peekOn = g_hudOn = false;
+    Update();
+    if (!g_hoverIn) SetTimer(g_wnd, TM_LEAVE, 12000, nullptr);
+    if (!g_running) Paint();
+}
+}
+
+void ilha::OpenAgenda() { if (g_agendaEnabled) OpenIslandTab(TAB_AGENDA); }
+void ilha::OpenTimer() { if (g_pomoEnabled) OpenIslandTab(TAB_TIMER); }
 
 // microfone/câmera em uso (1 microfone, 2 câmera) para a barra de menus; a 1ª chamada começa a vigiar o registro
 int ilha::Privacidade() { StartPrivacy(); return g_priv; }
