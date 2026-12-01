@@ -115,6 +115,8 @@ struct Info {
     bool needColor = true;       // ainda não leu a cor de verdade desta janela
     bool zoomed = false;         // ampliada pelo botão verde (ocupa a área de trabalho, mas não está "maximizada")
     RECT before{};               // tamanho de antes de ampliar
+    int cheiaDesce = 0;          // full screen by the green button: how far the title bar came down (0 = above the top edge)
+    DWORD cheiaAt = 0;           // since when the pointer is at the top edge (to show) or away from the bar (to hide)
     bool tiled = false;          // encaixada numa metade/quarto da tela (arrastada até a borda)
     bool dropShadow = false;     // a classe pedia a sombra antiga do Windows (CS_DROPSHADOW): desligada enquanto tratamos
     DWORD attachedAt = GetTickCount();  // quando a DLL pegou a janela (FixOversize)
@@ -1384,7 +1386,14 @@ RECT ZoomRect(Info* in) {
     // bordas invisíveis de redimensionar: ficam para fora da área, como numa janela maximizada
     int l, t, rr, b;
     Insets(in, l, t, rr, b);  // as mesmas bordas do recorte (com recorte o DWM informa 0)
-    RECT wa = Cheia(h) ? mi.rcMonitor : mi.rcWork;  // full screen: over the menu bar and the Dock too
+    if (Cheia(h)) {  // full screen: the app's area covers the monitor and the title bar stays above the top edge (CheiaTick)
+        RECT wr, cr; GetWindowRect(h, &wr); GetClientRect(h, &cr);
+        POINT c{ 0, 0 }; ClientToScreen(h, &c);
+        const RECT& m = mi.rcMonitor;
+        return { m.left - (c.x - wr.left), m.top - (c.y - wr.top) + in->cheiaDesce, m.right + (wr.right - (c.x + cr.right)),
+                 m.bottom + (wr.bottom - (c.y + cr.bottom)) + in->cheiaDesce };
+    }
+    RECT wa = mi.rcWork;
     return { wa.left - l, wa.top - t, wa.right + rr, wa.bottom + b };
 }
 
@@ -1577,8 +1586,53 @@ void MoveAnimated(Info* in, RECT z) {
     }
 }
 
+// Full screen by the green button: the title bar is above the top edge. With the pointer at the top edge for ~200 ms it
+// comes down (below the menu bar, when the Shell shows it there) and it goes back up ~400 ms after the pointer leaves it,
+// as on the Mac.
+const UINT_PTR CHEIA_TIMER = 0x4D4C;
+void CALLBACK CheiaTick(HWND h, UINT, UINT_PTR id, DWORD) {
+    DWORD_PTR ref = 0;
+    Info* in = GetWindowSubclass(h, OwnerProc, SUBCLASS_ID, &ref) ? (Info*)ref : nullptr;
+    if (!in || !in->zoomed || !Cheia(h)) { KillTimer(h, id); if (in) in->cheiaDesce = 0, in->cheiaAt = 0; return; }
+    if (in->moving || in->transit || IsIconic(h)) return;
+    MONITORINFO mi{ sizeof(mi) };
+    POINT p;
+    if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi) || !GetCursorPos(&p)) return;
+    const RECT& m = mi.rcMonitor;
+    RECT wr; GetWindowRect(h, &wr);
+    POINT c{ 0, 0 }; ClientToScreen(h, &c);
+    int cap = c.y - wr.top, bar = 0;  // the title bar's height; the Shell's menu bar, when it is showing at the top of this monitor
+    if (HWND b = WindowFromPoint({ (m.left + m.right) / 2, m.top + 2 })) {
+        wchar_t cls[32] = {}; RECT br;
+        if (GetClassNameW(b, cls, 32) && !wcsncmp(cls, L"ShellBarra", 10) && GetWindowRect(b, &br)) bar = br.bottom - m.top;
+    }
+    bool aqui = GetForegroundWindow() == h && p.x >= m.left && p.x < m.right;
+    bool botao = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
+    DWORD now = GetTickCount() | 1;
+    int want = in->cheiaDesce;
+    if (!in->cheiaDesce) {
+        if (!aqui || botao || p.y > m.top + 1) { in->cheiaAt = 0; return; }
+        if (!in->cheiaAt) { in->cheiaAt = now; return; }
+        if (now - in->cheiaAt < 200) return;
+        want = cap + bar;
+    } else if (botao || (aqui && p.y <= m.top + in->cheiaDesce + (int)(12 * Scale(h)))) {
+        in->cheiaAt = 0;
+        want = std::max(in->cheiaDesce, cap + bar);  // the menu bar arrived after the title bar: make room for it
+    } else {
+        if (!in->cheiaAt) { in->cheiaAt = now; return; }
+        if (now - in->cheiaAt < 400) return;
+        want = 0;
+    }
+    in->cheiaAt = 0;
+    if (want == in->cheiaDesce) return;
+    in->cheiaDesce = want;
+    RECT z = ZoomRect(in);
+    SetWindowPos(h, nullptr, z.left, z.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void ToggleZoom(Info* in, bool cheia = false) {
     HWND h = in->owner;
+    in->cheiaDesce = 0; in->cheiaAt = 0;
     if (in->zoomed) {
         in->zoomed = false;
         RemovePropW(h, L"MacJanelaAmpliada");
@@ -1613,6 +1667,7 @@ void ToggleZoom(Info* in, bool cheia = false) {
     }
     in->zoomed = true;
     MoveAnimated(in, z);
+    if (cheia) SetTimer(h, CHEIA_TIMER, 50, CheiaTick);
 }
 
 void SampleCaption(Info* in);
@@ -2577,6 +2632,10 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
         if (w == 0) ShowWindow(h, IsZoomed(h) ? SW_RESTORE : SW_MAXIMIZE);  // o Edge ignorava o WM_SYSCOMMAND postado (testado 21/11/2026)
         return 1;
     }
+    if (m == g_msgZoom && g_msgZoom && w == 3) {  // Ctrl+Win+F from the Shell (Control+Command+F on the Mac): full screen, or back
+        if (in->zoomed || (in->style & WS_MAXIMIZEBOX)) ToggleZoom(in, true);
+        return 1;
+    }
     if (m == g_msgZoom && g_msgZoom) {
         // w = 1: o app (ou o Windows) maximizou; vira o "ampliar" com cantos. w = 0: alternar (Win+↑/↓ do Shell)
         if (w == 1 && IsZoomed(h)) {
@@ -2761,6 +2820,9 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
             RECT wa = mi.rcWork, mon = mi.rcMonitor;
             mm->ptMaxPosition = { wa.left - mon.left - bx, wa.top - mon.top - by };
             mm->ptMaxSize = { (wa.right - wa.left) + 2 * bx, (wa.bottom - wa.top) + 2 * by };
+            // full screen by the green button: the title bar is above the top edge, so the window is taller than the screen
+            // (the default limit is the screen plus the resize borders: the bottom stopped short of the edge)
+            if (Cheia(h)) mm->ptMaxTrackSize.y = std::max<LONG>(mm->ptMaxTrackSize.y, (mon.bottom - mon.top) + 2 * by + GetSystemMetricsForDpi(SM_CYCAPTION, dpi) + 64);
         }
         return r;
     }

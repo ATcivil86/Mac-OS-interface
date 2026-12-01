@@ -432,6 +432,8 @@ bool Switch(int index);
 bool Create();
 bool Remove(int index);
 bool MoveWindow(HWND h, int index);  // leva a janela (de qualquer programa) para outra mesa
+bool ParaPropria(HWND h, GUID* de, GUID* nova);         // full screen in a Space of its own: new desktop, window and screen go to it
+bool SairDaPropria(const GUID& de, const GUID& nova);   // back: the new desktop is removed
 }
 namespace widgets {  // widgets da mesa: Relógio Mundial, Tempo, Relógio, Calendário, Nascer do Sol (widgets.cpp)
 // o tempo de agora em uma frase (inglês, para a Siri: issue #38), ou "" se ainda não chegou
@@ -627,7 +629,7 @@ void OpenDownloadsStack();  // a pilha Downloads (testes: ShellAbrirPainel 15)
 void ReloadSettings();  // o Ajustes do Sistema mudou tamanho, ampliação...
 void ApplyTheme();      // claro/escuro mudou
 void IconsChanged(bool repaint = true);    // o pacote de ícones mudou (tema Sequoia/Tahoe): solta os ícones guardados
-void SetFullscreen(bool on, HMONITOR monitor = nullptr);
+void SetFullscreen(bool on, HMONITOR monitor = nullptr, bool reveal = false);  // reveal: hidden, but back with the pointer at its edge
 bool OnMonitor(HMONITOR monitor);
 int ReservedOn(HMONITOR monitor);
 void StopSecondary();

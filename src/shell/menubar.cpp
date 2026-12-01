@@ -2651,6 +2651,7 @@ static HMONITOR g_fsMon;
 // some quando ele sai. Nunca em jogo (classe de motor, programa de jogo ou Direct3D exclusivo: a barra por cima tirava
 // o jogo da tela cheia) nem com a tela travada. barra_tela_cheia=0 volta a escondê-la de vez.
 static bool g_fsRevela;
+static bool g_fsVerde;  // full screen by the green button: the window's title bar comes down below the bar
 // Ocultar e mostrar automaticamente (barra_ocultar=1, Ajustes > Central de Controle, como no Mac; issue #40): a barra não
 // reserva o topo (as janelas maximizadas vão até em cima) e só aparece com o ponteiro encostado no topo da tela; some
 // quando ele sai dela (e não há menu dela aberto). Com a barra na linha do Dock não vale.
@@ -2706,7 +2707,9 @@ static void TiqueOcultar() {
         if (agora - noTopo >= 120) { noTopo = 0; fora = 0; Revela(true); }
         return;
     }
-    bool perto = pt.y <= mi.rcMonitor.top + menubar::HeightOn(hm) + 12 || g_open >= 0 || ctxmenu::IsOpen();
+    // full screen by the green button: the pointer on the window's title bar, just below the bar, keeps the bar too
+    int titulo = g_fsOn && g_fsVerde ? (int)(40 * ui::Scale(g_bar)) : 0;
+    bool perto = pt.y <= mi.rcMonitor.top + menubar::HeightOn(hm) + 12 + titulo || g_open >= 0 || ctxmenu::IsOpen();
     if (perto) { fora = 0; return; }
     if (!fora) fora = agora;
     if (agora - fora >= 400) { fora = 0; Revela(false); }
@@ -2727,6 +2730,7 @@ void menubar::SetFullscreen(bool on, HMONITOR mon, HWND janela) {
     if (on && (!g_fsOn || g_fsMon != mon || revela != g_fsRevela)) g_revelada = false;  // entrou em tela cheia: começa escondida
     if (!on && g_fsOn && !Ocultar()) g_revelada = true;
     g_fsOn = on; g_fsMon = mon; g_fsRevela = revela;
+    g_fsVerde = on && janela && GetPropW(janela, L"MacJanelaAmpliada") == (HANDLE)2;
     if (revela) SetTimer(g_bar, 2, 50, nullptr);
     std::vector<HWND> all{ g_bar };
     all.insert(all.end(), g_extras.begin(), g_extras.end());

@@ -127,6 +127,7 @@ struct DockView {
     float dragX = 0;
     bool glass = false;
     bool fullscreen = false;
+    bool fsReveal = false;  // full screen by the green button: hides like "hide automatically" and comes back at the edge
     bool hidden = false;
     float reveal = 1;
     D2D1_RECT_F bg{};
@@ -936,6 +937,8 @@ bool WindowOverDock() {
     return c.hit;
 }
 
+bool AutoHide() { return g_autohide || View().fsReveal; }
+
 // Esconder agora? Sempre (ocultação comum) ou só com janela por cima (inteligente); o mouse na borda de baixo mostra.
 bool WantHidden() {
     POINT c; GetCursorPos(&c);
@@ -946,6 +949,7 @@ bool WantHidden() {
     LONG dist = Pos() == 1 ? c.x - mon.left : Pos() == 2 ? mon.right - 1 - c.x : mon.bottom - 1 - c.y;
     bool nearEdge = along && dist >= 0 && (dist <= 1 || (View().reveal > 0.5f && dist < (LONG)((View().bg.bottom - View().bg.top + 30) * sc)));
     if (g_smart && GetTickCount() - View().coverAt >= 100) { View().coverAt = GetTickCount(); View().covered = WindowOverDock(); }
+    if (View().fsReveal) return !nearEdge && View().press < 0;
     return (!g_smart || View().covered) && !nearEdge && View().press < 0;
 }
 
@@ -956,7 +960,7 @@ bool Animating() {
     if ((View().poof.t0 > 0 && anim::Now() - View().poof.t0 < POOF_MS)) return true;
     if (g_magnify && ((View().mouseX >= 0 && View().magAmt < 0.999f) || (View().mouseX < 0 && View().magAmt > 0.001f))) return true;  // ampliação entrando/saindo
     for (auto& it : View().items) if (it.kind == I_MINWIN && (it.leaving || SlotFactor(it) < 0.999f || genio::Busy(it.win))) return true;
-    return View().dragging || (g_autohide && ((View().hidden && View().reveal > 0) || (!View().hidden && View().reveal < 1)));
+    return View().dragging || (AutoHide() && ((View().hidden && View().reveal > 0) || (!View().hidden && View().reveal < 1)));
 }
 
 std::wstring Label(const Item& it) {
@@ -2214,7 +2218,7 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == TIMER_DISPLAYS) { SyncDisplays(); return 0; }
         if (w == TIMER_HIDECHECK) {
-            if (!g_autohide) { KillTimer(h, TIMER_HIDECHECK); return 0; }
+            if (!AutoHide()) { KillTimer(h, TIMER_HIDECHECK); return 0; }
             if (WantHidden() != View().hidden) { KillTimer(h, TIMER_HIDECHECK); ui::FrameClock(View().icons, WM_DOCKFRAME, true); }
             return 0;
         }
@@ -2227,17 +2231,17 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             float magTarget = View().mouseX >= 0 && !View().dragging ? 1.f : 0.f;
             View().magAmt += (magTarget - View().magAmt) * (1 - std::exp(-dt / 0.05f));
             if (std::fabs(magTarget - View().magAmt) < 0.002f) View().magAmt = magTarget;
-            if (g_autohide) {  // aparece com o mouse na borda de baixo
+            if (AutoHide()) {  // aparece com o mouse na borda de baixo
                 View().hidden = WantHidden();
                 View().reveal = std::clamp(View().reveal + (View().hidden ? -dt : dt) / 0.32f, 0.f, 1.f);  // 0,32 s, com a curva do Mac
             } else View().reveal = 1;
             for (auto& it : View().items) if (it.kind == I_MINWIN && it.leaving && SlotFactor(it) <= 0.001f) { BuildViewItems(); break; }  // o espaço fechou: sai da lista
             bool anim = Animating();
             Paint();
-            if (!anim && !g_autohide) ui::FrameClock(View().icons, WM_DOCKFRAME, false);
+            if (!anim && !AutoHide()) ui::FrameClock(View().icons, WM_DOCKFRAME, false);
             // ocultação parada (toda escondida ou toda à mostra): sem quadro a cada atualização da tela, só uma
             // olhada a cada 100 ms no mouse e nas janelas (antes o Dock se redesenhava sem parar, pesado em GPU fraca)
-            else if (!anim && g_autohide && View().reveal == (View().hidden ? 0.f : 1.f)) {
+            else if (!anim && AutoHide() && View().reveal == (View().hidden ? 0.f : 1.f)) {
                 ui::FrameClock(View().icons, WM_DOCKFRAME, false);
                 SetTimer(View().icons, TIMER_HIDECHECK, 100, nullptr);
             }
@@ -2517,10 +2521,17 @@ void dock::Update() {
     });
 }
 
-void dock::SetFullscreen(bool on, HMONITOR monitor) {
+void dock::SetFullscreen(bool on, HMONITOR monitor, bool reveal) {
     ForEachDock([&] {
-        bool hide = on && (!monitor || DockMon() == monitor);
-        if (!View().icons || hide == View().fullscreen) return;
+        bool here = on && (!monitor || DockMon() == monitor);
+        bool hide = here && !reveal, rev = here && reveal;
+        if (!View().icons) return;
+        if (rev != View().fsReveal) {  // slides away (or back) on the frame clock, like "hide automatically"
+            View().fsReveal = rev;
+            View().lastFrame = 0;
+            ui::FrameClock(View().icons, WM_DOCKFRAME, true);
+        }
+        if (hide == View().fullscreen) return;
         View().fullscreen = hide;
         if (hide) {
             for (HWND w : { View().icons, View().back, View().thumbWnd }) if (w) ShowWindow(w, SW_HIDE);
