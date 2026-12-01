@@ -1834,6 +1834,15 @@ Page IlhaDinamica() {
                         [] { std::wstring v = Setting(L"ilha_estilo", L"notch"); return v == L"ilha" ? 1 : v == L"notificacao" ? 2 : 0; },
                         [](int i) { SetSetting(L"ilha_estilo", i == 1 ? L"ilha" : i == 2 ? L"notificacao" : L"notch"); });
         ilha.push_back(est);
+        // no topo ao centro (padrão) ou no canto de baixo à direita (acima da barra de menus quando ela fica embaixo)
+        ilha.push_back(Popup(L"Posição da ilha", { L"No topo, ao centro", L"Embaixo, à direita" },
+                             [] { return Setting(L"ilha_posicao", L"topo") == L"baixo_direita" ? 1 : 0; },
+                             [](int i) { SetSetting(L"ilha_posicao", i == 1 ? L"baixo_direita" : L"topo"); }));
+        if (Setting(L"ilha_estilo", L"notch") == L"notch") {  // só no estilo notch
+            ilha.push_back(Toggle(L"Notch maior", on(L"ilha_grande", L"0"), set(L"ilha_grande")));
+            ilha.push_back(Toggle(L"Esconder o notch até o ponteiro chegar perto", on(L"ilha_auto_ocultar", L"0"), set(L"ilha_auto_ocultar"),
+                                  L"Ele aparece com o ponteiro perto dele, com uma notificação, o volume ou o Caps Lock."));
+        }
         ilha.push_back(Toggle(L"Abrir ao passar o ponteiro", on(L"ilha_passar", L"1"), set(L"ilha_passar")));
         ilha.push_back(Toggle(L"Mostrar notificações na ilha", on(L"ilha_notificacoes", L"1"), set(L"ilha_notificacoes")));
         ilha.push_back(Toggle(L"Mostrar o volume na ilha", on(L"ilha_volume", L"1"), set(L"ilha_volume")));
