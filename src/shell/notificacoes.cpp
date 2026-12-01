@@ -126,6 +126,69 @@ bool DecodeStream(const winrt::Windows::Storage::Streams::IRandomAccessStream& s
     return ok;
 }
 
+// ================= banner nativo do Windows (issue #383)
+// Esconder a janela do ShellExperienceHost (OnToast) não pega todos os avisos: o de vários aplicativos continua
+// aparecendo no canto de baixo à direita. A única forma de o Windows não desenhar o balão sem perder a notificação
+// (a Central lê a lista do UserNotificationListener, não o balão) é desligar o banner por aplicativo: ShowBanner=0
+// na chave do aplicativo. A notificação continua chegando ao painel e quem desenha o aviso passa a ser o banner do Mac.
+bool BannersOn();  // definido mais abaixo (ajuste banners_mac)
+static std::mutex g_silMx;
+static std::set<std::wstring> g_silenciados;  // AUMIDs cujo banner nós desligamos (volta em Stop)
+
+// 0 = sem o balão do Windows, 1 = o balão do Windows de volta
+static bool PoeShowBanner(const std::wstring& aumid, DWORD v) {
+    if (aumid.empty() || aumid == L"?") return false;
+    std::wstring key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\" + aumid;
+    HKEY k = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, key.c_str(), 0, nullptr, 0, KEY_READ | KEY_WRITE, nullptr, &k, nullptr) != ERROR_SUCCESS) return false;
+    DWORD atual = 1, n = sizeof(atual), tipo = 0;
+    LONG r = RegQueryValueExW(k, L"ShowBanner", nullptr, &tipo, (BYTE*)&atual, &n);
+    if (r == ERROR_SUCCESS && tipo == REG_DWORD && atual == v) { RegCloseKey(k); return false; }
+    r = RegSetValueExW(k, L"ShowBanner", 0, REG_DWORD, (const BYTE*)&v, sizeof(v));
+    RegCloseKey(k);
+    return r == ERROR_SUCCESS;
+}
+
+static const wchar_t* kSemBal = L"notificações: o balão do Windows saiu para %ls (issue #383)";
+
+// Só entra na lista de quem devolver no Stop o aplicativo cujo ShowBanner nós realmente trocamos: se já era 0 (o
+// usuário desligou por conta própria) ele fica como está, e se a escrita falhou também.
+static void SilenciaBanner(const std::wstring& aumid) {
+    if (aumid.empty() || aumid == L"?") return;
+    { std::lock_guard<std::mutex> k(g_silMx); if (g_silenciados.count(aumid)) return; }
+    if (!PoeShowBanner(aumid, 0)) return;
+    { std::lock_guard<std::mutex> k(g_silMx); g_silenciados.insert(aumid); }
+    Log(kSemBal, aumid.c_str());
+}
+
+// varre uma árvore do registro e desliga o banner de cada subchave (o nome da subchave é o AUMID)
+static void SilenciaArvore(const wchar_t* raiz) {
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, raiz, 0, KEY_READ, &k) != ERROR_SUCCESS) return;
+    wchar_t nome[512];
+    for (DWORD i = 0;; i++) {
+        DWORD len = 512;
+        if (RegEnumKeyExW(k, i, nome, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+        SilenciaBanner(nome);
+    }
+    RegCloseKey(k);
+}
+
+// Todo aplicativo que já mandou notificação (a chave dele existe no Windows) e também os que já registraram uma
+// identidade de notificação mas ainda não mandaram nenhuma (#383): os dois ficam calados antes do primeiro aviso,
+// sem o balão piscar uma vez na primeira mensagem de um app recém-instalado.
+static void SilenciaTodos() {
+    SilenciaArvore(L"Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings");
+    SilenciaArvore(L"Software\\Classes\\AppUserModelId");
+}
+
+// os balões do Windows voltam (o usuário desligou os banners do Mac, ou o Shell saiu)
+static void DevolveBanners() {
+    std::set<std::wstring> volta;
+    { std::lock_guard<std::mutex> k(g_silMx); volta.swap(g_silenciados); }
+    for (auto& a : volta) PoeShowBanner(a, 1);
+}
+
 std::atomic<DWORD> g_rapidoAte{ 0 };  // GetTickCount até quando relê depressa (toast do Windows acabou de aparecer)
 void Worker() {
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
@@ -133,6 +196,7 @@ void Worker() {
     try { l = wun::Management::UserNotificationListener::Current(); } catch (...) {}
     std::wstring lastSig;
     std::set<UINT> seen;  // ids já vistos: o que aparecer depois vira banner
+    bool silVarreu = false;  // issue #383: já varremos os apps que mandam notificação
     bool first = true;
     // notificações já lidas, por id: ler o texto (XML) de todas a cada segundo era o grosso do gasto do Shell
     // parado; agora só as novas são lidas
@@ -202,6 +266,16 @@ void Worker() {
                     notes.push_back(std::move(x));
                 }
                 parsed.swap(still);
+                // issue #383: cada aplicativo que manda notificação deixa de desenhar o balão do Windows
+                if (BannersOn()) {
+                    if (!silVarreu) { silVarreu = true; SilenciaTodos(); }
+                    for (auto& n : notes) SilenciaBanner(n.aumid);
+                } else {
+                    // o usuário desligou os banners do Mac: devolve os do Windows e esquece a varredura, para a próxima
+                    // vez que ele religar ela refazer a árvore inteira em vez de só os apps que já mandaram aviso
+                    silVarreu = false;
+                    DevolveBanners();
+                }
             } catch (...) {}
         }
         if (access) {
@@ -2097,6 +2171,7 @@ void notificacoes::Stop() {
     if (g_toastMoved && g_toast && IsWindow(g_toast))  // o toast do Windows volta para onde estava
         SetWindowPos(g_toast, nullptr, g_toastRect.left, g_toastRect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     g_toastMoved = false;
+    DevolveBanners();  // issue #383: os balões do Windows voltam
 }
 
 std::vector<notificacoes::Brief> notificacoes::Recentes() {

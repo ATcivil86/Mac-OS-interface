@@ -1090,10 +1090,21 @@ static bool IsFullscreen(HWND fg) {
 // apresentação): os banners de notificação não aparecem, só vão para a Central. Uma janela "sempre no topo" por cima
 // do jogo tirava ele da tela cheia (17/11/2026, Fortnite caindo a cada notificação).
 bool shell::NaoIncomodar(HMONITOR mon) {
-    QUERY_USER_NOTIFICATION_STATE q{};
-    if (SUCCEEDED(SHQueryUserNotificationState(&q)) && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE || q == QUNS_BUSY))
-        return true;
     HWND fg = GetForegroundWindow();
+    // Issue #383: a nossa propria mesa (janela "Mesa", cobre o monitor inteiro em Direct3D) faz o Windows
+    // responder QUNS_RUNNING_D3D_FULL_SCREEN, e com isso todo banner era calado - nenhuma notificacao aparecia.
+    // Se a frente e nossa, a tela cheia nao e de outro app: nao ha o que respeitar.
+    bool nosso = fg && Nossa(fg);
+    QUERY_USER_NOTIFICATION_STATE q{};
+    if (SUCCEEDED(SHQueryUserNotificationState(&q))) {
+        if (q == QUNS_PRESENTATION_MODE) return true;
+        // A nossa mesa cobre o monitor com Direct3D e o Windows responde QUNS_BUSY / QUNS_RUNNING_D3D_FULL_SCREEN
+        // por causa dela, não do app da frente; só respeitamos o "não incomodar" quando a frente cobre o monitor
+        // de verdade (issue #383).
+        if (q == QUNS_BUSY || q == QUNS_RUNNING_D3D_FULL_SCREEN) {
+            if (nosso || !IsFullscreen(fg)) return false;
+        }
+    }
     if (!IsFullscreen(fg)) return false;
     return !mon || MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) == mon;
 }
