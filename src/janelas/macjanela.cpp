@@ -286,6 +286,10 @@ RECT CaptionRect(HWND h) {
 int UnifiedBar(HWND h) { return (int)(INT_PTR)GetPropW(h, L"WacOSBarraUnificada"); }
 
 bool Cheia(HWND h);        // mais abaixo: full screen by the green button
+// The window is on another virtual desktop (cloaked by the Shell of Windows). What we put around it (shadow, corners,
+// the lights' strip) are windows of their own and stay on this desktop: without this they were left behind as an
+// empty frame when the window went to its own Space or was moved in Mission Control.
+bool NoutraMesa(HWND h) { DWORD c = 0; return SUCCEEDED(DwmGetWindowAttribute(h, 14 /*DWMWA_CLOAKED*/, &c, sizeof(c))) && (c & 2 /*DWM_CLOAKED_SHELL*/); }
 bool BarraPropria();       // mais abaixo: barra_mac_propria no ajustes.txt do Shell (ligado por padrão; =0 desliga)
 bool ProcessoChromium();   // mais abaixo
 bool Fullscreen(HWND h);   // mais abaixo
@@ -1315,7 +1319,7 @@ bool TakenByShell(HWND h) { return GetPropW(h, L"ShellDialogoPorFora") != nullpt
 void UpdateShadow(Info* in) {
     if (in->transit) return;  // ampliando: nada em volta da janela escondida
     if (GetPropW(in->owner, L"MacJanelaPintando")) return;  // aparecendo: a sombra espera a janela pintar
-    if (TakenByShell(in->owner)) { if (in->shadow.wnd) ShowWindow(in->shadow.wnd, SW_HIDE); HideCorners(in); return; }
+    if (TakenByShell(in->owner) || NoutraMesa(in->owner)) { if (in->shadow.wnd) ShowWindow(in->shadow.wnd, SW_HIDE); HideCorners(in); return; }
     in->shadow.tahoe = TemaTahoe(); in->shadow.dark = Dark();  // Tahoe: sombra medida no macOS 26
     if (in->custom) { RECT f = FrameRect(in->owner); in->shadow.Update(in->active, &f); HideCorners(in); return; }  // rente à parte visível
     if (!in->rgn.cx) { in->shadow.Update(in->active); HideCorners(in); return; }
@@ -1989,6 +1993,7 @@ void PlaceOverlay(Info* in) {
     if (!in->overlay || in->transit) return;
     if (GetPropW(in->owner, L"MacJanelaPintando")) return;  // aparecendo: a barra espera a janela pintar
     bool show = !(in->custom && in->recusa) && IsWindowVisible(in->owner) && !IsIconic(in->owner) && !controles::IsAlert(in->owner) && !TakenByShell(in->owner) &&
+                !NoutraMesa(in->owner) &&
                 (!Fullscreen(in->owner) || (in->custom && Cheia(in->owner)));  // (own bar in the green button's full screen: the app keeps its bar on screen, so the strip stays over its Windows buttons)
     // a faixa filha (dentro da janela do app) some e volta junto com a janela: minimizada, fica como está, e ao restaurar
     // já está lá (escondê-la e mostrá-la de novo depois fazia os botões do Windows piscarem)
@@ -2658,6 +2663,7 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
         UpdateShadow(in);
         return 1;
     }
+    if (m == g_msgZoom && g_msgZoom && w == 4) { UpdateShadow(in); PlaceOverlay(in); return 1; }  // the Shell: it went to, or came from, another virtual desktop
     if (m == g_msgZoom && g_msgZoom && w == 2) { FixOversize(in); return 1; }  // grande demais: ver FixOversize
     if (m == WM_PAINT && !in->custom && in->needColor) {  // o app acabou de desenhar: a cor já está na imagem dele
         LRESULT r = DefSubclassProc(h, m, w, l);

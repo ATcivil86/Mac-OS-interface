@@ -956,8 +956,10 @@ static void SaiPorInteiro() {
     }
 }
 
+static void PropriaAoSair();  // mais abaixo: a full-screen window in its own Space comes back before the Shell leaves
 void shell::Quit(const wchar_t* why) {
     Log(L"pedido para sair: %ls", why);
+    PropriaAoSair();
     if (wcscmp(why, L"reiniciar")) SaiPorInteiro();
     pastas::Stop();
     limites::Stop();
@@ -1163,6 +1165,22 @@ static void CALLBACK PropriaTick(HWND h, UINT, UINT_PTR id, DWORD) {
         if (ok) g_propriaJan = fg;
     }
     dentro = false;
+}
+// The Shell is leaving or restarting: nobody would remember the window's own Space, and it stayed stranded on a desktop
+// that was never removed. It comes back now; the next Shell gives it a Space again if it is still full screen.
+static void PropriaAoSair() {
+    if (!g_propriaJan) return;
+    if (!g_propriaSaindo) mesas::VoltarDaPropria(IsWindow(g_propriaJan) ? g_propriaJan : nullptr, g_propriaDe, g_propriaNova);
+    bool ok = mesas::RemoverPropria(g_propriaDe, g_propriaNova);
+    Log(L"tela cheia: saindo, a mesa própria da janela %p foi removida: %d", g_propriaJan, ok);
+    g_propriaJan = nullptr; g_propriaSaindo = false;
+}
+// A window with our bar went to, or came from, another virtual desktop (cloaked / uncloaked): its DLL hides or shows what
+// it keeps around the window (shadow, corners, the lights' strip), which are windows of their own and do not follow it.
+static void CALLBACK OnCloak(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG child, DWORD, DWORD) {
+    if (obj != OBJID_WINDOW || child != CHILDID_SELF || !h || !GetPropW(h, L"MacJanela")) return;
+    static UINT zoom = RegisterWindowMessageW(L"MacJanelaAmpliar");
+    PostMessageW(h, zoom, 4, 0);
 }
 // The window's zoom animation ended (ampliar.cpp): the trip to its own Space, or back, starts right away instead of
 // waiting for the timer, so growing and sliding read as one motion
@@ -1772,6 +1790,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     g_volumeKeys = shell::Setting(L"volume_mac", L"1") == L"1";
     EnsureKeyThread(g_fullHook || g_volumeKeys || g_swapLeftModifiers || g_macSpaceKeys || (!soDock && shell::Setting(L"bloqueio", L"1") != L"0"));  // sem o Launchpad: só barra teclas com a tela travada
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
+    SetWinEventHook(0x8017 /*EVENT_OBJECT_CLOAKED*/, 0x8018 /*EVENT_OBJECT_UNCLOAKED*/, nullptr, OnCloak, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     jogo::GanchoPosicao(OnWinEvent, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);  // sai no modo jogo (jogo.cpp)
     SetTimer(g_msg, 1, 1000, nullptr);
     SetTimer(g_msg, 2, 200, nullptr);
@@ -1870,6 +1889,7 @@ int shell::RodarNativo(HINSTANCE hi, const std::wstring& dirBin, const std::wstr
     g_spotAtalho = LeAtalhoSpot(); UpdateKeyboardRemap();
     EnsureKeyThread(g_fullHook || g_volumeKeys || g_swapLeftModifiers || g_macSpaceKeys);
     SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT);
+    SetWinEventHook(0x8017 /*EVENT_OBJECT_CLOAKED*/, 0x8018 /*EVENT_OBJECT_UNCLOAKED*/, nullptr, OnCloak, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     jogo::GanchoPosicao(OnWinEvent, WINEVENT_OUTOFCONTEXT);  // sai no modo jogo (jogo.cpp)
     SetTimer(g_msg, 1, 1000, nullptr);
     SetTimer(g_msg, 9, 3000, nullptr);

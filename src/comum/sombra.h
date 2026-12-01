@@ -72,6 +72,8 @@ struct Sombra {
     void Update(bool active, const RECT* visible = nullptr) {
         if (!wnd) return;
         if (!IsWindow(owner) || !IsWindowVisible(owner) || IsIconic(owner) || IsZoomed(owner)) { ShowWindow(wnd, SW_HIDE); return; }
+        // on another virtual desktop (cloaked by the Shell of Windows): the shadow is a window of its own and would stay here
+        { DWORD ck = 0; if (SUCCEEDED(DwmGetWindowAttribute(owner, 14 /*DWMWA_CLOAKED*/, &ck, sizeof(ck))) && (ck & 2)) { ShowWindow(wnd, SW_HIDE); return; } }
         RECT vis;  // retângulo visível (sem a borda invisível de redimensionar)
         if (visible) vis = *visible;
         else if (FAILED(DwmGetWindowAttribute(owner, DWMWA_EXTENDED_FRAME_BOUNDS, &vis, sizeof(vis)))) GetWindowRect(owner, &vis);
