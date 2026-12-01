@@ -230,6 +230,7 @@ static Drag g_drag = Drag::None;
 static POINT g_dragStartPx;
 static int g_pressItem = -1;
 static bool g_pressWasSelected;
+static bool g_pressModified;
 static bool g_pressWasOnly;       // o item clicado já era o único selecionado (dois cliques lentos = renomear)
 static int g_slowRenameIdx = -1;
 static D2D1_POINT_2F g_bandStart, g_bandEnd;  // em coordenadas do documento (y + rolagem)
@@ -737,7 +738,7 @@ static D2D1_RECT_F LabelDoc(int i) {
     return { cx - LabelW() / 2, y, cx + LabelW() / 2, y + Lay::LABEL_H };
 }
 
-static int HitItem(D2D1_POINT_2F p) {
+static int HitItem(D2D1_POINT_2F p, bool rangeClick = false) {
     auto c = ContentRect();
     if (!In(c, p)) return -1;
     D2D1_POINT_2F d{ p.x, p.y - c.top + g_scroll };
@@ -766,7 +767,14 @@ static int HitItem(D2D1_POINT_2F p) {
     if (d.y < Lay::GRID_PAD || col < 0 || col >= cols) return -1;
     int i = row * cols + col;
     if (i < 0 || i >= (int)g_items.size()) return -1;
-    if (In(Inflate(IconDoc(i), 4), d) || In(LabelDoc(i), d)) return i;
+    auto icon = Inflate(IconDoc(i), 4);
+    auto label = LabelDoc(i);
+    if (rangeClick) {
+        D2D1_RECT_F bounds{std::min(icon.left, label.left), icon.top,
+                          std::max(icon.right, label.right), label.bottom};
+        if (In(bounds, d)) return i;
+    }
+    if (In(icon, d) || In(label, d)) return i;
     return -1;
 }
 
@@ -1025,6 +1033,22 @@ static void SelectRange(int a, int b) {
     ClearSel();
     if (a > b) std::swap(a, b);
     for (int i = std::max(a, 0); i <= b && i < (int)g_items.size(); i++) g_items[i].sel = true;
+}
+
+static void ExtendClickSelection(int item) {
+    const auto selected = [](int i) {
+        return i >= 0 && i < (int)g_items.size() && g_items[i].sel;
+    };
+    if (!selected(g_anchor)) {
+        if (selected(g_focus)) g_anchor = g_focus;
+        else {
+            auto first = std::find_if(g_items.begin(), g_items.end(), [](const Entry& entry) { return entry.sel; });
+            g_anchor = first == g_items.end() ? item : (int)(first - g_items.begin());
+        }
+    }
+    SelectRange(g_anchor, item);
+    g_focus = item;
+    PickerSelectionChanged();
 }
 
 static std::vector<std::wstring> SelectedPaths() {
@@ -6877,7 +6901,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 return 0;
             }
         }
-        int i = HitItem(p);
+        const bool ctrl = (w & MK_CONTROL) != 0;
+        const bool shift = (w & MK_SHIFT) != 0 && !ctrl;
+        int i = HitItem(p, shift);
         g_dragStartPx = { GET_X_LPARAM(l), GET_Y_LPARAM(l) };
         if (i < 0 && (g_view == View::Columns || g_view == View::Gallery)) {  // sem retângulo de seleção nessas visões
             if (g_view == View::Columns) { ClearSel(); g_focus = -1; }
@@ -6886,10 +6912,16 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         KillTimer(h, T_SLOWRENAME);
         if (i >= 0) {
+            if (shift) {
+                ExtendClickSelection(i);
+                g_drag = Drag::None;
+                Invalidate();
+                return 0;
+            }
             g_pressWasSelected = g_items[i].sel;
             g_pressWasOnly = g_items[i].sel && SelCount() == 1;
-            if (w & MK_CONTROL) { g_items[i].sel = !g_items[i].sel; g_focus = g_anchor = i; }
-            else if ((w & MK_SHIFT) && g_anchor >= 0) { SelectRange(g_anchor, i); g_focus = i; }
+            g_pressModified = ctrl;
+            if (ctrl) { g_items[i].sel = !g_items[i].sel; g_focus = g_anchor = i; }
             else if (!g_items[i].sel) SelectOnly(i);
             else g_focus = i;
             g_pressItem = i;
@@ -6955,10 +6987,10 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         // clique simples num item já selecionado (sem arrastar) deixa só ele selecionado
-        if (g_drag == Drag::Pending && g_pressWasSelected && !(w & (MK_CONTROL | MK_SHIFT))) SelectOnly(g_pressItem);
+        if (g_drag == Drag::Pending && g_pressWasSelected && !g_pressModified) SelectOnly(g_pressItem);
         // clique no nome de um item que já era o único selecionado: renomeia depois de uma pausa (um
         // segundo clique logo em seguida é duplo clique e abre o item), como no Finder
-        if (g_drag == Drag::Pending && g_pressWasOnly && !(w & (MK_CONTROL | MK_SHIFT)) && g_pressItem >= 0 && g_pressItem < (int)g_items.size() &&
+        if (g_drag == Drag::Pending && g_pressWasOnly && !g_pressModified && g_pressItem >= 0 && g_pressItem < (int)g_items.size() &&
             In(ToView(LabelDoc(g_pressItem)), p)) {
             g_slowRenameIdx = g_pressItem;
             SetTimer(h, T_SLOWRENAME, GetDoubleClickTime() + 150, nullptr);
@@ -6975,6 +7007,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_ql && In(QlPanel(), p)) return 0;
         if (HitTool(p) == TB_SEARCH && SearchExpanded()) { g_search.Select(0, (int)g_search.text.size()); Invalidate(); return 0; }
         int i = HitItem(p);
+        if ((w & (MK_SHIFT | MK_CONTROL)) == MK_SHIFT && HitItem(p, true) >= 0)
+            return SendMessageW(h, WM_LBUTTONDOWN, w, l);
         if (i >= 0) {
             g_drag = Drag::None;
             if (GetCapture() == h) ReleaseCapture();
