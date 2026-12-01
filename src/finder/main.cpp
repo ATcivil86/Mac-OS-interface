@@ -1219,6 +1219,9 @@ static void EndRename(bool commit);
 // Relê a pasta mantendo seleção, rolagem e miniaturas (sem piscar).
 static void RefreshTagView();
 static void BuildSidebar();  // mais abaixo: favoritos, unidades e etiquetas da barra lateral
+static void StartNetworkConnect(const std::wstring& target, bool fromAuth, bool guest,
+                                const std::wstring& user, const std::wstring& pass, bool remember);
+static std::wstring FirstFavoritePath();
 
 static void Reload() {
     if (g_renameIdx >= 0) return;  // não atrapalha quem está digitando um nome
@@ -5032,7 +5035,7 @@ static void NetDisconnect(const std::wstring& serverKeyOrPath) {
         for (int k = (int)g_back.size() - 1; k >= 0; k--) {
             if (!rede::IsRemotePath(g_back[k]) || rede::ServerKeyOf(g_back[k]) != key) { fallback = g_back[k]; break; }
         }
-        if (fallback.empty()) fallback = g_favs.empty() ? L"C:\\" : g_favs[0];
+        if (fallback.empty()) fallback = FirstFavoritePath();
         Navigate(fallback, false);
     } else {
         Invalidate();
@@ -8060,6 +8063,11 @@ static void LoadFavorites() {
     }
     std::wstring home = KnownFolder(FOLDERID_Profile);
     if (!home.empty()) g_favs.push_back({ home.substr(home.find_last_of(L'\\') + 1), home, 0xE80F });
+}
+
+static std::wstring FirstFavoritePath() {
+    LoadFavorites();
+    return g_favs.empty() ? L"C:\\" : g_favs[0].path;
 }
 
 static void BuildSidebar() {
