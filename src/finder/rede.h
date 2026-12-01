@@ -60,6 +60,7 @@ struct ConnectResult {
     UINT gen = 0;
     bool ok = false;
     bool needsAuth = false;
+    bool guestPolicyBlocked = false;
     bool canceled = false;
     std::wstring targetPath;   // Caminho final para navegar ao conectar
     std::wstring serverKey;
@@ -72,6 +73,7 @@ struct ListResult {
     UINT gen = 0;
     bool ok = false;
     bool needsAuth = false;
+    bool guestPolicyBlocked = false;
     std::wstring path;
     std::wstring serverKey;
     std::wstring error;
@@ -131,6 +133,9 @@ std::wstring RemoteLeaf(std::wstring_view path);
 std::wstring RemoteJoin(std::wstring_view dir, std::wstring_view name);
 std::wstring DisplayLabel(std::wstring_view path);
 bool SameRemotePath(std::wstring_view a, std::wstring_view b);
+bool IsGuestPolicyError(DWORD err);
+bool IsSmbAuthError(DWORD err);
+std::wstring FriendlySmbError(DWORD err);
 
 // ---- Persistência (favoritos, recentes, servidores conectados e credenciais DPAPI) ----
 void LoadStore();

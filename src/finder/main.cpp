@@ -1,4 +1,4 @@
-﻿// Arquivos — gerenciador de arquivos no estilo do Finder (shell próprio, fase 4).
+// Arquivos — gerenciador de arquivos no estilo do Finder (shell próprio, fase 4).
 // Primeira entrega: visão de ícones, barra lateral translúcida, menu de contexto próprio,
 // arrastar e soltar, renomear no lugar. Roda ao lado do Explorer; não registra nada.
 //
@@ -264,7 +264,9 @@ static double NowMs();
 static void ConnectOpen(bool on);
 static void NetDeleteOpen(const std::wstring& parentUrl, const std::vector<std::wstring>& urls);
 static void AuthOpen(const std::wstring& targetPath, const std::wstring& serverKey,
-                     const std::wstring& host, bool isFtp, const std::wstring& error);
+                     const std::wstring& host, bool isFtp, const std::wstring& error,
+                     bool forceRegistered = false);
+static bool g_fromNetConnect = false;
 static std::wstring QlResolvedPath(const std::wstring& p) {
     if (!rede::IsFtpPath(p)) return p;
     auto it = g_ftpTempMap.find(p);
@@ -1324,9 +1326,19 @@ static void Navigate(const std::wstring& path, bool push = true, const std::wstr
         if (a == INVALID_FILE_ATTRIBUTES) Log(L"unidade %ls não abriu (tipo %u, erro %lu)", path.c_str(), t, GetLastError());
     }
     if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) {
+        DWORD uncErr = GetLastError();
         if (rede::IsUncPath(path)) {
             rede::ParsedTarget pt = rede::ParseTarget(path);
-            AuthOpen(pt.canonical, pt.serverKey, pt.host, false, Tr(L"Não foi possível acessar a pasta de rede"));
+            bool sg = true; std::wstring su, sp;
+            if (!g_fromNetConnect &&
+                (rede::IsSmbAuthError(uncErr) || rede::IsUncShareRoot(path)) &&
+                rede::HasSavedCred(pt.serverKey, sg, su, sp) && !sg && !su.empty()) {
+                StartNetworkConnect(pt.canonical, true, false, su, sp, true);
+                return;
+            }
+            bool guestBlocked = rede::IsGuestPolicyError(uncErr);
+            std::wstring msg = guestBlocked ? rede::FriendlySmbError(uncErr) : Tr(L"Não foi possível acessar a pasta de rede");
+            AuthOpen(pt.canonical, pt.serverKey, pt.host, false, msg, guestBlocked);
         } else {
             Flash(Tr(L"Não foi possível abrir ") + path);
         }
@@ -7870,10 +7882,14 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             g_connSheet.busy = false;
             AuthClose();
             BuildSidebar();
+            g_fromNetConnect = true;
             Navigate(r->targetPath, true);
+            g_fromNetConnect = false;
         } else if (r->needsAuth) {
             g_connSheet.busy = false;
-            AuthOpen(r->targetPath, r->serverKey, r->host, r->isFtp, g_authSheet.open ? r->error : L"");
+            bool showErr = g_authSheet.open || r->guestPolicyBlocked;
+            AuthOpen(r->targetPath, r->serverKey, r->host, r->isFtp,
+                     showErr ? r->error : L"", r->guestPolicyBlocked && !g_authSheet.open);
         } else {
             if (g_authSheet.open) { g_authSheet.busy = false; g_authSheet.error = r->error; }
             else if (g_connSheet.open) { g_connSheet.busy = false; g_connSheet.error = r->error; }
@@ -7889,7 +7905,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (!r->ok) {
             if (r->needsAuth) {
                 rede::ParsedTarget pt = rede::ParseTarget(r->path);
-                AuthOpen(r->path, r->serverKey, pt.host, pt.kind == rede::TargetKind::Ftp, r->error);
+                AuthOpen(r->path, r->serverKey, pt.host, pt.kind == rede::TargetKind::Ftp,
+                         r->error, r->guestPolicyBlocked && !g_authSheet.open);
             } else {
                 Flash(r->error.empty() ? Tr(L"Não foi possível concluir a ação") : r->error);
             }

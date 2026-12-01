@@ -2110,3 +2110,4 @@
 { L"Erro na transferência", L"Lỗi truyền tệp" },
 { L"Envio concluído", L"Đã tải lên xong" },
 { L"Não foi possível baixar o arquivo", L"Không thể tải tệp xuống" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows đã chặn quyền truy cập khách không mật khẩu. Hãy đăng nhập bằng tài khoản đã đăng ký hoặc bật đăng nhập khách trong Windows." },

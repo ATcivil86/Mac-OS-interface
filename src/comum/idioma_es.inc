@@ -1874,3 +1874,4 @@
 { L"Erro na transferência", L"Error de transferencia" },
 { L"Envio concluído", L"Subida completada" },
 { L"Não foi possível baixar o arquivo", L"No se pudo descargar el archivo" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows bloqueó el acceso de invitado sin contraseña. Inicia sesión como usuario registrado o habilita los inicios de sesión de invitado en Windows." },

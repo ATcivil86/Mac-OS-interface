@@ -1874,3 +1874,4 @@
 { L"Erro na transferência", L"Aktarım hatası" },
 { L"Envio concluído", L"Yükleme tamamlandı" },
 { L"Não foi possível baixar o arquivo", L"Dosya indirilemedi" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows parolasız konuk erişimini engelledi. Kayıtlı kullanıcı ile oturum açın veya Windows'ta konuk oturum açmayı etkinleştirin." },

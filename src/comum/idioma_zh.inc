@@ -2113,3 +2113,4 @@
 { L"Erro na transferência", L"传输出错" },
 { L"Envio concluído", L"上传完成" },
 { L"Não foi possível baixar o arquivo", L"无法下载该文件" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows 已阻止无密码来宾访问。请使用注册用户登录，或在 Windows 中启用不安全的来宾登录。" },

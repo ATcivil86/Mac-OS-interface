@@ -1874,3 +1874,4 @@
 { L"Erro na transferência", L"転送エラー" },
 { L"Envio concluído", L"アップロード完了" },
 { L"Não foi possível baixar o arquivo", L"ファイルをダウンロードできませんでした" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows によりパスワードなしのゲストアクセスがブロックされました。登録ユーザーでサインインするか、Windows でゲストログオンを有効にしてください。" },

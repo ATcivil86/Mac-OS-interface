@@ -1874,3 +1874,4 @@
 { L"Erro na transferência", L"Übertragungsfehler" },
 { L"Envio concluído", L"Hochladen abgeschlossen" },
 { L"Não foi possível baixar o arquivo", L"Die Datei konnte nicht geladen werden" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows hat den passwortlosen Gastzugriff blockiert. Melden Sie sich als registrierter Benutzer an oder aktivieren Sie unsichere Gastanmeldungen in Windows." },

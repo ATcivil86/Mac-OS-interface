@@ -219,10 +219,16 @@ static void ConnectOpen(bool on) {
     Invalidate();
 }
 
+static IDWriteTextFormat* NetSheetErrFormat() {
+    static IDWriteTextFormat* tf = Format(g_uiFamily.c_str(), 11.2f, DWRITE_FONT_WEIGHT_NORMAL,
+                                          DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
+    return tf;
+}
+
 static D2D1_RECT_F ConnRect() {
     auto s = ClientDip();
     float w = std::min(460.f, s.width - 28.f);
-    float h = 324.f;
+    float h = 324.f + (g_connSheet.error.empty() ? 0.f : 18.f);
     float x = (s.width - w) / 2.f;
     float y = std::clamp((s.height - h) * 0.32f, Lay::TOOLBAR_H + 12.f, std::max(Lay::TOOLBAR_H + 12.f, s.height - h - 20.f));
     return { x, y, x + w, y + h };
@@ -230,7 +236,7 @@ static D2D1_RECT_F ConnRect() {
 static D2D1_RECT_F ConnAddrRect() { auto r = ConnRect(); return { r.left + 20, r.top + 68, r.right - 56, r.top + 98 }; }
 static D2D1_RECT_F ConnClearRect() { auto a = ConnAddrRect(); return { a.right - 26, a.top + 3, a.right - 2, a.bottom - 3 }; }
 static D2D1_RECT_F ConnPlusRect() { auto r = ConnRect(); return { r.right - 48, r.top + 68, r.right - 20, r.top + 98 }; }
-static D2D1_RECT_F ConnListRect() { auto r = ConnRect(); return { r.left + 20, r.top + 148, r.right - 20, r.bottom - 58 }; }
+static D2D1_RECT_F ConnListRect() { auto r = ConnRect(); float ex = g_connSheet.error.empty() ? 0.f : 18.f; return { r.left + 20, r.top + 148 + ex, r.right - 20, r.bottom - 58 }; }
 static D2D1_RECT_F ConnMinusRect() { auto r = ConnRect(); return { r.left + 20, r.bottom - 44, r.left + 50, r.bottom - 16 }; }
 static D2D1_RECT_F ConnRecentRect() { auto r = ConnRect(); return { r.left + 58, r.bottom - 44, r.left + 162, r.bottom - 16 }; }
 static D2D1_RECT_F ConnOkRect() { auto r = ConnRect(); return { r.right - 118, r.bottom - 44, r.right - 20, r.bottom - 16 }; }
@@ -291,21 +297,22 @@ static void DrawConnectSheet(ID2D1DeviceContext* dc, const Palette& pal, ID2D1So
     DrawMacButton(dc, pal, br, pr, L"+", favOn ? BTN_PRIMARY : BTN_SECONDARY, false, g_connSheet.addr.text.empty());
 
     if (!g_connSheet.error.empty()) {
-        D2D1_RECT_F er{ r.left + 20, r.top + 104, r.right - 20, r.top + 124 };
+        D2D1_RECT_F er{ r.left + 20, r.top + 104, r.right - 20, r.top + 142 };
         br->SetColor(D2D1::ColorF(0.88f, 0.22f, 0.24f, g_dark ? 0.22f : 0.12f));
         dc->FillRoundedRectangle(D2D1::RoundedRect(er, 5, 5), br);
         br->SetColor(g_dark ? D2D1::ColorF(1.f, 0.55f, 0.55f) : D2D1::ColorF(0.75f, 0.12f, 0.14f));
-        dc->DrawTextW(g_connSheet.error.c_str(), (UINT32)g_connSheet.error.size(), g_tfPath,
-                      D2D1::RectF(er.left + 8, er.top, er.right - 8, er.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        dc->DrawTextW(g_connSheet.error.c_str(), (UINT32)g_connSheet.error.size(), NetSheetErrFormat(),
+                      D2D1::RectF(er.left + 8, er.top + 2, er.right - 8, er.bottom - 2), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     } else {
         br->SetColor(pal.text2);
         const wchar_t* hint = Tr(L"Ex.: \\\\192.168.1.100, \\\\192.168.1.100\\Shared, ftp://192.168.1.100:21");
         dc->DrawTextW(hint, (UINT32)wcslen(hint), g_tfStatus, D2D1::RectF(r.left + 20, r.top + 103, r.right - 20, r.top + 121), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
+    float favEx = g_connSheet.error.empty() ? 0.f : 18.f;
     br->SetColor(pal.text2);
     const wchar_t* fhdr = Tr(L"Servidores Favoritos");
-    dc->DrawTextW(fhdr, (UINT32)wcslen(fhdr), g_tfSideHdr, D2D1::RectF(r.left + 20, r.top + 128, r.right - 20, r.top + 145), br);
+    dc->DrawTextW(fhdr, (UINT32)wcslen(fhdr), g_tfSideHdr, D2D1::RectF(r.left + 20, r.top + 128 + favEx, r.right - 20, r.top + 145 + favEx), br);
 
     auto lr = ConnListRect();
     br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, 0.045f) : D2D1::ColorF(1, 1, 1, 0.85f));
@@ -366,7 +373,9 @@ struct AuthSheet {
 static AuthSheet g_authSheet;
 
 static void AuthOpen(const std::wstring& targetPath, const std::wstring& serverKey,
-                     const std::wstring& host, bool isFtp, const std::wstring& error) {
+                     const std::wstring& host, bool isFtp, const std::wstring& error,
+                     bool forceRegistered) {
+    bool wasOpen = g_authSheet.open && SamePath(g_authSheet.serverKey, serverKey);
     g_connSheet.busy = false;
     g_authSheet.open = true;
     g_authSheet.busy = false;
@@ -377,18 +386,23 @@ static void AuthOpen(const std::wstring& targetPath, const std::wstring& serverK
     g_authSheet.error = error;
     g_authSheet.showPass = false;
 
-    bool sg = false;
-    std::wstring su, sp;
-    if (rede::HasSavedCred(serverKey, sg, su, sp)) {
-        g_authSheet.guest = sg;
-        g_authSheet.user.SetText(su, false);
-        g_authSheet.pass.SetText(sp, false);
-    } else {
+    if (!wasOpen) {
+        bool sg = false;
+        std::wstring su, sp;
+        if (rede::HasSavedCred(serverKey, sg, su, sp)) {
+            g_authSheet.guest = forceRegistered ? false : sg;
+            g_authSheet.user.SetText(su, false);
+            g_authSheet.pass.SetText(sp, false);
+        } else {
+            g_authSheet.guest = false;
+            g_authSheet.user.SetText(L"", false);
+            g_authSheet.pass.SetText(L"", false);
+        }
+        g_authSheet.focusField = g_authSheet.user.text.empty() ? 0 : 1;
+    } else if (forceRegistered) {
         g_authSheet.guest = false;
-        g_authSheet.user.SetText(L"", false);
-        g_authSheet.pass.SetText(L"", false);
+        g_authSheet.focusField = g_authSheet.user.text.empty() ? 0 : 1;
     }
-    g_authSheet.focusField = g_authSheet.user.text.empty() ? 0 : 1;
     g_caretOn = true;
     SetTimer(g_hwnd, T_CARET, 530, nullptr);
     Invalidate();
@@ -405,7 +419,8 @@ static void AuthClose() {
 static D2D1_RECT_F AuthRect() {
     auto s = ClientDip();
     float w = std::min(392.f, s.width - 28.f);
-    float h = g_authSheet.guest ? 228.f : (g_authSheet.error.empty() ? 290.f : 316.f);
+    bool hasErr = !g_authSheet.error.empty();
+    float h = g_authSheet.guest ? (hasErr ? 268.f : 220.f) : (hasErr ? 338.f : 290.f);
     float x = (s.width - w) / 2.f;
     float y = std::clamp((s.height - h) * 0.34f, Lay::TOOLBAR_H + 12.f, std::max(Lay::TOOLBAR_H + 12.f, s.height - h - 20.f));
     return { x, y, x + w, y + h };
@@ -512,13 +527,13 @@ static void DrawAuthSheet(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Solid
     }
 
     if (!g_authSheet.error.empty()) {
-        float ey = g_authSheet.guest ? r.top + 152 : r.top + 222;
-        D2D1_RECT_F er{ r.left + 20, ey, r.right - 20, ey + 22 };
+        float ey = g_authSheet.guest ? r.top + 160.f : r.top + 224.f;
+        D2D1_RECT_F er{ r.left + 20, ey, r.right - 20, ey + 44.f };
         br->SetColor(D2D1::ColorF(0.88f, 0.22f, 0.24f, g_dark ? 0.22f : 0.12f));
         dc->FillRoundedRectangle(D2D1::RoundedRect(er, 5, 5), br);
         br->SetColor(g_dark ? D2D1::ColorF(1.f, 0.55f, 0.55f) : D2D1::ColorF(0.75f, 0.12f, 0.14f));
-        dc->DrawTextW(g_authSheet.error.c_str(), (UINT32)g_authSheet.error.size(), g_tfPath,
-                      D2D1::RectF(er.left + 8, er.top, er.right - 8, er.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        dc->DrawTextW(g_authSheet.error.c_str(), (UINT32)g_authSheet.error.size(), NetSheetErrFormat(),
+                      D2D1::RectF(er.left + 8, er.top + 2, er.right - 8, er.bottom - 2), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
     DrawMacButton(dc, pal, br, AuthCancelRect(), Tr(L"Cancelar"), BTN_SECONDARY, false, false);

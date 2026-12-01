@@ -1874,3 +1874,4 @@
 { L"Erro na transferência", L"전송 오류" },
 { L"Envio concluído", L"업로드 완료" },
 { L"Não foi possível baixar o arquivo", L"파일을 다운로드할 수 없습니다" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows에서 암호 없는 게스트 액세스를 차단했습니다. 등록된 사용자로 로그인하거나 Windows에서 게스트 로그온을 사용하도록 설정하세요." },

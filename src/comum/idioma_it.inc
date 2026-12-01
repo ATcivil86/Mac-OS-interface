@@ -1874,3 +1874,4 @@
 { L"Erro na transferência", L"Errore di trasferimento" },
 { L"Envio concluído", L"Caricamento completato" },
 { L"Não foi possível baixar o arquivo", L"Impossibile scaricare il file" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows ha bloccato l’accesso ospite senza password. Accedi come utente registrato o abilita gli accessi ospite in Windows." },

@@ -1888,3 +1888,4 @@
 { L"Erro na transferência", L"Transfer error" },
 { L"Envio concluído", L"Upload complete" },
 { L"Não foi possível baixar o arquivo", L"Could not download the file" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows blocked passwordless guest access. Sign in as a registered user or enable insecure guest logons in Windows." },

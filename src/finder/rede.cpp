@@ -252,9 +252,14 @@ ServerCred* FindCredLocked(const std::wstring& serverKey) {
 }
 
 std::wstring SanitizeCredText(std::wstring s) {
-    if (s.size() > 160) s.resize(160);
+    if (s.size() > 280) s.resize(280);
     return s;
 }
+
+constexpr DWORD kErrGuestPolicyBlocked  = 1272;  // Windows policy blocks unauthenticated SMB guest access
+constexpr DWORD kErrNoLogonServers      = 1311;
+constexpr DWORD kErrAccountRestriction  = 1327;
+constexpr DWORD kErrLogonTypeNotGranted = 1385;
 
 std::wstring WinErrText(DWORD err) {
     wchar_t* msg = nullptr;
@@ -268,6 +273,17 @@ std::wstring WinErrText(DWORD err) {
     if (msg) LocalFree(msg);
     if (out.empty()) out = L"erro " + std::to_wstring(err);
     return out;
+}
+
+bool IsGuestPolicyErrorImpl(DWORD err) {
+    return err == kErrGuestPolicyBlocked;
+}
+
+std::wstring FriendlySmbErrorImpl(DWORD err) {
+    if (IsGuestPolicyErrorImpl(err)) {
+        return Tr(L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.");
+    }
+    return WinErrText(err);
 }
 
 std::wstring FtpLastRespText(DWORD err) {
@@ -292,7 +308,9 @@ std::wstring FtpLastRespText(DWORD err) {
 bool IsAuthError(DWORD err, const std::wstring& resp = L"") {
     if (err == ERROR_ACCESS_DENIED || err == ERROR_LOGON_FAILURE || err == ERROR_BAD_USERNAME ||
         err == ERROR_INVALID_PASSWORD || err == ERROR_NOT_AUTHENTICATED ||
-        err == ERROR_INTERNET_LOGIN_FAILURE) return true;
+        err == ERROR_INTERNET_LOGIN_FAILURE || err == kErrGuestPolicyBlocked ||
+        err == kErrNoLogonServers || err == kErrAccountRestriction ||
+        err == kErrLogonTypeNotGranted) return true;
     if (resp.find(L"530") != std::wstring::npos) return true;
     return false;
 }
@@ -460,9 +478,10 @@ void CacheEntries(const std::vector<RemoteEntry>& entries) {
     }
 }
 
-bool ListSmbSharesSync(const std::wstring& serverUnc, bool showHidden, std::vector<RemoteEntry>& out, bool& needsAuth, std::wstring& err) {
+bool ListSmbSharesSync(const std::wstring& serverUnc, bool showHidden, std::vector<RemoteEntry>& out, bool& needsAuth, std::wstring& err, DWORD* outErr = nullptr) {
     out.clear();
     needsAuth = false;
+    if (outErr) *outErr = NO_ERROR;
     std::wstring host = UncServer(serverUnc);
     if (host.empty()) { err = Tr(L"Servidor inválido"); return false; }
 
@@ -491,7 +510,7 @@ bool ListSmbSharesSync(const std::wstring& serverUnc, bool showHidden, std::vect
     }
 
     // Fallback via WNetOpenEnumW (útil quando NetShareEnum RPC não responde, ex.: Samba com guest)
-    if (st == ERROR_ACCESS_DENIED || st == ERROR_LOGON_FAILURE) needsAuth = true;
+    if (IsAuthError(st)) needsAuth = true;
     NETRESOURCEW root{};
     root.dwScope = RESOURCE_GLOBALNET;
     root.dwType = RESOURCETYPE_DISK;
@@ -530,8 +549,10 @@ bool ListSmbSharesSync(const std::wstring& serverUnc, bool showHidden, std::vect
         return true;
     }
     DWORD finalErr = (werr != NO_ERROR && werr != ERROR_NO_MORE_ITEMS) ? werr : st;
-    if (IsAuthError(finalErr)) needsAuth = true;
-    err = WinErrText(finalErr);
+    if (IsAuthError(finalErr) || IsAuthError(st)) needsAuth = true;
+    DWORD bestErr = IsGuestPolicyErrorImpl(finalErr) ? finalErr : (IsGuestPolicyErrorImpl(st) ? st : finalErr);
+    if (outErr) *outErr = bestErr;
+    err = FriendlySmbErrorImpl(bestErr);
     return false;
 }
 
@@ -546,14 +567,38 @@ DWORD ConnectSmbSync(const ParsedTarget& tgt, bool useExplicitCred, bool guest,
     nr.dwType = RESOURCETYPE_DISK;
     nr.lpRemoteName = const_cast<LPWSTR>(remote.c_str());
 
-    if (!useExplicitCred && !tgt.hasEmbeddedAuth) {
+    bool effUseCred = useExplicitCred;
+    bool effGuest = guest;
+    std::wstring effUser = user;
+    std::wstring effPass = pass;
+    if (!useExplicitCred) {
+        if (tgt.hasEmbeddedAuth) {
+            effUseCred = true;
+            effUser = tgt.user;
+            effPass = tgt.pass;
+            effGuest = effUser.empty() || !_wcsicmp(effUser.c_str(), L"guest");
+        } else {
+            bool sg = true;
+            std::wstring su, sp;
+            if (HasSavedCred(tgt.serverKey, sg, su, sp) && !sg && !su.empty()) {
+                effUseCred = true;
+                effGuest = false;
+                effUser = su;
+                effPass = sp;
+            }
+        }
+    }
+
+    if (!effUseCred) {
         // Primeiro tenta sessão atual do Windows; se na raiz SMB, tenta listar shares diretamente.
         if (tgt.share.empty()) {
             std::vector<RemoteEntry> dummy;
             bool needAuth = false;
             std::wstring err;
-            if (ListSmbSharesSync(tgt.canonical, false, dummy, needAuth, err)) return NO_ERROR;
-            if (needAuth) return ERROR_ACCESS_DENIED;
+            DWORD listErr = NO_ERROR;
+            if (ListSmbSharesSync(tgt.canonical, false, dummy, needAuth, err, &listErr)) return NO_ERROR;
+            if (IsGuestPolicyErrorImpl(listErr)) return listErr;
+            if (needAuth) return listErr != NO_ERROR ? listErr : ERROR_ACCESS_DENIED;
         } else {
             DWORD attr = GetFileAttributesW(tgt.canonical.c_str());
             if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY)) return NO_ERROR;
@@ -566,14 +611,14 @@ DWORD ConnectSmbSync(const ParsedTarget& tgt, bool useExplicitCred, bool guest,
         return r;
     }
 
-    const std::wstring& u = useExplicitCred ? user : tgt.user;
-    const std::wstring& p = useExplicitCred ? pass : tgt.pass;
-    const wchar_t* uPtr = guest ? L"Guest" : (u.empty() ? nullptr : u.c_str());
-    const wchar_t* pPtr = guest ? L"" : (p.empty() ? L"" : p.c_str());
+    const wchar_t* uPtr = effGuest ? L"Guest" : (effUser.empty() ? nullptr : effUser.c_str());
+    const wchar_t* pPtr = effGuest ? L"" : (effPass.empty() ? L"" : effPass.c_str());
     DWORD r = WNetAddConnection2W(&nr, pPtr, uPtr, 0);
     if (r == ERROR_SESSION_CREDENTIAL_CONFLICT) {
-        // Se já houver conexão anterior conflitando com outro usuário, tenta desconectar IPC$/share antigo e reconectar.
+        // Se já houver conexão anterior conflitando com outro usuário, desconecta IPC$/host/share antigo e reconecta.
         WNetCancelConnection2W(remote.c_str(), 0, FALSE);
+        WNetCancelConnection2W((L"\\\\" + tgt.host + L"\\IPC$").c_str(), 0, FALSE);
+        WNetCancelConnection2W((L"\\\\" + tgt.host).c_str(), 0, FALSE);
         r = WNetAddConnection2W(&nr, pPtr, uPtr, 0);
     }
     return r;
@@ -902,6 +947,10 @@ bool SameRemotePath(std::wstring_view a, std::wstring_view b) {
     return _wcsicmp(std::wstring(a).c_str(), std::wstring(b).c_str()) == 0;
 }
 
+bool IsGuestPolicyError(DWORD err) { return IsGuestPolicyErrorImpl(err); }
+bool IsSmbAuthError(DWORD err) { return IsAuthError(err); }
+std::wstring FriendlySmbError(DWORD err) { return FriendlySmbErrorImpl(err); }
+
 void LoadStore() {
     std::lock_guard<std::mutex> lk(g_storeMx);
     EnsureLoadedLocked();
@@ -1068,7 +1117,8 @@ void ConnectAsync(HWND notify, UINT gen, std::wstring rawTarget, bool promptCred
                 Log(L"rede: conectado SMB em %ls", tgt.canonical.c_str());
             } else {
                 r->needsAuth = IsAuthError(err);
-                r->error = SanitizeCredText(WinErrText(err));
+                r->guestPolicyBlocked = IsGuestPolicyErrorImpl(err);
+                r->error = SanitizeCredText(FriendlySmbErrorImpl(err));
             }
         }
         if (!PostMessageW(notify, WM_APP_NET_CONNECT, 0, (LPARAM)r)) delete r;
@@ -1084,7 +1134,9 @@ void ListAsync(HWND notify, UINT gen, std::wstring path, bool showHidden) {
         r->serverKey = tgt.serverKey;
 
         if (tgt.kind == TargetKind::SmbServer) {
-            r->ok = ListSmbSharesSync(tgt.canonical, showHidden, r->entries, r->needsAuth, r->error);
+            DWORD listErr = NO_ERROR;
+            r->ok = ListSmbSharesSync(tgt.canonical, showHidden, r->entries, r->needsAuth, r->error, &listErr);
+            r->guestPolicyBlocked = IsGuestPolicyErrorImpl(listErr);
             if (r->ok) CacheEntries(r->entries);
         } else if (tgt.kind == TargetKind::Ftp) {
             FtpConn fc = OpenFtpConn(tgt, false, true, L"", L"");

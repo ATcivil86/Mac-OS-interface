@@ -1874,3 +1874,4 @@
 { L"Erro na transferência", L"Ошибка передачи" },
 { L"Envio concluído", L"Отправка завершена" },
 { L"Não foi possível baixar o arquivo", L"Не удалось загрузить файл" },
+{ L"O Windows bloqueou o acesso de convidado sem senha. Entre com um usuário registrado ou ative logons de convidado no Windows.", L"Windows заблокировала гостевой доступ без пароля. Войдите как зарегистрированный пользователь или включите гостевой вход в Windows." },
