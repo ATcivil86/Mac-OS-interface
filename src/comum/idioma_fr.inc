@@ -1818,3 +1818,5 @@
 { L"Aplica um filtro monocromático aos ícones originais na barra de menus. O estilo Minimal usa ícones macOS integrados apenas para aplicativos compatíveis.", L"Applique un filtre monochrome aux icônes originales de la barre des menus. Le style Minimal utilise des icônes intégrées façon macOS, uniquement pour les apps prises en charge." },
 { L"Armazenamento na Nuvem", L"Stockage en ligne" },
 { L"Locais Remotos", L"Emplacements distants" },
+{ L"Mostrar os contadores dos apps", L"Afficher les compteurs des apps" },
+{ L"O número de mensagens que o app mostra na barra de tarefas do Windows (WhatsApp, Telegram e outros).", L"Le nombre de messages que l’app affiche dans la barre des tâches de Windows (WhatsApp, Telegram et autres)." },

@@ -609,6 +609,11 @@ void Ocultar(const std::wstring& name);  // acrescenta a launchpad_ocultos
 namespace instalados {  // vigia o Menu Iniciar e os apps da Store e avisa o Spotlight e o Launchpad (instalados.cpp)
 void Start();
 }
+// contadores dos apps, os da barra de tarefas do Windows (selos.cpp; ajuste dock_contadores)
+namespace selos {
+int DoApp(const std::wstring& aumid);  // o badge do app do pacote (banco de notificações do Windows); 0 = nenhum
+int DoTexto(const std::wstring& tip);  // o número no fim do texto do ícone da bandeja: "Telegram Desktop (7532)"
+}
 namespace dock {
 bool Create(HINSTANCE hi);
 // issue #45: no Tahoe e no Golden Gate, o ícone fora do formato do Mac vai para dentro do quadrado arredondado cinza

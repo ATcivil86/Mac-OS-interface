@@ -1104,6 +1104,31 @@ HWINEVENTHOOK g_fgHook;
 long long NowFt() { FILETIME f; GetSystemTimeAsFileTime(&f); return ((long long)f.dwHighDateTime << 32) | f.dwLowDateTime; }
 std::wstring LowerS(std::wstring s) { for (auto& c : s) c = towlower(c); return s; }
 
+// O número do próprio app, como na barra de tarefas do Windows (selos.cpp): o badge dos apps do pacote (WhatsApp) e o
+// número no texto do ícone da bandeja do mesmo .exe (Telegram). Ajuste dock_contadores=1 liga (desligado por padrão).
+std::wstring ExeDaJanela(HWND h) {
+    static std::map<HWND, std::wstring> cache;
+    if (auto it = cache.find(h); it != cache.end()) return it->second;
+    DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
+    std::wstring exe;
+    if (HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+        wchar_t b[MAX_PATH]; DWORD n = MAX_PATH;
+        if (QueryFullProcessImageNameW(p, 0, b, &n)) exe = LowerS(std::wstring(b, n));
+        CloseHandle(p);
+    }
+    if (cache.size() > 256) cache.clear();
+    return cache[h] = exe;
+}
+int SistemaCount(const App& a) {
+    if (shell::Setting(L"dock_contadores", L"0") != L"1") return 0;
+    int n = 0;
+    if (a.id.rfind(L"aumid:", 0) == 0) n = selos::DoApp(a.id.substr(6));
+    if (!a.exe.empty() && a.exe.find(L"\\windowsapps\\") == std::wstring::npos)
+        for (auto& t : tray::icons)
+            if (!t.hidden && !t.tip.empty() && ExeDaJanela(t.hwnd) == a.exe) n = std::max(n, selos::DoTexto(t.tip));
+    return n;
+}
+
 int BadgeCount(const App& a) {
     if (a.finder) return 0;
     int title = 0;
@@ -1135,7 +1160,7 @@ int BadgeCount(const App& a) {
                      (!stem.empty() && stem.size() >= 4 && (app == stem || au.find(stem) != std::wstring::npos));
         if (match) toasts++;
     }
-    return std::max(title, toasts);
+    return std::max({ title, toasts, SistemaCount(a) });
 }
 
 // ib: o corpo visível do ícone (sem a margem dos PNGs do pacote)
