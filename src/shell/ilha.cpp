@@ -2540,7 +2540,9 @@ void ilha::SetFullscreen(bool locked) {
 
 bool ilha::Notificacao(const std::wstring& app, const std::wstring& title, const std::wstring& body,
                        std::function<void(ID2D1DeviceContext*, ID2D1SolidColorBrush*, D2D1_RECT_F)> icon, std::function<void()> click) {
-    if (!g_wnd || !g_on || !g_notesOn || g_full) return false;
+    // a ilha não vai aparecer (escondida por um vídeo/app em tela cheia no monitor dela): devolve false e a
+    // notificação segue para o banner do canto, em vez de se perder
+    if (!g_wnd || !g_on || !g_notesOn || g_full || (!g_shown && FullOnPrimary())) return false;
     Peek p;
     p.title = title.empty() ? app : title;
     p.sub = body.empty() ? (title.empty() ? L"" : app) : body;

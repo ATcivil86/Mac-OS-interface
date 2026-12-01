@@ -1818,3 +1818,5 @@
 { L"Aplica um filtro monocromático aos ícones originais na barra de menus. O estilo Minimal usa ícones macOS integrados apenas para aplicativos compatíveis.", L"Applique un filtre monochrome aux icônes originales de la barre des menus. Le style Minimal utilise des icônes intégrées façon macOS, uniquement pour les apps prises en charge." },
 { L"Armazenamento na Nuvem", L"Stockage en ligne" },
 { L"Locais Remotos", L"Emplacements distants" },
+{ L"Também mostrar o banner no canto", L"Afficher aussi la bannière dans le coin" },
+{ L"A notificação aparece na ilha e no banner do canto, também por cima de vídeos em tela cheia.", L"La notification apparaît dans l’île et dans la bannière du coin, même par-dessus les vidéos en plein écran." },

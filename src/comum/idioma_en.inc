@@ -1832,3 +1832,5 @@
 { L"Aplica um filtro monocromático aos ícones originais na barra de menus. O estilo Minimal usa ícones macOS integrados apenas para aplicativos compatíveis.", L"Applies a monochrome grayscale filter to original app icons in the menu bar. Minimal style uses built-in macOS-style icons for supported apps only." },
 { L"Armazenamento na Nuvem", L"Cloud Storage" },
 { L"Locais Remotos", L"Remote Locations" },
+{ L"Também mostrar o banner no canto", L"Also show the banner in the corner" },
+{ L"A notificação aparece na ilha e no banner do canto, também por cima de vídeos em tela cheia.", L"The notification appears in the island and in the corner banner, also over full-screen videos." },

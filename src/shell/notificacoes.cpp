@@ -1849,19 +1849,33 @@ void ChecarAvisos() {
 }
 
 void BannerShowNote(const Note& n) {
-    // jogo ou vídeo em tela cheia no monitor do banner: sem banner (ela fica na Central), senão o jogo sai da tela cheia
-    if (shell::NaoIncomodar(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY))) { Log(L"notificação: banner calado (app em tela cheia)"); return; }
-    // Ilha Dinâmica ligada: a notificação aparece nela, no lugar do banner do canto
+    // ilha_notificacoes_banner=1 ("Também mostrar o banner no canto"): o banner aparece mesmo quando a ilha mostra a
+    // notificação, e só um jogo em tela cheia exclusiva (Direct3D) ou uma apresentação o calam (vídeo ou app em tela
+    // cheia sem borda recebem o banner por cima, como no Mac)
+    const bool sempre = shell::Setting(L"ilha_notificacoes_banner", L"0") == L"1";
+    bool calar;
+    if (sempre) {
+        QUERY_USER_NOTIFICATION_STATE q{};
+        calar = SUCCEEDED(SHQueryUserNotificationState(&q)) && (q == QUNS_RUNNING_D3D_FULL_SCREEN || q == QUNS_PRESENTATION_MODE);
+    } else {
+        // jogo ou vídeo em tela cheia no monitor do banner: sem banner (ela fica na Central), senão o jogo sai da tela cheia
+        calar = shell::NaoIncomodar(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY));
+    }
+    if (calar) { Log(L"notificação: banner calado (app em tela cheia)"); return; }
+    // Ilha Dinâmica ligada: a notificação aparece nela, no lugar do banner do canto (ou junto com ele, se "sempre")
     if (!g_open && !g_closing) {
         Group gr{ n.aumid, n.app, {} };
         Note nn = n;
         if (ilha::Notificacao(n.app, n.title, n.body,
                               [gr](ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_RECT_F r) { DrawIcon(dc, br, gr, r); },
-                              [nn] { OpenApp(nn); })) { Log(L"notificação na ilha: %ls", n.app.c_str()); return; }
+                              [nn] { OpenApp(nn); })) {
+            Log(L"notificação na ilha: %ls", n.app.c_str());
+            if (!sempre) return;
+        }
     }
     // avisos dos nossos apps (ChecarAvisos: aumid na pasta do WacOS) aparecem mesmo sem os banners do Mac
     bool nosso = !n.aumid.empty() && n.aumid.rfind(shell::dir + L"\\", 0) == 0;
-    if (g_open || g_closing || (!BannersOn() && !nosso) || !g_bwnd) return;
+    if (g_open || g_closing || (!BannersOn() && !nosso && !sempre) || !g_bwnd) return;
     bool first = g_bans.empty();
     Ban b;
     b.n = n; b.at = anim::Now(); b.until = GetTickCount64() + BannerMs(); b.y = TOP;
@@ -1982,8 +1996,20 @@ bool IsToast(HWND h) {
     return true;
 }
 
+// O WacOS mostra as notificações (banner do Mac, ilha ou o banner junto com a ilha): o toast do Windows sai da frente.
+// Antes só com os banners do Mac ligados, e com a ilha no lugar deles o toast do Windows aparecia por cima.
+bool MostramosNotificacoes() {
+    return BannersOn() || shell::Setting(L"ilha_notificacoes_banner", L"0") == L"1" ||
+           (ilha::On() && shell::Setting(L"ilha_notificacoes", L"1") != L"0");
+}
+
+HWINEVENTHOOK g_toastPos;  // posição do toast, só no processo dele (o gancho geral de posição sai no modo jogo)
 void CALLBACK OnToast(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG, DWORD, DWORD) {
-    if (obj != OBJID_WINDOW || !h || !IsToast(h) || !BannersOn()) return;
+    if (obj != OBJID_WINDOW || !h || !IsToast(h) || !MostramosNotificacoes()) return;
+    if (!g_toastPos) {  // o Windows reaproveita a janela do toast e às vezes só a põe de volta na tela, sem "mostrar" de novo
+        DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
+        g_toastPos = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, OnToast, pid, 0, WINEVENT_OUTOFCONTEXT);
+    }
     RECT r; GetWindowRect(h, &r);
     if (r.left <= -30000) return;
     g_toastRect = r;
