@@ -117,6 +117,7 @@ struct Info {
     RECT before{};               // tamanho de antes de ampliar
     int cheiaDesce = 0;          // full screen by the green button: how far the title bar came down (0 = above the top edge)
     int cheiaAlvo = 0;           // where it is sliding to
+    int cheiaCap = 0;            // own bar: how tall the app's bar is above its content (BarraDoApp), hidden above the top edge too
     DWORD cheiaAt = 0;           // since when the pointer is at the top edge (to show) or away from the bar (to hide)
     bool tiled = false;          // encaixada numa metade/quarto da tela (arrastada até a borda)
     bool dropShadow = false;     // a classe pedia a sombra antiga do Windows (CS_DROPSHADOW): desligada enquanto tratamos
@@ -1385,6 +1386,27 @@ void ApplyRegion(Info* in) {
 
 void Insets(Info* in, int& l, int& t, int& rr, int& b);
 
+// Own bar: how tall the app's bar is above its content, in px from the top of the window. Chromium browsers have the page
+// in a child window (Chrome_RenderWidgetHostHWND) below the tabs and the toolbar: in full screen that bar hides above the
+// top edge, as Chrome does on the Mac with "Always Show Toolbar in Full Screen" off. Apps whose bar is part of the page
+// (Electron) or that have no such child give 0 and keep their bar on screen.
+int BarraDoApp(HWND h) {
+    struct Maior { RECT r{}; LONG area = 0; } maior;
+    EnumChildWindows(h, [](HWND c, LPARAM l) -> BOOL {
+        wchar_t cls[48] = {};
+        if (!IsWindowVisible(c) || !GetClassNameW(c, cls, 48) || wcscmp(cls, L"Chrome_RenderWidgetHostHWND")) return TRUE;
+        RECT r; GetWindowRect(c, &r);
+        LONG a = (r.right - r.left) * (r.bottom - r.top);
+        auto* m = (Maior*)l;
+        if (a > m->area) { m->area = a; m->r = r; }
+        return TRUE;
+    }, (LPARAM)&maior);
+    if (!maior.area) return 0;
+    RECT wr; GetWindowRect(h, &wr);
+    int cap = maior.r.top - wr.top;
+    return cap >= (int)(8 * Scale(h)) && cap <= (int)(260 * Scale(h)) ? cap : 0;
+}
+
 RECT ZoomRect(Info* in) {
     HWND h = in->owner;
     MONITORINFO mi{ sizeof(mi) };
@@ -1396,7 +1418,7 @@ RECT ZoomRect(Info* in) {
         int il, it, ir, ib;
         Insets(in, il, it, ir, ib);
         const RECT& m = mi.rcMonitor;
-        return { m.left - il, m.top - it + in->cheiaDesce, m.right + ir, m.bottom + ib + in->cheiaDesce };
+        return { m.left - il, m.top - (in->cheiaCap ? in->cheiaCap : it) + in->cheiaDesce, m.right + ir, m.bottom + ib + in->cheiaDesce };
     }
     if (Cheia(h)) {  // full screen: the app's area covers the monitor and the title bar stays above the top edge (CheiaTick)
         RECT wr, cr; GetWindowRect(h, &wr); GetClientRect(h, &cr);
@@ -1606,7 +1628,7 @@ const UINT_PTR CHEIA_TIMER = 0x4D4C;
 void CALLBACK CheiaTick(HWND h, UINT, UINT_PTR id, DWORD) {
     DWORD_PTR ref = 0;
     Info* in = GetWindowSubclass(h, OwnerProc, SUBCLASS_ID, &ref) ? (Info*)ref : nullptr;
-    if (!in || !in->zoomed || !Cheia(h)) { KillTimer(h, id); if (in) in->cheiaDesce = in->cheiaAlvo = 0, in->cheiaAt = 0; return; }
+    if (!in || !in->zoomed || !Cheia(h)) { KillTimer(h, id); RemovePropW(h, L"MacJanelaCheiaDesce"); if (in) in->cheiaDesce = in->cheiaAlvo = 0, in->cheiaAt = 0; return; }
     if (in->moving || in->transit || IsIconic(h)) return;
     MONITORINFO mi{ sizeof(mi) };
     POINT p;
@@ -1615,7 +1637,7 @@ void CALLBACK CheiaTick(HWND h, UINT, UINT_PTR id, DWORD) {
     RECT wr; GetWindowRect(h, &wr);
     POINT c{ 0, 0 }; ClientToScreen(h, &c);
     float sc = Scale(h);
-    int cap = in->custom ? 0 : c.y - wr.top, bar = 0;  // the title bar's height; the Shell's menu bar, when it is showing at the top of this monitor
+    int cap = in->custom ? in->cheiaCap : c.y - wr.top, bar = 0, antes = in->cheiaAlvo;  // the title bar's height; the Shell's menu bar, when it is showing at the top of this monitor
     if (HWND b = WindowFromPoint({ (m.left + m.right) / 2, m.top + 2 })) {
         wchar_t cls[32] = {}; RECT br;
         if (GetClassNameW(b, cls, 32) && !wcsncmp(cls, L"ShellBarra", 10) && GetWindowRect(b, &br)) bar = br.bottom - m.top;
@@ -1627,11 +1649,13 @@ void CALLBACK CheiaTick(HWND h, UINT, UINT_PTR id, DWORD) {
         if (!aqui || botao || p.y > m.top + 1) in->cheiaAt = 0;
         else if (!in->cheiaAt) in->cheiaAt = now;
         else if (now - in->cheiaAt >= 200) { in->cheiaAt = 0; in->cheiaAlvo = std::max(cap + bar, 1); }
-    } else if (botao || (aqui && p.y <= m.top + in->cheiaAlvo + (in->custom ? (int)(40 * sc) : 0) + (int)(12 * sc))) {
+    } else if (botao || (aqui && p.y <= m.top + in->cheiaAlvo + (in->custom && !cap ? (int)(40 * sc) : 0) + (int)(12 * sc))) {
         in->cheiaAt = 0;
         in->cheiaAlvo = std::max(in->cheiaAlvo, cap + bar);  // the menu bar arrived after the title bar: make room for it
     } else if (!in->cheiaAt) in->cheiaAt = now;
     else if (now - in->cheiaAt >= 400) { in->cheiaAt = 0; in->cheiaAlvo = 0; }
+    // the Shell keeps its menu bar while the pointer is anywhere on what came down (menubar.cpp reads this)
+    if (in->cheiaAlvo != antes) SetPropW(h, L"MacJanelaCheiaDesce", (HANDLE)(INT_PTR)in->cheiaAlvo);
     if (in->cheiaDesce == in->cheiaAlvo) return;
     // slides: about a third of what is left every 15 ms (moving only, the app does not lay out again)
     int falta = in->cheiaAlvo - in->cheiaDesce, passo = std::max(std::abs(falta) / 3, (int)std::ceil(2 * sc));
@@ -1647,6 +1671,7 @@ void CALLBACK CheiaTick(HWND h, UINT, UINT_PTR id, DWORD) {
 void ToggleZoom(Info* in, bool cheia = false) {
     HWND h = in->owner;
     in->cheiaDesce = in->cheiaAlvo = 0; in->cheiaAt = 0;
+    RemovePropW(h, L"MacJanelaCheiaDesce");
     if (in->zoomed) {
         in->zoomed = false;
         RemovePropW(h, L"MacJanelaAmpliada");
@@ -1672,12 +1697,13 @@ void ToggleZoom(Info* in, bool cheia = false) {
             OffsetRect(&in->before, mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
         ShowWindow(h, SW_RESTORE);
     } else GetWindowRect(h, &in->before);
+    in->cheiaCap = cheia && in->custom ? BarraDoApp(h) : 0;  // (after the restore above: maximized, the bar sits lower)
     SetPropW(h, L"MacJanelaAmpliada", (HANDLE)(INT_PTR)(cheia ? 2 : 1));  // o Shell sabe que Win+↓ deve desfazer (2: full screen, the Shell hides the menu bar and the Dock)
     RECT z = ZoomRect(in);
     if (preIns) {
         MONITORINFO mi{ sizeof(mi) };
         if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
-            z = cheia ? RECT{ mi.rcMonitor.left - pl, mi.rcMonitor.top, mi.rcMonitor.right + pr, mi.rcMonitor.bottom + pb }
+            z = cheia ? RECT{ mi.rcMonitor.left - pl, mi.rcMonitor.top - in->cheiaCap, mi.rcMonitor.right + pr, mi.rcMonitor.bottom + pb }
                       : RECT{ mi.rcWork.left - pl, mi.rcWork.top, mi.rcWork.right + pr, mi.rcWork.bottom + pb };
     }
     in->zoomed = true;
@@ -2828,7 +2854,11 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
         // Sem WS_MAXIMIZEBOX/WS_SYSMENU o Windows maximiza sobre o monitor inteiro (por baixo da barra de
         // menus e do Dock). Maximizado = área de trabalho, com a borda de redimensionar para fora, como sempre.
         LRESULT r = DefSubclassProc(h, m, w, l);
-        if (in->custom) return r;
+        if (in->custom) {
+            // full screen with the app's own bar above the top edge: the window is taller than the screen
+            if (in->cheiaCap && Cheia(h)) ((MINMAXINFO*)l)->ptMaxTrackSize.y = std::max<LONG>(((MINMAXINFO*)l)->ptMaxTrackSize.y, GetSystemMetrics(SM_CYVIRTUALSCREEN) + in->cheiaCap + 64);
+            return r;
+        }
         // issue #378: jogo/emulador que tira a barra de título e maximiza para a tela cheia sem borda: fica com o
         // monitor inteiro, como no Windows (limitado à área de trabalho, não chegava à tela cheia)
         if ((GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return r;
