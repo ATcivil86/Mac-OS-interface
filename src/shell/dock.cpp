@@ -94,6 +94,7 @@ std::map<std::wstring, int> g_lastBadge;
 struct DockView {
     HWND back{}, icons{};
     HMONITOR monitor{};
+    bool forceHide{};  // dock_ocultar_em: neste monitor o Dock fica oculto e aparece com o ponteiro na borda
     IDropTarget* drop{};
     unsigned users{};
     Poof poof{};
@@ -145,6 +146,9 @@ std::map<HMONITOR, std::unique_ptr<DockView>> g_docks;
 bool g_allMonitors = false;
 
 DockView& View() { return *g_currentDock; }
+// ocultação deste Dock: a escolhida para todos, ou a do monitor (dock_ocultar_em) que só aparece com o ponteiro na borda
+bool AutoHide() { return g_autohide || View().forceHide; }
+bool Smart() { return g_smart && !View().forceHide; }
 
 struct UseDock {
     DockView* previous;
@@ -945,8 +949,8 @@ bool WantHidden() {
     bool along = Vert() ? c.y >= mon.top && c.y < mon.bottom : c.x >= mon.left && c.x < mon.right;
     LONG dist = Pos() == 1 ? c.x - mon.left : Pos() == 2 ? mon.right - 1 - c.x : mon.bottom - 1 - c.y;
     bool nearEdge = along && dist >= 0 && (dist <= 1 || (View().reveal > 0.5f && dist < (LONG)((View().bg.bottom - View().bg.top + 30) * sc)));
-    if (g_smart && GetTickCount() - View().coverAt >= 100) { View().coverAt = GetTickCount(); View().covered = WindowOverDock(); }
-    return (!g_smart || View().covered) && !nearEdge && View().press < 0;
+    if (Smart() && GetTickCount() - View().coverAt >= 100) { View().coverAt = GetTickCount(); View().covered = WindowOverDock(); }
+    return (!Smart() || View().covered) && !nearEdge && View().press < 0;
 }
 
 bool Animating() {
@@ -956,7 +960,7 @@ bool Animating() {
     if ((View().poof.t0 > 0 && anim::Now() - View().poof.t0 < POOF_MS)) return true;
     if (g_magnify && ((View().mouseX >= 0 && View().magAmt < 0.999f) || (View().mouseX < 0 && View().magAmt > 0.001f))) return true;  // ampliação entrando/saindo
     for (auto& it : View().items) if (it.kind == I_MINWIN && (it.leaving || SlotFactor(it) < 0.999f || genio::Busy(it.win))) return true;
-    return View().dragging || (g_autohide && ((View().hidden && View().reveal > 0) || (!View().hidden && View().reveal < 1)));
+    return View().dragging || (AutoHide() && ((View().hidden && View().reveal > 0) || (!View().hidden && View().reveal < 1)));
 }
 
 std::wstring Label(const Item& it) {
@@ -1822,18 +1826,62 @@ void ContextMenu(int i) {
     }
 }
 
+void SyncDisplays();
+bool DockOcultoEm(HMONITOR hm);
+std::wstring NomeMonitor(HMONITOR hm);
 void BackgroundMenu() {
     POINT c; GetCursorPos(&c);
     ShowWindow(g_owner, SW_SHOWNA);  // escondida fora do menu: visível, recebia o foco ao minimizar a janela da frente (#199)
     SetForegroundWindow(g_owner);
     if (!Vert()) { c.y = ToScreen(0, View().bg.top - 8).y; ctxmenu::AboveNext(); }  // como o menu dos ícones: logo acima do Dock
     std::wstring tema = shell::Setting(L"tema", L"auto");
-    int id = ctxmenu::ShowItems(g_owner, c, { MI(Tr(L"Ativar Ocultação"), 1, g_autohide && !g_smart), MI(Tr(L"Ocultação Inteligente"), 7, g_smart),
-                                               MI(Tr(L"Ativar Ampliação"), 2, g_magnify), MSep(),
-                                               MI(Tr(L"Aparência Automática"), 4, tema != L"claro" && tema != L"escuro"),
-                                               MI(Tr(L"Aparência Clara"), 5, tema == L"claro"), MI(Tr(L"Aparência Escura"), 6, tema == L"escuro"), MSep(),
-                                               MI(Tr(L"Ajustes do Dock…"), 3) });
+    // "Dock nos Monitores": um item por monitor secundário, marcado se ele tem Dock (o principal sempre tem)
+    std::vector<HMONITOR> secs;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM p) -> BOOL {
+        MONITORINFO mi{ sizeof(mi) };
+        if (GetMonitorInfoW(hm, &mi) && !(mi.dwFlags & MONITORINFOF_PRIMARY)) ((std::vector<HMONITOR>*)p)->push_back(hm);
+        return TRUE;
+    }, (LPARAM)&secs);
+    ctxmenu::Item porMon = MI(Tr(L"Dock nos Monitores"), 0);
+    for (size_t k = 0; k < secs.size() && k < 8; k++) {
+        MONITORINFOEXW mi{}; mi.cbSize = sizeof(mi);
+        GetMonitorInfoW(secs[k], &mi);
+        DISPLAY_DEVICEW dd{}; dd.cb = sizeof(dd);
+        std::wstring nome = EnumDisplayDevicesW(mi.szDevice, 0, &dd, 0) && dd.DeviceString[0] ? dd.DeviceString : mi.szDevice;
+        wchar_t res[48]; swprintf_s(res, L" — %ld × %ld", mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top);
+        porMon.sub.push_back(MI(nome + res, 100 + (int)k, g_allMonitors && !DockOcultoEm(secs[k])));
+    }
+    std::vector<ctxmenu::Item> itens = { MI(Tr(L"Ativar Ocultação"), 1, g_autohide && !g_smart), MI(Tr(L"Ocultação Inteligente"), 7, g_smart),
+                                         MI(Tr(L"Ativar Ampliação"), 2, g_magnify), MSep(),
+                                         MI(Tr(L"Aparência Automática"), 4, tema != L"claro" && tema != L"escuro"),
+                                         MI(Tr(L"Aparência Clara"), 5, tema == L"claro"), MI(Tr(L"Aparência Escura"), 6, tema == L"escuro"), MSep() };
+    if (!secs.empty()) { itens.push_back(porMon); itens.push_back(MSep()); }
+    itens.push_back(MI(Tr(L"Ajustes do Dock…"), 3));
+    int id = ctxmenu::ShowItems(g_owner, c, itens);
     ShowWindow(g_owner, SW_HIDE);
+    if (id >= 100 && id < 100 + (int)secs.size()) {  // liga/desliga o Dock naquele monitor
+        HMONITOR hm = secs[id - 100];
+        std::wstring nome = NomeMonitor(hm), lista = shell::Setting(L"dock_ocultar_em", L""), nova;
+        bool mostrar = !(g_allMonitors && !DockOcultoEm(hm));
+        size_t p = 0;  // a lista sem este monitor
+        while (p <= lista.size()) {
+            size_t e = lista.find(L';', p); if (e == std::wstring::npos) e = lista.size();
+            std::wstring x = lista.substr(p, e - p);
+            if (!x.empty() && _wcsicmp(x.c_str(), nome.c_str())) nova += (nova.empty() ? L"" : L";") + x;
+            p = e + 1;
+        }
+        if (mostrar) {
+            if (!g_allMonitors) {  // estava só no principal: passa a todos, e os outros secundários continuam sem Dock
+                shell::SetSetting(L"dock_monitor", L"todos");
+                for (auto o : secs) if (o != hm) { std::wstring n = NomeMonitor(o); nova += (nova.empty() ? L"" : L";") + n; }
+            }
+        } else nova += (nova.empty() ? L"" : L";") + nome;
+        shell::SetSetting(L"dock_ocultar_em", nova);
+        Log(L"Dock: %ls em %ls", mostrar ? L"mostrado" : L"oculto", nome.c_str());
+        SyncDisplays();
+        shell::ApplyWorkArea();
+        return;
+    }
     if (id >= 4 && id <= 6) {
         shell::SetSetting(L"tema", id == 4 ? L"auto" : id == 5 ? L"claro" : L"escuro");
         dock::ApplyTheme();
@@ -2214,7 +2262,7 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == TIMER_DISPLAYS) { SyncDisplays(); return 0; }
         if (w == TIMER_HIDECHECK) {
-            if (!g_autohide) { KillTimer(h, TIMER_HIDECHECK); return 0; }
+            if (!AutoHide()) { KillTimer(h, TIMER_HIDECHECK); return 0; }
             if (WantHidden() != View().hidden) { KillTimer(h, TIMER_HIDECHECK); ui::FrameClock(View().icons, WM_DOCKFRAME, true); }
             return 0;
         }
@@ -2227,17 +2275,17 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             float magTarget = View().mouseX >= 0 && !View().dragging ? 1.f : 0.f;
             View().magAmt += (magTarget - View().magAmt) * (1 - std::exp(-dt / 0.05f));
             if (std::fabs(magTarget - View().magAmt) < 0.002f) View().magAmt = magTarget;
-            if (g_autohide) {  // aparece com o mouse na borda de baixo
+            if (AutoHide()) {  // aparece com o mouse na borda de baixo
                 View().hidden = WantHidden();
                 View().reveal = std::clamp(View().reveal + (View().hidden ? -dt : dt) / 0.32f, 0.f, 1.f);  // 0,32 s, com a curva do Mac
             } else View().reveal = 1;
             for (auto& it : View().items) if (it.kind == I_MINWIN && it.leaving && SlotFactor(it) <= 0.001f) { BuildViewItems(); break; }  // o espaço fechou: sai da lista
             bool anim = Animating();
             Paint();
-            if (!anim && !g_autohide) ui::FrameClock(View().icons, WM_DOCKFRAME, false);
+            if (!anim && !AutoHide()) ui::FrameClock(View().icons, WM_DOCKFRAME, false);
             // ocultação parada (toda escondida ou toda à mostra): sem quadro a cada atualização da tela, só uma
             // olhada a cada 100 ms no mouse e nas janelas (antes o Dock se redesenhava sem parar, pesado em GPU fraca)
-            else if (!anim && g_autohide && View().reveal == (View().hidden ? 0.f : 1.f)) {
+            else if (!anim && AutoHide() && View().reveal == (View().hidden ? 0.f : 1.f)) {
                 ui::FrameClock(View().icons, WM_DOCKFRAME, false);
                 SetTimer(View().icons, TIMER_HIDECHECK, 100, nullptr);
             }
@@ -2273,7 +2321,7 @@ HMONITOR dock::MonitorHandle() { UseDock scope(g_primaryDock); return DockMon();
 int dock::Posicao() { return Pos(); }
 
 int dock::ReservedHeight() {  // a espessura do Dock na borda dele (embaixo, à esquerda ou à direita: dock::Posicao)
-    if (!View().icons || g_autohide || g_desligado) return 0;
+    if (!View().icons || AutoHide() || g_desligado) return 0;
     // + a folga (dock_folga): no Mac a janela maximizada encosta no Dock. A folga fixa de 4 pt (issue #8) deixava o
     // Dock "descolado" da janela (21/11/2026); agora é opcional, 0 por padrão. Na escala da tela; com o Dock oculto
     // (automático ou inteligente) não há reserva nem folga
@@ -2413,8 +2461,21 @@ bool CreateView(HINSTANCE hi) {
     SetWindowPos(View().icons, nullptr, strip.left, strip.top, strip.right - strip.left, strip.bottom - strip.top,
                  SWP_NOACTIVATE | SWP_NOZORDER);
     Paint();
-    if (g_autohide) ui::FrameClock(View().icons, WM_DOCKFRAME, true);
+    if (AutoHide()) ui::FrameClock(View().icons, WM_DOCKFRAME, true);
     return true;
+}
+
+// dock_ocultar_em: monitores (nome do Windows, ex. \\.\DISPLAY2, separados por ";") sem Dock quando ele está em todos
+// os monitores; trocado pelo menu do fundo do Dock > "Dock nos Monitores"
+std::wstring NomeMonitor(HMONITOR hm) {
+    MONITORINFOEXW mi{}; mi.cbSize = sizeof(mi);
+    return GetMonitorInfoW(hm, &mi) ? mi.szDevice : L"";
+}
+bool DockOcultoEm(HMONITOR hm) {
+    std::wstring lista = L";" + shell::Setting(L"dock_ocultar_em", L"") + L";", nome = NomeMonitor(hm);
+    for (auto& c : lista) c = (wchar_t)towupper(c);
+    for (auto& c : nome) c = (wchar_t)towupper(c);
+    return !nome.empty() && lista.find(L";" + nome + L";") != std::wstring::npos;
 }
 
 void SyncDisplays() {
@@ -2441,9 +2502,20 @@ void SyncDisplays() {
         if (g_docks.count(hm)) continue;
         auto view = std::make_unique<DockView>();
         view->monitor = hm;
+        view->forceHide = DockOcultoEm(hm);
+        view->hidden = view->forceHide;
+        if (view->forceHide) view->reveal = 0;
         UseDock scope(*view);
         if (CreateView(shell::inst)) g_docks.emplace(hm, std::move(view));
         else DestroyView(*view);
+    }
+    for (auto& [hm, v] : g_docks) {  // ocultar/mostrar num monitor mudou: o Dock dele passa a se esconder (ou volta)
+        bool f = DockOcultoEm(hm);
+        if (v->forceHide == f) continue;
+        UseDock scope(*v);
+        v->forceHide = f;
+        v->hidden = f; v->covered = false; v->coverAt = 0;
+        ui::FrameClock(v->icons, WM_DOCKFRAME, true);
     }
 }
 
