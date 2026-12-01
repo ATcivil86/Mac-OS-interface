@@ -1781,6 +1781,9 @@ void ContextMenu(int i) {
     opts.sub.push_back(MSep());
     opts.sub.push_back(MI(Tr(L"Alterar Ícone…"), 18));
     if (!CustomIconPath(a).empty()) opts.sub.push_back(MI(Tr(L"Restaurar Ícone Original"), 19));
+    // o ícone do próprio app no lugar do ícone do tema (só aparece em quem ganhou um ícone do tema, ou já está ligado)
+    if (!a.finder && (a.mac || apps::UsesAppIcon(IconName(a), IconExe(a))))
+        opts.sub.push_back(MI(Tr(L"Usar Ícone do App"), 24, apps::UsesAppIcon(IconName(a), IconExe(a))));
     if (!a.finder) opts.sub.push_back(MI(Tr(L"Renomear…"), 22));  // pedido no Discord
     m.push_back(opts);
     m.push_back(MSep());
@@ -1806,6 +1809,7 @@ void ContextMenu(int i) {
     case 22: apps::Renomear(IconName(*ap), IconExe(*ap)); break;
     case 23: shell::SetSetting(L"dock_finder", g_mostraFinder ? L"0" : L"1"); dock::ReloadSettings(); break;
     case 19: apps::RestoreIcon(IconName(*ap), IconExe(*ap)); break;
+    case 24: apps::SetUsesAppIcon(IconName(*ap), IconExe(*ap), !apps::UsesAppIcon(IconName(*ap), IconExe(*ap))); break;
     case 13: missioncontrol::ToggleApp(apps::ExposeId(ap->id, ap->exe), ap->name); break;  // como no Mac: o Exposé do app
     case 14: apps::Hide(*ap); break;
     case 15: apps::Quit(*ap); break;

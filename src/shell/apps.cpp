@@ -797,6 +797,29 @@ void apps::ChooseIcon(const std::wstring& name, const std::wstring& exe) {
 
 bool apps::HasCustomIcon(const std::wstring& name, const std::wstring& exe) { return !CustomIcon(name, exe).empty(); }
 
+// "Usar Ícone do App" (Dock > Opções): o app fica com o ícone dele mesmo em vez do ícone do tema (icones\sequoia,
+// tahoe...). Antes não havia como: quem gostava do ícone do Spotify perdia ele para o Spotify.png do pacote, e
+// "Restaurar Ícone Original" só apagava o ícone escolhido. Desligado por padrão; ajuste icone_do_app = "|chave|chave|".
+static std::wstring AppIconKey(const std::wstring& name, const std::wstring& exe) {
+    auto k = CustomKeys(name, exe);
+    return k.empty() ? L"" : L"|" + Lower(k[0]) + L"|";
+}
+bool apps::UsesAppIcon(const std::wstring& name, const std::wstring& exe) {
+    std::wstring k = AppIconKey(name, exe);
+    return !k.empty() && shell::Setting(L"icone_do_app", L"").find(k) != std::wstring::npos;
+}
+void apps::SetUsesAppIcon(const std::wstring& name, const std::wstring& exe, bool on) {
+    std::wstring k = AppIconKey(name, exe);
+    if (k.empty() || UsesAppIcon(name, exe) == on) return;
+    std::wstring v = shell::Setting(L"icone_do_app", L"");
+    if (on) v = (v.empty() ? L"|" : v) + k.substr(1);
+    else if (size_t at = v.find(k); at != std::wstring::npos) v.erase(at, k.size() - 1);
+    if (v == L"|") v.clear();
+    shell::SetSetting(L"icone_do_app", v);
+    Log(L"ícone: %ls usa o ícone %ls", name.c_str(), on ? L"do próprio app" : L"do tema");
+    AvisarIconeMudou();
+}
+
 void apps::RestoreIcon(const std::wstring& name, const std::wstring& exe) {
     std::wstring dir = CustomIconDir();
     if (dir.empty()) return;
@@ -818,6 +841,8 @@ void apps::ReloadIcons() {
 static std::wstring PackIconFor(const App& a) {
     // ícone escolhido pelo usuário (acima) vem antes de tudo
     if (std::wstring own = apps::CustomIcon(a.finder ? L"Finder" : a.name, a.finder ? L"" : (a.exe.empty() ? a.id : a.exe)); !own.empty()) return own;
+    // "Usar Ícone do App": sem o ícone do tema, fica o do próprio programa (EnsureIcon segue para o ícone do Windows)
+    if (!a.finder && apps::UsesAppIcon(a.name, a.exe.empty() ? a.id : a.exe)) return L"";
     static std::map<std::wstring, std::wstring> pack;  // nome normalizado -> arquivo
     static int loaded = -1;  // tema com que a lista foi montada (Tahoe usa icones\tahoe antes do Sequoia)
     int tema = liquid::Leopard() ? 3 : liquid::Golden() ? 2 : liquid::On() ? 1 : 0;  // Golden Gate usa icones\goldengate antes do Tahoe; Leopard, icones\leopard antes do Sequoia

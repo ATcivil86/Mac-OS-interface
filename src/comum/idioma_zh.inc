@@ -1578,6 +1578,7 @@
 { L"Relógio na Central de Notificações", L"通知中心中的时钟" },
 { L"Alterar Ícone…", L"更改图标…" },
 { L"Restaurar Ícone Original", L"恢复原始图标" },
+{ L"Usar Ícone do App", L"使用应用自带图标" },
 { L"Ícones e programas", L"图标和程序" },
 { L"Escolha o novo ícone de “%ls”", L"选择“%ls”的新图标" },
 { L"Barras de título do Mac", L"Mac 标题栏" },

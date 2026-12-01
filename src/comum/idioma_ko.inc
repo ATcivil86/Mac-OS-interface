@@ -1575,6 +1575,7 @@
 { L"Relógio na Central de Notificações", L"알림 센터에 시계" },
 { L"Alterar Ícone…", L"아이콘 변경…" },
 { L"Restaurar Ícone Original", L"원래 아이콘으로 복원" },
+{ L"Usar Ícone do App", L"앱 자체 아이콘 사용" },
 { L"Ícones e programas", L"아이콘 및 프로그램" },
 { L"Escolha o novo ícone de “%ls”", L"“%ls”의 새 아이콘 선택" },
 { L"Barras de título do Mac", L"Mac 제목 막대" },

@@ -1575,6 +1575,7 @@
 { L"Relógio na Central de Notificações", L"Bildirim Merkezi’nde Saat" },
 { L"Alterar Ícone…", L"Simgeyi Değiştir…" },
 { L"Restaurar Ícone Original", L"Orijinal Simgeyi Geri Yükle" },
+{ L"Usar Ícone do App", L"Uygulamanın Kendi Simgesini Kullan" },
 { L"Ícones e programas", L"Simgeler ve programlar" },
 { L"Escolha o novo ícone de “%ls”", L"“%ls” için yeni simgeyi seçin" },
 { L"Barras de título do Mac", L"Mac başlık çubukları" },

@@ -1573,6 +1573,7 @@
 { L"Relógio na Central de Notificações", L"Đồng hồ trong Trung tâm thông báo" },
 { L"Alterar Ícone…", L"Đổi biểu tượng…" },
 { L"Restaurar Ícone Original", L"Khôi phục biểu tượng gốc" },
+{ L"Usar Ícone do App", L"Dùng biểu tượng gốc của ứng dụng" },
 { L"Ícones e programas", L"Biểu tượng và chương trình" },
 { L"Escolha o novo ícone de “%ls”", L"Chọn biểu tượng mới cho “%ls”" },
 { L"Barras de título do Mac", L"Thanh tiêu đề kiểu Mac" },

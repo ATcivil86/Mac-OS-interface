@@ -1575,6 +1575,7 @@
 { L"Relógio na Central de Notificações", L"Zegar w Centrum powiadomień" },
 { L"Alterar Ícone…", L"Zmień ikonę…" },
 { L"Restaurar Ícone Original", L"Przywróć oryginalną ikonę" },
+{ L"Usar Ícone do App", L"Użyj własnej ikony aplikacji" },
 { L"Ícones e programas", L"Ikony i programy" },
 { L"Escolha o novo ícone de “%ls”", L"Wybierz nową ikonę dla „%ls”" },
 { L"Barras de título do Mac", L"Paski tytułu Maca" },

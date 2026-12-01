@@ -1575,6 +1575,7 @@
 { L"Relógio na Central de Notificações", L"通知センターに時計" },
 { L"Alterar Ícone…", L"アイコンを変更…" },
 { L"Restaurar Ícone Original", L"元のアイコンに戻す" },
+{ L"Usar Ícone do App", L"アプリ本来のアイコンを使用" },
 { L"Ícones e programas", L"アイコンとプログラム" },
 { L"Escolha o novo ícone de “%ls”", L"“%ls” の新しいアイコンを選択" },
 { L"Barras de título do Mac", L"Mac のタイトルバー" },
