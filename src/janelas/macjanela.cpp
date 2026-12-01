@@ -284,6 +284,7 @@ RECT CaptionRect(HWND h) {
 // com os cantos, a sombra, o ampliar e os três botões, desenhados por cima no meio dessa faixa, a 26 pt da borda.
 int UnifiedBar(HWND h) { return (int)(INT_PTR)GetPropW(h, L"WacOSBarraUnificada"); }
 
+bool Cheia(HWND h);        // mais abaixo: full screen by the green button
 bool BarraPropria();       // mais abaixo: barra_mac_propria no ajustes.txt do Shell (ligado por padrão; =0 desliga)
 bool ProcessoChromium();   // mais abaixo
 bool Fullscreen(HWND h);   // mais abaixo
@@ -845,7 +846,10 @@ void Paint(Info* in) {
         bool can[3] = { true, (st & WS_MINIMIZEBOX) != 0, (st & WS_MAXIMIZEBOX) != 0 };
         float lx0, lpitch, lr;
         LightsLayout(in, lx0, lpitch, lr);
-        for (int k = 0; k < 3; k++) {
+        // own bar in the green button's full screen: the lights hide until the pointer brings the bar down at the top edge,
+        // as on the Mac (the strip itself stays, over the app's Windows buttons)
+        bool semLuzes = in->custom && !in->cheiaDesce && Cheia(in->owner);
+        for (int k = 0; k < 3 && !semLuzes; k++) {
             D2D1_POINT_2F c{ lx0 + k * lpitch, LightsY(in, H) };
             bool lit = (in->active || in->hoverLights) && can[k];
             b->SetColor(lit ? on[k] : (in->dark ? D2D1::ColorF(1, 1, 1, 0.22f) : D2D1::ColorF(0, 0, 0, 0.18f)));
@@ -958,6 +962,7 @@ int HitLight(Info* in, POINT clientPt) {
     float x = clientPt.x / sc, y = clientPt.y / sc;
     float lx0, lpitch, lr;
     LightsLayout(in, lx0, lpitch, lr);  // mesmas posições do desenho
+    if (in->custom && !in->cheiaDesce && Cheia(in->owner)) return -1;  // hidden in full screen (see the drawing)
     for (int k = 0; k < 3; k++) if (std::fabs(x - (lx0 + k * lpitch)) <= 9 && std::fabs(y - LightsY(in, H)) <= 8) return k;
     return -1;
 }
@@ -1636,6 +1641,7 @@ void CALLBACK CheiaTick(HWND h, UINT, UINT_PTR id, DWORD) {
     bool fim = in->cheiaDesce == in->cheiaAlvo;
     SetTimer(h, id, fim ? 50 : 15, CheiaTick);
     if (fim) { PlaceOverlay(in); UpdateShadow(in); }  // the lights' strip shows or hides with the window (it only follows a move)
+    if (in->custom && in->overlay) { in->fastUntil = GetTickCount() + 500; SetTimer(in->overlay, 1, 33, nullptr); }  // paints again: the lights come and go
 }
 
 void ToggleZoom(Info* in, bool cheia = false) {

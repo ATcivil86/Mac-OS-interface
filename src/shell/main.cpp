@@ -1156,11 +1156,19 @@ static void CALLBACK PropriaTick(HWND h, UINT, UINT_PTR id, DWORD) {
             SetTimer(h, id, 700, PropriaTick);  // after Windows' slide between desktops
         }
     } else if (HWND fg = GetForegroundWindow(); fg && GetPropW(fg, L"MacJanelaAmpliada") == (HANDLE)2 && PropriaMudou(fg)) {
-        bool ok = mesas::ParaPropria(fg, &g_propriaDe, &g_propriaNova);
+        wchar_t nome[48] = {};
+        GetWindowTextW(fg, nome, 48);
+        bool ok = mesas::ParaPropria(fg, &g_propriaDe, &g_propriaNova, nome);
         Log(L"tela cheia: janela %p em uma mesa própria: %d", fg, ok);
         if (ok) g_propriaJan = fg;
     }
     dentro = false;
+}
+// The window's zoom animation ended (ampliar.cpp): the trip to its own Space, or back, starts right away instead of
+// waiting for the timer, so growing and sliding read as one motion
+void shell::CheiaAnimou() {
+    HWND fg = GetForegroundWindow();
+    if (PropriaMudou(fg && GetPropW(fg, L"MacJanelaAmpliada") == (HANDLE)2 ? fg : nullptr)) SetTimer(g_msg, 0x4D45, 10, PropriaTick);
 }
 static void CheckFullscreen() {
     HWND fg = GetForegroundWindow();

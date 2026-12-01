@@ -432,7 +432,7 @@ bool Switch(int index);
 bool Create();
 bool Remove(int index);
 bool MoveWindow(HWND h, int index);  // leva a janela (de qualquer programa) para outra mesa
-bool ParaPropria(HWND h, GUID* de, GUID* nova);         // full screen in a Space of its own: new desktop, window and screen go to it
+bool ParaPropria(HWND h, GUID* de, GUID* nova, const wchar_t* nome = nullptr);  // full screen in a Space of its own: new desktop (named `nome`), window and screen go to it
 bool VoltarDaPropria(HWND h, const GUID& de, const GUID& nova);  // back: the window and the screen return (Windows' slide)
 bool RemoverPropria(const GUID& de, const GUID& nova);           // then the new desktop is removed
 }
@@ -758,6 +758,7 @@ bool Hora12();
 // jogos e apps que leem os arquivos "ao lado" só abrem a partir da pasta deles (issue #38: DELTARUNE). Vazio se não é exe.
 std::wstring PastaDoApp(const std::wstring& alvo);
 RECT WorkAreaFor(HMONITOR mon);  // a área de trabalho que o Shell reserva (barra de menus em cima, Dock embaixo), px
+void CheiaAnimou();  // ampliar.cpp: a window's zoom animation ended (full screen in its own Space goes on from here)
 bool NaoIncomodar(HMONITOR mon);  // app em tela cheia nesse monitor (nullptr = qualquer um) ou Windows em "não incomodar"
 void Sound(const wchar_t* name);
 bool OpenCalculator(const std::wstring& target);  // alvo é a Calculadora do Windows: abre a nossa (Calculadora.exe)

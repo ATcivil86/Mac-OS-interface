@@ -213,7 +213,7 @@ bool mesas::Remove(int index) {
 
 // Full screen in a Space of its own (verde_tela_cheia_mesa, issue #265): a new desktop at the end, the window goes to it
 // and the screen follows. de/nova: the desktop it came from and the new one, for mesas::VoltarDaPropria
-bool mesas::ParaPropria(HWND h, GUID* de, GUID* nova) {
+bool mesas::ParaPropria(HWND h, GUID* de, GUID* nova, const wchar_t* nome) {
     std::vector<IVD*> d;
     IVDMI* m = Open(d);
     if (!m) return false;
@@ -225,6 +225,17 @@ bool mesas::ParaPropria(HWND h, GUID* de, GUID* nova) {
             view->Release();
         }
         if (!ok) { m->RemoveDesktop(nd, cur); Log(L"mesas: tela cheia em mesa própria falhou; a mesa nova foi removida"); }
+        else if (nome && nome[0]) {
+            // the desktop takes the window's name, as a full-screen app does in Mission Control on the Mac. The name is an
+            // HSTRING: combase is asked at run time (the Shell does not link the WinRT string functions)
+            using Cria = HRESULT(WINAPI*)(PCWSTR, UINT32, void**);
+            using Apaga = HRESULT(WINAPI*)(void*);
+            HMODULE cb = GetModuleHandleW(L"combase.dll");
+            auto cria = cb ? (Cria)GetProcAddress(cb, "WindowsCreateString") : nullptr;
+            auto apaga = cb ? (Apaga)GetProcAddress(cb, "WindowsDeleteString") : nullptr;
+            void* hs = nullptr;
+            if (cria && apaga && SUCCEEDED(cria(nome, (UINT32)wcslen(nome), &hs)) && hs) { m->SetDesktopName(nd, hs); apaga(hs); }
+        }
     }
     if (nd) nd->Release();
     if (cur) cur->Release();

@@ -149,6 +149,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             static UINT msg = RegisterWindowMessageW(L"MacJanelaMostrar");
             if (g_showFor) PostMessageW(g_showFor, msg, 0, 0);
             g_showFor = nullptr;
+            shell::CheiaAnimou();
             return 0;
         }
         if (w == T_RETAKE) { Retake(); return 0; }
