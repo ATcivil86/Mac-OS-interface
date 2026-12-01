@@ -516,6 +516,7 @@ float PatchR(Info* in) {  // a medida do app, quando já se sabe (e o grupo leva
 }
 RECT BarRect(Info* in);
 static bool EhEdge();  // definido junto da FotoDoApp; o OverlayProc (antes dele) também o consulta
+bool GanchoPosto();  // definido junto de g_lpSlot: o gancho das abas está posto neste processo
 
 // Apps do Windows (barra de título padrão, mais alta que a do Mac): os botões 4 pt mais para dentro; na medida do
 // Mac eles pareciam colados na borda (Reddit, 20/11/2026). Os apps do WacOS, barras próprias e o Leopard ficam como estão.
@@ -2138,6 +2139,7 @@ void SampleBar(Info* in) {
 // três botões do app à direita (Chrome/Edge/Claude 46 pt cada, Discord ~36 pt)? A faixa da direita cobria 144 pt fixos
 // e escondia o "?" do Discord e o "Compartilhar" do Claude; a da esquerda escondia os grupos de abas do Chrome.
 static void** g_lpSlot;  // o gancho das abas do Chrome está posto (GanchoAbas, mais abaixo)
+bool GanchoPosto() { return g_lpSlot != nullptr; }
 static float g_ultimoPatch = 0;
 static volatile float g_leadW;   // largura (pt = DIP) da área reservada no começo da linha das abas (gancho)
 static float g_setaAjuste = 0;   // quanto a área reservada encolhe para o ˅ de verdade caber debaixo dos botões do Mac (pt)
@@ -2661,6 +2663,11 @@ static const GanchoChromium g_ganchos[] = {
     // Chrome 158.0.8127.37 (issue #170), medido sem o .pdb pela sessão do Rust (27/11/2026): a única função do chrome.dll
     // com os 16 bytes da 157 está em 0x3706430 e o único ponteiro para ela fica na tabela em 0x103506d8, slot 123
     { L"chrome.dll", 0x103506d8, 123, 0x3706430, { 0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10 } },
+    // Edge 158.0.4370.45 (01/12/2026), medido sem o .pdb: duas tabelas da mesma família (209 de 220 ranhuras
+    // iguais); na derivada, a ranhura 159 (0x25741a0) zera os parâmetros e chama a base (0x25742a0), que copia a
+    // área do cliente de dentro da vista, como a do Chrome. O ponteiro da derivada ocorre uma vez só na imagem.
+    { L"msedge.dll", 0x125b0ce8, 159, 0x25741a0, { 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x48, 0x89, 0xcf, 0x0f, 0x57, 0xc0 } },
+    { L"msedge.dll", 0x125b0168, 159, 0x25742a0, { 0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x89, 0xd6, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42 } },
 };
 using LayoutParamsFn = void* (__fastcall*)(void* self, void* out);
 static LayoutParamsFn g_lpOrig;
