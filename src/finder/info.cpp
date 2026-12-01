@@ -7,6 +7,7 @@
 // a senha de administrador (UAC) e reabre a janela como administrador, onde cada privilégio pode ser
 // trocado (Leitura e Gravação, Somente Leitura, Somente Gravação, Sem Acesso), como no Mac.
 #include "finder.h"
+#include "rede.h"
 #include "../comum/fonte_cjk.h" // a reserva para coreano, japonês e chinês
 #include "../menu/context_menu.h"
 #include <aclapi.h>
@@ -315,6 +316,45 @@ bool SetPriv(const std::wstring& path, bool dir, const std::vector<BYTE>& sid, i
 
 void Gather(Info& in) {
     std::wstring p = in.path;
+    if (rede::IsFtpPath(p) || rede::IsUncServerRoot(p)) {
+        in.name = rede::DisplayLabel(p);
+        in.canWrite = false;
+        if (rede::IsUncServerRoot(p)) {
+            in.dir = true;
+            in.isDrive = true;
+            in.kind = Tr(L"Servidor de Rede");
+            in.where = Tr(L"Rede");
+            in.headerSize = L"--";
+            in.sizeText = L"--";
+            in.created = in.modified = in.accessed = L"--";
+            in.headerDate = L"";
+        } else {
+            rede::RemoteEntry re;
+            bool has = rede::RemoteItemSummary(p, re);
+            in.dir = has ? re.dir : (rede::ParseTarget(p).remotePath.size() <= 1);
+            in.isDrive = (rede::ParseTarget(p).remotePath.size() <= 1);
+            in.kind = in.isDrive ? Tr(L"Servidor FTP") : (in.dir ? Tr(L"Pasta FTP") : Tr(L"Arquivo FTP"));
+            std::wstring par = rede::RemoteParent(p);
+            in.where = par.empty() ? rede::ServerRootOf(p) : par;
+            FILETIME ft{ has ? (DWORD)re.mtime : 0, has ? (DWORD)(re.mtime >> 32) : 0 };
+            in.created = L"--";
+            in.accessed = L"--";
+            in.modified = FullDate(ft);
+            in.headerDate = in.modified == L"--" ? L"" : (Tr(L"Modificado: ") + ShortDate(ft));
+            if (in.dir) {
+                in.headerSize = L"--";
+                in.sizeText = L"--";
+            } else {
+                in.headerSize = Human(re.size);
+                in.sizeText = Thousands(re.size) + Tr(L" bytes");
+            }
+            in.openWith = Tr(L"Nenhum aplicativo");
+        }
+        if (in.dir && PngPixels(g_packDir + L"\\folder default.png", in.iconPx, in.iw, in.ih)) {
+            in.prevPx = in.iconPx; in.pw = in.iw; in.ph = in.ih;
+        }
+        return;
+    }
     in.isDrive = p.size() <= 3 && p.size() >= 2 && p[1] == L':';
     SHFILEINFOW sfi{};
     if (SHGetFileInfoW(p.c_str(), 0, &sfi, sizeof(sfi), SHGFI_DISPLAYNAME | SHGFI_TYPENAME)) { in.name = sfi.szDisplayName; in.kind = sfi.szTypeName; }
@@ -690,7 +730,7 @@ void EnsureTarget(Info& in) {
 }
 
 void StartCalc(Info& in) {
-    if (!in.dir || in.isDrive) return;
+    if (!in.dir || in.isDrive || rede::IsFtpPath(in.path) || rede::IsUncServerRoot(in.path)) return;
     in.calc = std::make_shared<Calc>();
     auto c = in.calc; std::wstring p = in.path; HWND h = in.hwnd;
     std::thread([c, p, h] {

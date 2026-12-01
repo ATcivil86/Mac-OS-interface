@@ -5,6 +5,7 @@
 //   Arquivos.exe [pasta]
 
 #include "finder.h"
+#include "rede.h"
 #include "../comum/fonte_cjk.h" // a reserva para coreano, japonês e chinês
 #include "../comum/nuvem.h"
 #include <d2d1_3.h>
@@ -110,6 +111,7 @@ struct Entry {
     std::wstring name, path;
     std::wstring label;   // o que aparece: atalhos sem ".lnk", como no Windows
     bool dir = false;
+    bool isShare = false; // compartilhamento SMB na raiz de um servidor (\\servidor)
     wchar_t emblem = 0;   // símbolo gravado na pasta (Mesa, Documentos...)
     ULONGLONG mtime = 0;
     ULONGLONG size = 0;
@@ -130,6 +132,8 @@ struct SideEntry {
     int tag = -1;            // etiqueta: índice da cor
     int fav = -1;            // favorito: posição em g_favs (editável)
     nuvem::Provider cloud = nuvem::Provider::None;
+    bool remoteConn = false; // conexão SMB/FTP gerenciada pelo diálogo Conectar ao Servidor
+    std::wstring serverKey;
 };
 
 static HWND g_hwnd;
@@ -244,6 +248,32 @@ static DWORD g_flashAt;
 static std::wstring g_selectAfterReload;
 static bool g_renameAfterReload;
 
+// Estado de rede remota (SMB raiz + FTP assíncrono, área de transferência FTP, cache de leitura)
+static bool g_netLoading = false;
+static double g_netLoadAt = 0;
+static rede::TransferSnapshot g_xfer;
+static std::shared_ptr<rede::TransferControl> g_xferCtrl;
+static std::vector<std::wstring> g_ftpClipPaths;
+static bool g_ftpClipCut = false;
+static std::wstring g_ftpClipServer;
+static std::unordered_map<std::wstring, std::wstring> g_ftpTempMap;  // url remota -> caminho temporário local
+static std::unordered_set<std::wstring> g_ftpQlRequested;
+static std::wstring g_ftpQlShellWant;
+static std::vector<std::wstring> g_ftpDragPaths;                    // arraste interno de itens FTP para pasta/barra lateral
+static double NowMs();
+static void ConnectOpen(bool on);
+static void NetDeleteOpen(const std::wstring& parentUrl, const std::vector<std::wstring>& urls);
+static void AuthOpen(const std::wstring& targetPath, const std::wstring& serverKey,
+                     const std::wstring& host, bool isFtp, const std::wstring& error);
+static std::wstring QlResolvedPath(const std::wstring& p) {
+    if (!rede::IsFtpPath(p)) return p;
+    auto it = g_ftpTempMap.find(p);
+    if (it == g_ftpTempMap.end()) return L"";
+    DWORD a = GetFileAttributesW(it->second.c_str());
+    if (a == INVALID_FILE_ATTRIBUTES) { g_ftpTempMap.erase(it); return L""; }
+    return it->second;
+}
+
 // recursos de desenho (independentes do tema)
 static IDWriteTextFormat *g_tfLabel, *g_tfSide, *g_tfSideHdr, *g_tfTitle, *g_tfStatus, *g_tfGlyph, *g_tfSearch, *g_tfRename;
 static IDWriteTextFormat* g_tfPath;    // barra de caminho
@@ -266,13 +296,18 @@ static std::wstring Lower(std::wstring s) {
     return s;
 }
 
-static bool SamePath(const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }
+static bool SamePath(const std::wstring& a, const std::wstring& b) {
+    if (rede::IsFtpPath(a) || rede::IsFtpPath(b)) return rede::SameRemotePath(a, b);
+    return _wcsicmp(a.c_str(), b.c_str()) == 0;
+}
 
 static std::wstring Join(const std::wstring& dir, const std::wstring& name) {
+    if (rede::IsFtpPath(dir)) return rede::RemoteJoin(dir, name);
     return dir + (dir.back() == L'\\' ? L"" : L"\\") + name;
 }
 
 static std::wstring Parent(const std::wstring& p) {
+    if (rede::IsRemotePath(p)) return rede::RemoteParent(p);
     if (p.size() <= 3) return L"";
     size_t k = p.find_last_of(L'\\');
     if (k == std::wstring::npos) return L"";
@@ -282,6 +317,10 @@ static std::wstring Parent(const std::wstring& p) {
 }
 
 static std::wstring DisplayName(const std::wstring& path) {
+    if (rede::IsRemotePath(path)) {
+        for (auto& s : g_side) if (!s.header && SamePath(s.path, path)) return s.label;
+        return rede::DisplayLabel(path);
+    }
     if (path.size() <= 3) {  // raiz de disco: "Disco Local (C:)"
         SHFILEINFOW sfi{};
         if (SHGetFileInfoW(path.c_str(), 0, &sfi, sizeof(sfi), SHGFI_DISPLAYNAME)) return sfi.szDisplayName;
@@ -388,10 +427,11 @@ const float TAB_H = 30;
 static float TabBarH() { return g_tabs.size() > 1 ? TAB_H : 0.f; }  // a barra só aparece com 2+ abas
 const float TRASH_BAR_H = 38;
 static float TrashBarH() { return g_tagView == VIEW_TRASH ? TRASH_BAR_H : 0.f; }  // faixa "Lixeira  [Esvaziar]"
+static float TransferBarH() { return g_xfer.active ? 36.f : 0.f; }
 // Leopard: o Cover Flow do 10.5 é a lista com um painel de capas em perspectiva em cima (a 4ª visão do Finder)
 static bool g_coverFlow;
 static float CoverFlowH();
-static float TopH() { return Lay::TOOLBAR_H + TabBarH() + ScopeBarH() + TrashBarH() + CoverFlowH(); }  // fim das barras de cima
+static float TopH() { return Lay::TOOLBAR_H + TabBarH() + ScopeBarH() + TrashBarH() + TransferBarH() + CoverFlowH(); }  // fim das barras de cima
 
 namespace ListLay {
 inline float HEADER_H = 28;  // Leopard: 17 (o cabeçalho baixo do 10.5; ApplyWindowTheme)
@@ -1052,7 +1092,7 @@ static void CopyPathnames(const std::vector<std::wstring>& paths) {
 static std::wstring CopyPathLabel(const std::vector<std::wstring>& paths) {
     if (paths.size() != 1) return Tr(L"Copiar Nomes de Caminho");
     const std::wstring& q = paths[0];
-    std::wstring n = q.size() <= 3 ? DisplayName(q) : q.substr(q.find_last_of(L'\\') + 1);
+    std::wstring n = (q.size() <= 3 || rede::IsRemotePath(q)) ? DisplayName(q) : q.substr(q.find_last_of(L'\\') + 1);
     return Tr(L"Copiar “") + n + Tr(L"” como Nome de Caminho");
 }
 
@@ -1164,6 +1204,7 @@ static void ReadFolder() {
 
 static void WatchFolder() {
     if (g_notifyId) { SHChangeNotifyDeregister(g_notifyId); g_notifyId = 0; }
+    if (rede::IsFtpPath(g_folder) || rede::IsUncServerRoot(g_folder)) return;
     PIDLIST_ABSOLUTE pidl;
     if (FAILED(SHParseDisplayName(g_folder.c_str(), nullptr, &pidl, 0, nullptr))) return;
     SHChangeNotifyEntry e{ pidl, FALSE };
@@ -1183,6 +1224,15 @@ static void Reload() {
     if (g_renameIdx >= 0) return;  // não atrapalha quem está digitando um nome
     if (g_searching) return;  // resultados não são observados; a busca é refeita ao digitar
     if (g_tagView >= 0) { RefreshTagView(); return; }
+    if (rede::IsFtpPath(g_folder) || rede::IsUncServerRoot(g_folder)) {
+        g_gen++;
+        thumbs::SetGeneration(g_gen);
+        g_netLoading = true;
+        g_netLoadAt = NowMs();
+        rede::ListAsync(g_hwnd, g_gen, g_folder, g_showHidden);
+        Invalidate();
+        return;
+    }
     std::unordered_set<std::wstring> sel;
     for (auto& e : g_items) if (e.sel) sel.insert(e.path);
     ReadFolder();
@@ -1226,6 +1276,42 @@ static void ApplyFolderGroup() {
 static void NoteGroupChoice() { if (g_inDownloads) g_groupDl = (int)g_groupBy; else g_groupMain = g_groupBy; }
 
 static void Navigate(const std::wstring& path, bool push = true, const std::wstring& selectName = L"", bool keepColumns = false) {
+    if (rede::IsFtpPath(path) || rede::IsUncServerRoot(path)) {
+        rede::ParsedTarget pt = rede::ParseTarget(path);
+        if (g_pick.on && pt.kind == rede::TargetKind::Ftp) {
+            Flash(Tr(L"Conexões FTP não estão disponíveis na janela Abrir/Salvar"));
+            return;
+        }
+        std::wstring p = pt.canonical;
+        if (push && !g_folder.empty() && !SamePath(p, g_folder)) { g_back.push_back(g_folder); g_fwd.clear(); }
+        if (!keepColumns) g_colTrail.clear();
+        g_tagView = -1;
+        g_searching = false; g_searchBusy = false; g_searchGen++;
+        g_childPath.clear();
+        g_galleryX = 0;
+        g_renameIdx = -1;
+        g_folder = p;
+        g_inDownloads = false;
+        g_groupBy = g_groupMain;
+        g_rowsDirty = true;
+        g_search.SetText(L"", false);
+        g_searchFocus = false;
+        g_gen++;
+        thumbs::SetGeneration(g_gen);
+        ReleaseImages();
+        g_all.clear();
+        g_items.clear();
+        SetScroll(0);
+        g_focus = g_anchor = -1;
+        if (!selectName.empty()) g_selectAfterReload = selectName;
+        if (g_notifyId) { SHChangeNotifyDeregister(g_notifyId); g_notifyId = 0; }
+        g_netLoading = true;
+        g_netLoadAt = NowMs();
+        SetWindowTextW(g_hwnd, CurrentTitle().c_str());
+        rede::ListAsync(g_hwnd, g_gen, g_folder, g_showHidden);
+        Invalidate();
+        return;
+    }
     DWORD a = GetFileAttributesW(path.c_str());
     // raiz de unidade recém-conectada (pendrive, HD externo): o Windows ainda está montando o volume e a primeira leitura
     // falha por um instante ("não deixa clicar para abrir", Reddit 20/11/2026). Tenta de novo por até ~1,5 s.
@@ -1234,7 +1320,16 @@ static void Navigate(const std::wstring& path, bool push = true, const std::wstr
         for (int k = 0; k < 6 && a == INVALID_FILE_ATTRIBUTES && t != DRIVE_NO_ROOT_DIR; k++) { Sleep(250); a = GetFileAttributesW((path.substr(0, 2) + L"\\").c_str()); }
         if (a == INVALID_FILE_ATTRIBUTES) Log(L"unidade %ls não abriu (tipo %u, erro %lu)", path.c_str(), t, GetLastError());
     }
-    if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) { Flash(Tr(L"Não foi possível abrir ") + path); return; }
+    if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (rede::IsUncPath(path)) {
+            rede::ParsedTarget pt = rede::ParseTarget(path);
+            AuthOpen(pt.canonical, pt.serverKey, pt.host, false, Tr(L"Não foi possível acessar a pasta de rede"));
+        } else {
+            Flash(Tr(L"Não foi possível abrir ") + path);
+        }
+        return;
+    }
+    g_netLoading = false;
     std::wstring p = path;
     while (p.size() > 3 && p.back() == L'\\') p.pop_back();
     if (p.size() == 2) p += L"\\";
@@ -1560,7 +1655,8 @@ static void GoBack() {
     std::wstring from = g_folder, to = g_back.back();
     g_back.pop_back();
     g_fwd.push_back(from);
-    Navigate(to, false, from.substr(from.find_last_of(L'\\') + 1));
+    std::wstring leaf = rede::IsRemotePath(from) ? rede::RemoteLeaf(from) : from.substr(from.find_last_of(L'\\') + 1);
+    Navigate(to, false, leaf);
 }
 
 static void GoForward() {
@@ -1573,7 +1669,8 @@ static void GoForward() {
 
 static void GoUp() {
     std::wstring p = Parent(g_folder);
-    if (!p.empty()) Navigate(p, true, g_folder.substr(g_folder.find_last_of(L'\\') + 1));
+    std::wstring leaf = rede::IsRemotePath(g_folder) ? rede::RemoteLeaf(g_folder) : g_folder.substr(g_folder.find_last_of(L'\\') + 1);
+    if (!p.empty()) Navigate(p, true, leaf);
 }
 
 // Colunas: a pasta `i` da coluna ativa passa a ser a nova coluna ativa, à direita.
@@ -1601,7 +1698,11 @@ static void ColumnLeft() {
 
 // Conteúdo da pasta mostrada à direita da coluna ativa (lido uma vez e guardado).
 static const std::vector<Entry>& ChildItems(const std::wstring& path) {
-    if (!SamePath(path, g_childPath)) { g_childItems = ReadEntries(path); g_childPath = path; }
+    if (!SamePath(path, g_childPath)) {
+        g_childPath = path;
+        if (rede::IsFtpPath(path) || rede::IsUncServerRoot(path)) g_childItems.clear();
+        else g_childItems = ReadEntries(path);
+    }
     return g_childItems;
 }
 
@@ -1630,6 +1731,14 @@ static void Open(int i) {
         else Navigate(e.path);
         return;
     }
+    if (rede::IsFtpPath(e.path)) {
+        g_netLoading = true;
+        g_netLoadAt = NowMs();
+        Flash(Tr(L"Baixando…"));
+        rede::DownloadTempFtpAsync(g_hwnd, g_gen, e.path, false);
+        Invalidate();
+        return;
+    }
     if (Lower(PathFindExtensionW(e.path.c_str())) == L".lnk") {  // atalho para pasta abre aqui mesmo
         std::wstring t = LinkTarget(e.path);
         DWORD a = t.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(t.c_str());
@@ -1650,7 +1759,7 @@ static void OpenSelection() {
 // Renomear e nova pasta
 
 static void StartRename(int i) {
-    if (i < 0 || i >= (int)g_items.size()) return;
+    if (i < 0 || i >= (int)g_items.size() || g_items[i].isShare) return;
     SelectOnly(i);
     g_renameIdx = i;
     const std::wstring& n = g_items[i].label;  // atalhos: edita sem o ".lnk"
@@ -1683,7 +1792,14 @@ static void EndRename(bool commit) {
     if (commit && i < (int)g_items.size() && !nn.empty() && nn != g_items[i].label) {
         if (g_items[i].label != g_items[i].name) nn += g_items[i].name.substr(g_items[i].label.size());  // devolve o ".lnk"
         if (nn.find_first_of(L"\\/:*?\"<>|") != std::wstring::npos) { Flash(Tr(L"Um nome não pode conter \\ / : * ? \" < > |")); }
-        else if (MoveFileExW(g_items[i].path.c_str(), Join(Parent(g_items[i].path), nn).c_str(), 0)) {
+        else if (rede::IsFtpPath(g_items[i].path)) {
+            std::wstring oldUrl = g_items[i].path;
+            std::wstring newUrl = rede::RemoteJoin(rede::RemoteParent(oldUrl), nn);
+            g_netLoading = true;
+            g_netLoadAt = NowMs();
+            g_selectAfterReload = nn;
+            rede::RenameFtpAsync(g_hwnd, g_gen, oldUrl, newUrl, false);
+        } else if (MoveFileExW(g_items[i].path.c_str(), Join(Parent(g_items[i].path), nn).c_str(), 0)) {
             PushUndo({ UndoOp::Rename, { { Join(Parent(g_items[i].path), nn), g_items[i].path } } });
             g_selectAfterReload = nn;
             Reload();
@@ -1701,7 +1817,7 @@ static void EndRename(bool commit) {
 static void RecordTrash(const std::vector<std::wstring>& paths) {
     if (GetKeyState(VK_SHIFT) < 0) return;  // permanente
     UndoOp op{ UndoOp::Trash };
-    for (auto& p : paths) if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) op.items.push_back({ p, L"" });
+    for (auto& p : paths) if (!rede::IsRemotePath(p) && GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) op.items.push_back({ p, L"" });
     if (op.items.empty()) return;
     PushUndo(std::move(op));
 
@@ -1806,7 +1922,22 @@ static void Undo() {
 }
 
 static void NewFolder() {
+    if (rede::IsUncServerRoot(g_folder)) return;
     std::wstring base = Tr(L"Nova pasta"), name = base;
+    if (rede::IsFtpPath(g_folder)) {
+        auto exists = [&](const std::wstring& cand) {
+            return std::any_of(g_all.begin(), g_all.end(), [&](const Entry& e) { return !_wcsicmp(e.name.c_str(), cand.c_str()); });
+        };
+        for (int k = 2; exists(name); k++) name = base + L" " + std::to_wstring(k);
+        g_search.SetText(L"", false);
+        g_selectAfterReload = name;
+        g_renameAfterReload = true;
+        g_netLoading = true;
+        g_netLoadAt = NowMs();
+        rede::MkdirFtpAsync(g_hwnd, g_gen, g_folder, name);
+        Invalidate();
+        return;
+    }
     for (int k = 2; GetFileAttributesW(Join(g_folder, name).c_str()) != INVALID_FILE_ATTRIBUTES; k++) name = base + L" " + std::to_wstring(k);
     if (!CreateDirectoryW(Join(g_folder, name).c_str(), nullptr)) { Flash(Tr(L"Não foi possível criar a pasta (erro ") + std::to_wstring(GetLastError()) + L")"); return; }
     g_search.SetText(L"", false);
@@ -1844,6 +1975,17 @@ static void AttachDragImage(IDataObject* d, const std::wstring& path, int count)
 static void StartDragOut() {
     auto paths = SelectedPaths();
     if (paths.empty()) return;
+    if (rede::IsFtpPath(g_folder) || rede::IsUncServerRoot(g_folder)) {
+        if (rede::IsFtpPath(g_folder)) {
+            g_drag = Drag::None;
+            g_ftpDragPaths = std::move(paths);
+            g_ownDrag = true;
+            SetCapture(g_hwnd);
+        } else {
+            g_drag = Drag::None;
+        }
+        return;
+    }
     IDataObject* d = nullptr;
     if (FAILED(ctxmenu::GetUIObject(g_hwnd, paths, IID_IDataObject, (void**)&d))) return;
     ReleaseCapture();
@@ -1882,6 +2024,7 @@ DropSpot DropSpotAt(POINT px) {
             float rel = (p.y - SideRowTop(row)) / Lay::SIDE_ROW_H;
             if (rel < 0.28f || rel > 0.72f) { d.kind = DropSpot::SIDEBAR_INSERT; d.index = s.fav + (rel > 0.72f ? 1 : 0); d.row = -1; return d; }
         }
+        if (s.path.empty() || rede::IsUncServerRoot(s.path)) return d;
         d.kind = DropSpot::FOLDER;
         d.path = s.path;
         return d;
@@ -1889,6 +2032,7 @@ DropSpot DropSpotAt(POINT px) {
     for (int k = 0; k < (int)g_pathSegs.size(); k++) {  // barra de caminho: soltar num trecho manda para aquela pasta (issue #152)
         const PathSeg& seg = g_pathSegs[k];
         if (!In(seg.rect, p)) continue;
+        if (rede::IsUncServerRoot(seg.path)) continue;
         if (g_ownDrag && SamePath(seg.path, g_folder)) return d;  // na própria pasta de origem não faz nada
         d.kind = DropSpot::FOLDER; d.path = seg.path; d.seg = k;
         return d;
@@ -1897,17 +2041,18 @@ DropSpot DropSpotAt(POINT px) {
     int i = HitItem(p);
     if (i >= 0 && g_items[i].dir) {
         if (g_ownDrag && g_items[i].sel) return d;  // pasta sobre ela mesma
+        if (rede::IsUncServerRoot(g_items[i].path)) return d;
         d.kind = DropSpot::FOLDER; d.path = g_items[i].path; d.item = i;
         return d;
     }
     // issue #208: arquivos soltos sobre um programa ou script abrem nele (como no Explorador): o alvo de soltar do
     // próprio Windows para o arquivo cuida disso (passa os caminhos como argumentos)
-    if (i >= 0 && !g_items[i].sel) {
+    if (!rede::IsFtpPath(g_folder) && !rede::IsUncServerRoot(g_folder) && i >= 0 && !g_items[i].sel) {
         const wchar_t* ext = PathFindExtensionW(g_items[i].path.c_str());
         for (const wchar_t* e : { L".exe", L".bat", L".cmd", L".com", L".lnk", L".ps1", L".vbs", L".js", L".py" })
             if (!_wcsicmp(ext, e)) { d.kind = DropSpot::FOLDER; d.path = g_items[i].path; d.item = i; d.programa = true; return d; }
     }
-    if (!g_ownDrag && !g_folder.empty()) { d.kind = DropSpot::FOLDER; d.path = g_folder; }  // na própria pasta de origem não faz nada
+    if (!g_ownDrag && !g_folder.empty() && !rede::IsUncServerRoot(g_folder)) { d.kind = DropSpot::FOLDER; d.path = g_folder; }  // na própria pasta de origem não faz nada
     return d;
 }
 
@@ -2549,6 +2694,14 @@ static D2D1_RECT_F SidePanelRect() {
 
 }
 
+static int g_hoverSideEject = -1;
+static D2D1_RECT_F SideEjectRect(int k) {
+    if (k < 0 || k >= (int)g_side.size() || !g_side[k].remoteConn || g_side[k].hidden) return { 0, 0, 0, 0 };
+    float y = SideRowTop(k);
+    float rx = (g_tahoe ? Lay::SIDEBAR_W - 11.5f : Lay::SIDEBAR_W - 14.f);
+    return { rx - 18, y + (Lay::SIDE_ROW_H - 18) / 2, rx, y + (Lay::SIDE_ROW_H + 18) / 2 };
+}
+
 static float g_sideClipTop = Lay::SIDE_TOP;  // Tahoe (cena): a lista rola até o alto do painel, por baixo dos botões
 static void DrawSidebar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidColorBrush* br) {
     const float dx = g_tahoe ? 4.f : 0.f;  // Tahoe: conteúdo um pouco para dentro do painel
@@ -2654,7 +2807,7 @@ static void DrawSidebar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
                     case 0xE7F4: leoIcon = L"side mesa"; break;       case 0xE8A5: leoIcon = L"side documentos"; break;
                     case 0xE896: leoIcon = L"side downloads"; break;  case 0xE91B: leoIcon = L"side imagens"; break;
                     case 0xE8D6: leoIcon = L"side musica"; break;     case 0xE714: leoIcon = L"side videos"; break;
-                    case 0xE80F: leoIcon = L"side casa"; break;       case 0xE753: leoIcon = L"side rede"; break;
+                    case 0xE80F: leoIcon = L"side casa"; break;       case 0xE753: case 0xE774: leoIcon = L"side rede"; break;
                     case 0xEDA2: leoIcon = L"side disco"; break;      case 0xE88E: leoIcon = L"side removivel"; break;
                     default: leoIcon = L"side pasta"; break;
                 }
@@ -2667,9 +2820,34 @@ static void DrawSidebar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
                 DrawGlyph(dc, s.glyph, D2D1::RectF(15.7f + dx, y, 33.7f + dx, y + Lay::SIDE_ROW_H), br);
             }
         }
+        D2D1_RECT_F er = SideEjectRect(k);
+        float textRight = s.remoteConn ? er.left - 2 : Lay::SIDEBAR_W - 12;
         br->SetColor(g_tahoe && cur ? tahoe::Accent(g_dark) : leoSide && cur ? D2D1::ColorF(1, 1, 1, 1) : pal.text);
-        dc->DrawTextW(s.label.c_str(), (UINT32)s.label.size(), g_tfSide, D2D1::RectF(40 + dx
-, y, Lay::SIDEBAR_W - 12, y + Lay::SIDE_ROW_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        dc->DrawTextW(s.label.c_str(), (UINT32)s.label.size(), g_tfSide, D2D1::RectF(40 + dx, y, textRight, y + Lay::SIDE_ROW_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (s.remoteConn) {
+            float ex = (er.left + er.right) / 2, ey = (er.top + er.bottom) / 2;
+            if (g_hoverSideEject == k) {
+                br->SetColor(leoSide && cur ? D2D1::ColorF(1, 1, 1, 0.25f) : (g_dark ? D2D1::ColorF(1, 1, 1, 0.14f) : D2D1::ColorF(0, 0, 0, 0.08f)));
+                dc->FillEllipse(D2D1::Ellipse({ ex, ey }, 8, 8), br);
+            }
+            br->SetColor(leoSide && cur ? D2D1::ColorF(1, 1, 1, g_hoverSideEject == k ? 1.f : 0.85f)
+                                        : (g_hoverSideEject == k ? pal.text : pal.text2));
+            ID2D1Factory* fac = nullptr; dc->GetFactory(&fac);
+            ID2D1PathGeometry* tri = nullptr;
+            if (fac && SUCCEEDED(fac->CreatePathGeometry(&tri))) {
+                ID2D1GeometrySink* sk = nullptr;
+                if (SUCCEEDED(tri->Open(&sk))) {
+                    sk->BeginFigure({ ex, ey - 4.2f }, D2D1_FIGURE_BEGIN_FILLED);
+                    sk->AddLine({ ex + 4.2f, ey + 0.6f });
+                    sk->AddLine({ ex - 4.2f, ey + 0.6f });
+                    sk->EndFigure(D2D1_FIGURE_END_CLOSED); sk->Close(); sk->Release();
+                    dc->FillGeometry(tri, br);
+                }
+                tri->Release();
+            }
+            if (fac) fac->Release();
+            dc->FillRectangle(D2D1::RectF(ex - 4.2f, ey + 2.2f, ex + 4.2f, ey + 3.8f), br);
+        }
 
     }
 }
@@ -2759,8 +2937,10 @@ static void DrawToolbar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
         if (k == TB_SEARCH && SearchExpanded()) continue;
         auto r = ToolRect(k);
         if (r.right <= r.left) continue;  // segmento escondido (janela estreita)
+        bool ftpDir = rede::IsFtpPath(g_folder), uncRoot = rede::IsUncServerRoot(g_folder);
         bool enabled = k == TB_BACK ? (g_searching || !g_back.empty()) : k == TB_FWD ? !g_fwd.empty()
-                     : (k == TB_SHARE || k == TB_TRASH || k == TB_TAG) ? selCount > 0 : true;  // pedem seleção
+                     : k == TB_TRASH ? (selCount > 0 && !uncRoot)
+                     : (k == TB_SHARE || k == TB_TAG) ? (selCount > 0 && !ftpDir && !uncRoot) : true;  // pedem seleção
         bool current = WideToolbar() && ((k == TB_V_ICONS && g_view == View::Icons) || (k == TB_V_LIST && g_view == View::List) ||
                                          (k == TB_V_COLS && g_view == View::Columns) || (k == TB_V_GALLERY && g_view == View::Gallery));  // visão atual destacada
         if (leo) current = WideToolbar() && ((k == TB_V_ICONS && g_view == View::Icons) || (k == TB_V_LIST && g_view == View::List && !g_coverFlow) ||
@@ -2917,17 +3097,25 @@ static float ThumbAlpha(const std::wstring& key) {
 
 static void DrawEntryIcon(ID2D1DeviceContext* dc, const Entry& e, D2D1_RECT_F ir, ID2D1SolidColorBrush* br) {
     if (!g_tahoe && tahoe::Leopard()) {  // Leopard: discos e documentos com os ícones do 10.5
+        if (e.dir && e.isShare && DrawLeoPng(dc, L"side rede", ir)) return;
         if (e.dir && e.path.size() == 3 && e.path[1] == L':') {
             bool rem = GetDriveTypeW(e.path.c_str()) == DRIVE_REMOVABLE;
             if (DrawLeoPng(dc, rem ? L"side removivel" : L"side disco", ir)) return;
         }
         if (!e.dir) { std::wstring n = LeoDocIcon(e.name); if (!n.empty() && DrawLeoPng(dc, n, ir)) return; }
     }
+    if (e.dir && e.isShare) { DrawFolder(dc, ir, 0xE753, br); return; }
     if (e.dir && e.path.size() == 3 && e.path[1] == L':') { DrawDrive(dc, ir, br); return; }
     if (e.dir && pastacor::Draw(dc, e.path, ir, g_tahoe)) return;  // cor e símbolo escolhidos (Personalizar Pasta)
     if (e.dir && !e.emblem && g_tahoe && pastacor::DrawColor(dc, tahoe::FolderColor(), ir, g_tahoe)) return;  // Aparência > Cor das pastas
     if (e.dir) { DrawFolder(dc, ir, e.emblem, br); return; }
     if (!g_showThumbs && !IsAppFile(e)) { DrawDocument(dc, ir, e.name, br); return; }  // "Mostrar prévia do ícone" desligado
+    std::wstring thumbPath = e.path;
+    if (rede::IsFtpPath(e.path)) {
+        auto ti = g_ftpTempMap.find(e.path);
+        if (ti == g_ftpTempMap.end()) { DrawDocument(dc, ir, e.name, br); return; }
+        thumbPath = ti->second;
+    }
     float icon = ir.right - ir.left;
     std::wstring key = e.Key();
     auto it = g_images.find(key);
@@ -2944,7 +3132,7 @@ static void DrawEntryIcon(ID2D1DeviceContext* dc, const Entry& e, D2D1_RECT_F ir
         else DrawDocument(dc, ir, e.name, br);
     } else if (!g_requested.count(key)) {
         g_requested.insert(key);
-        thumbs::Request(g_gen, e.path, key, (int)std::lround(ThumbBucket() * g_scale));
+        thumbs::Request(g_gen, thumbPath, key, (int)std::lround(ThumbBucket() * g_scale));
     }
 }
 
@@ -2954,9 +3142,20 @@ static void DrawItemIcon(ID2D1DeviceContext* dc, int i, D2D1_RECT_F ir, ID2D1Sol
 
 // Ícone grande (prévia das colunas e da galeria): pede uma miniatura em alta resolução à parte.
 static void DrawBigIcon(ID2D1DeviceContext* dc, const Entry& e, D2D1_RECT_F box, ID2D1SolidColorBrush* br) {
+    if (e.dir && e.isShare) {
+        if (!g_tahoe && tahoe::Leopard() && DrawLeoPng(dc, L"side rede", box)) return;
+        DrawFolder(dc, box, 0xE753, br);
+        return;
+    }
     if (e.dir && pastacor::Draw(dc, e.path, box, g_tahoe)) return;
     if (e.dir && !e.emblem && g_tahoe && pastacor::DrawColor(dc, tahoe::FolderColor(), box, g_tahoe)) return;
     if (e.dir) { DrawFolder(dc, box, e.emblem, br); return; }
+    std::wstring thumbPath = e.path;
+    if (rede::IsFtpPath(e.path)) {
+        auto ti = g_ftpTempMap.find(e.path);
+        if (ti == g_ftpTempMap.end()) { DrawEntryIcon(dc, e, box, br); return; }
+        thumbPath = ti->second;
+    }
     std::wstring big = e.Key() + L"|G";
     auto it = g_images.find(big);
     if (it != g_images.end() && it->second) {
@@ -2972,7 +3171,7 @@ static void DrawBigIcon(ID2D1DeviceContext* dc, const Entry& e, D2D1_RECT_F box,
     bool doc = g_kinds.count(e.Key()) > 0 || g_kinds.count(big) > 0;
     if (!doc && !g_requested.count(big)) {
         g_requested.insert(big);
-        thumbs::Request(g_gen, e.path, big, (int)std::lround(512 * g_scale));
+        thumbs::Request(g_gen, thumbPath, big, (int)std::lround(512 * g_scale));
     }
 }
 
@@ -3634,6 +3833,7 @@ static void DrawSlider(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCol
 
 static std::wstring StatusText() {
     if (!g_flash.empty() && GetTickCount() - g_flashAt < 4000) return g_flash;
+    if (g_netLoading && g_items.empty()) return Tr(L"Carregando…");
     ULARGE_INTEGER freeBytes{};
     wchar_t freeStr[64] = L"?";
     if (g_tagView >= 0) { int n = (int)g_items.size(); return std::to_wstring(n) + (n == 1 ? Tr(L" item") : Tr(L" itens")); }
@@ -3645,6 +3845,14 @@ static std::wstring StatusText() {
         if (g_searchBusy) t += Tr(L" \u2014 buscando\u2026");
         else if (n >= SEARCH_MAX) t += Tr(L" (limite)");
         return t;
+    }
+    if (rede::IsFtpPath(g_folder) || rede::IsUncServerRoot(g_folder)) {
+        int n = (int)g_items.size(), s = SelCount();
+        wchar_t buf[200];
+        if (s > 0) swprintf_s(buf, Tr(L"%d de %d selecionado%ls"), s, n, s > 1 ? L"s" : L"");
+        else if (!g_search.text.empty()) swprintf_s(buf, Tr(L"%d de %zu itens"), n, g_all.size());
+        else swprintf_s(buf, n == 1 ? Tr(L"%d item") : Tr(L"%d itens"), n);
+        return buf;
     }
     if (GetDiskFreeSpaceExW(g_folder.c_str(), &freeBytes, nullptr, nullptr)) StrFormatByteSizeW((LONGLONG)freeBytes.QuadPart, freeStr, 64);
     int n = (int)g_items.size(), s = SelCount();
@@ -3668,7 +3876,7 @@ static void DrawPathBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
     for (std::wstring p = g_folder; !p.empty(); p = Parent(p)) {
         PathSeg seg;
         seg.path = p;
-        seg.label = p.size() <= 3 ? DisplayName(p) : p.substr(p.find_last_of(L'\\') + 1);
+        seg.label = (p.size() <= 3 || rede::IsRemotePath(p)) ? DisplayName(p) : p.substr(p.find_last_of(L'\\') + 1);
         segs.insert(segs.begin(), seg);
     }
     const float icon = 14, gap = 4, sep = 16;
@@ -3695,7 +3903,13 @@ static void DrawPathBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
             dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x - 2, top, x + icon + gap + seg.w + 2, top + Lay::PATH_H), 4, 4), br);
         }
         D2D1_RECT_F ir{ x, cy - icon / 2, x + icon, cy + icon / 2 };
-        if (seg.path.size() <= 3) {  // disco
+        bool isNetRoot = rede::IsUncServerRoot(seg.path) || (rede::IsFtpPath(seg.path) && rede::RemoteParent(seg.path).empty());
+        if (isNetRoot) {
+            br->SetColor(pal.text2);
+            DrawGlyph(dc, rede::IsFtpPath(seg.path) ? 0xE774 : 0xE753, ir, br);
+        } else if (rede::IsUncShareRoot(seg.path)) {
+            DrawFolder(dc, ir, 0xE753, br);
+        } else if (seg.path.size() <= 3) {  // disco
             br->SetColor(pal.text2);
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(ir.left + 1, cy - 3.5f, ir.right - 1, cy + 3.5f), 1.5f, 1.5f), br, 1.1f);
             dc->FillEllipse(D2D1::Ellipse({ ir.right - 4, cy }, 0.9f, 0.9f), br);
@@ -3737,6 +3951,14 @@ static D2D1_RECT_F g_qlFrom{};   // ícone (janela, DIP) no momento de abrir; va
 static bool g_qlClosing;
 static DWORD g_qlClosedAt;
 
+static bool IsImageFile(const Entry& e) {
+    static const wchar_t* exts[] = { L"png", L"jpg", L"jpeg", L"gif", L"bmp", L"webp", L"ico", L"tif", L"tiff", L"heic", L"avif" };
+    if (e.dir) return false;
+    std::wstring x = ExtOf(e);
+    for (auto v : exts) if (x == v) return true;
+    return false;
+}
+
 static bool IsTextFile(const Entry& e) {
     static const wchar_t* exts[] = { L"txt", L"md", L"log", L"json", L"xml", L"csv", L"ini", L"cfg", L"yaml", L"yml", L"cpp", L"c", L"h",
                                      L"hpp", L"cs", L"py", L"js", L"ts", L"tsx", L"jsx", L"html", L"htm", L"css", L"cmd", L"bat", L"ps1",
@@ -3757,15 +3979,27 @@ struct QlTextResult { std::wstring path; std::vector<std::wstring> lines; };
 static std::wstring g_qlTextLoading;  // caminho com leitura em andamento (mexido só na thread da janela)
 
 static void LoadQlText(const std::wstring& path) {
-    if (path == g_qlTextPath) return;
+    std::wstring resolved = QlResolvedPath(path);
+    if (rede::IsFtpPath(path) && resolved.empty()) {
+        if (path != g_qlTextPath) { g_qlTextPath = path; g_qlLines.clear(); g_qlTextScroll = 0; }
+        g_qlTextLoading = path;
+        if (!g_ftpQlRequested.count(path)) {
+            g_ftpQlRequested.insert(path);
+            g_netLoading = true;
+            g_netLoadAt = NowMs();
+            rede::DownloadTempFtpAsync(g_hwnd, g_gen, path, true);
+        }
+        return;
+    }
+    if (path == g_qlTextPath && !(g_qlLines.empty() && g_qlTextLoading == path && !resolved.empty())) return;
     g_qlTextPath = path;
     g_qlLines.clear();
     g_qlTextScroll = 0;
-    if (g_qlTextLoading == path) return;  // a leitura deste arquivo já está a caminho
+    if (g_qlTextLoading == path && rede::IsFtpPath(path) && resolved.empty()) return;
     g_qlTextLoading = path;
-    std::thread([path] {
+    std::thread([path, resolved] {
         std::unique_ptr<QlTextResult> r(new QlTextResult{ path, {} });
-        HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        HANDLE h = CreateFileW(resolved.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
         if (h != INVALID_HANDLE_VALUE) {
             std::vector<char> buf(1024 * 1024);
             DWORD n = 0;
@@ -3934,7 +4168,19 @@ static void QuadrosComecar() {
 // Abre/fecha o player conforme o item do Quick Look (chamado antes de cada quadro).
 static void QlSyncMedia() {
     std::wstring want;
-    if (g_ql) { int i = QlItem(); if (i >= 0 && IsMediaFile(g_items[i])) want = g_items[i].path; }
+    if (g_ql) {
+        int i = QlItem();
+        if (i >= 0 && IsMediaFile(g_items[i])) {
+            if (rede::IsFtpPath(g_items[i].path)) {
+                want = QlResolvedPath(g_items[i].path);
+                if (want.empty() && !g_ftpQlRequested.count(g_items[i].path)) {
+                    g_ftpQlRequested.insert(g_items[i].path);
+                    g_netLoading = true; g_netLoadAt = NowMs();
+                    rede::DownloadTempFtpAsync(g_hwnd, g_gen, g_items[i].path, true);
+                }
+            } else want = g_items[i].path;
+        }
+    }
     if (want == g_qlMediaPath) return;
     QuadrosParar();
     media::Close();
@@ -3956,7 +4202,10 @@ static void QlSyncMedia() {
     QuadrosComecar();
 }
 
-static bool QlMediaOn(const Entry& e) { return !g_qlMediaPath.empty() && g_qlMediaPath == e.path && media::Active() && !media::Failed(); }
+static bool QlMediaOn(const Entry& e) {
+    std::wstring rp = QlResolvedPath(e.path);
+    return !rp.empty() && !g_qlMediaPath.empty() && g_qlMediaPath == rp && media::Active() && !media::Failed();
+}
 static bool QlVideoOn(const Entry& e) { return QlMediaOn(e) && media::HasVideo(); }
 static bool QlAudioOn(const Entry& e) { bool v = false; return QlMediaOn(e) && IsMediaFile(e, &v) && (media::Ready() ? !media::HasVideo() : !v); }
 static bool QlControlsVisible() { return g_qlSeekDrag || media::Paused() || GetTickCount() - g_qlMouseAt < 2500; }
@@ -4074,9 +4323,25 @@ static void QlClose() {  // volta para o ícone; o timer 6 desenha e no fim some
 static std::wstring g_qlExtPath;
 static HWND QlShellWnd() { HWND q = FindWindowW(L"ShellQuickLook", nullptr); return q && IsWindowVisible(q) ? q : nullptr; }
 static bool QlSend(const std::wstring& p) {
+    std::wstring target = p;
+    if (!p.empty() && rede::IsFtpPath(p)) {
+        std::wstring rp = QlResolvedPath(p);
+        if (rp.empty()) {
+            g_ftpQlShellWant = p;
+            if (!g_ftpQlRequested.count(p)) {
+                g_ftpQlRequested.insert(p);
+                g_netLoading = true; g_netLoadAt = NowMs();
+                Flash(Tr(L"Baixando…"));
+                rede::DownloadTempFtpAsync(g_hwnd, g_gen, p, true);
+            }
+            return true;
+        }
+        g_ftpQlShellWant.clear();
+        target = rp;
+    } else g_ftpQlShellWant.clear();
     HWND sh = FindWindowW(L"ShellMensagens", nullptr);
     if (!sh) return false;
-    COPYDATASTRUCT cd{ 0x514C4F4B /*'QLOK'*/, (DWORD)((p.size() + 1) * sizeof(wchar_t)), (PVOID)p.c_str() };
+    COPYDATASTRUCT cd{ 0x514C4F4B /*'QLOK'*/, (DWORD)((target.size() + 1) * sizeof(wchar_t)), (PVOID)target.c_str() };
     DWORD_PTR r = 0;
     if (!SendMessageTimeoutW(sh, WM_COPYDATA, (WPARAM)g_hwnd, (LPARAM)&cd, SMTO_ABORTIFHUNG, 800, &r) || !r) return false;
     g_qlExtPath = p;
@@ -4147,6 +4412,11 @@ static void DrawQuickLookLeopard(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* b
     Line(dc, br, ccx - 2.4f, ccy + 2.4f, ccx + 2.4f, ccy - 2.4f, 1.5f);
     D2D1_RECT_F body{ r.left + 8, r.top + QL_TITLE_H, r.right - 8, r.bottom - 8 };
     ID2D1Bitmap* bmp = QlImage(e);
+    if (!bmp && IsImageFile(e) && rede::IsFtpPath(e.path) && QlResolvedPath(e.path).empty() && !g_ftpQlRequested.count(e.path)) {
+        g_ftpQlRequested.insert(e.path);
+        g_netLoading = true; g_netLoadAt = NowMs();
+        rede::DownloadTempFtpAsync(g_hwnd, g_gen, e.path, true);
+    }
     bool text = !e.dir && IsTextFile(e);
     bool video = QlVideoOn(e), audio = !video && QlAudioOn(e);
     auto fit = [&](float vw, float vh) {
@@ -4307,6 +4577,11 @@ static void DrawQuickLook(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Solid
     }
 
     ID2D1Bitmap* bmp = QlImage(e);
+    if (!bmp && IsImageFile(e) && rede::IsFtpPath(e.path) && QlResolvedPath(e.path).empty() && !g_ftpQlRequested.count(e.path)) {
+        g_ftpQlRequested.insert(e.path);
+        g_netLoading = true; g_netLoadAt = NowMs();
+        rede::DownloadTempFtpAsync(g_hwnd, g_gen, e.path, true);
+    }
     bool text = !e.dir && IsTextFile(e);
     bool video = QlVideoOn(e), audio = !video && QlAudioOn(e);
     D2D1_RECT_F body{ r.left, r.top + QL_TITLE_H, r.right, r.bottom };
@@ -4482,7 +4757,10 @@ static bool QlClick(D2D1_POINT_2F p) {
     }
     if (In(QlCloseRect(), p)) QlClose();
     else if (i >= 0 && In(QlOpenRect(), p)) { g_ql = false; Open(i); }
-    else if (i >= 0 && In(QlShareRect(), p)) RunVerb("windows.modernshare");
+    else if (i >= 0 && In(QlShareRect(), p)) {
+        if (rede::IsFtpPath(g_items[i].path)) Flash(Tr(L"Baixe o arquivo para compartilhar"));
+        else RunVerb("windows.modernshare");
+    }
     return true;
 }
 
@@ -4517,8 +4795,10 @@ static std::wstring GoExpand(std::wstring t) {
 static void GoRefresh() {
     g_goSugg.clear();
     g_goSel = 0;
+    rede::ParsedTarget pt = rede::ParseTarget(g_go.text);
+    if (pt.kind == rede::TargetKind::Ftp || pt.kind == rede::TargetKind::SmbServer) return;
     std::wstring full = GoExpand(g_go.text);
-    if (full.empty()) return;
+    if (full.empty() || rede::IsUncServerRoot(full)) return;
     size_t cut = full.find_last_of(L'\\');
     std::wstring dir = cut == std::wstring::npos ? full : full.substr(0, cut + 1), pre = cut == std::wstring::npos ? L"" : full.substr(cut + 1);
     if (dir.size() == 2 && dir[1] == L':') dir += L'\\';
@@ -4563,6 +4843,16 @@ static void GoAccept() {
         bool cmd = t == L"cmd" || t == L"cmd.exe";
         bool ps = t == L"powershell" || t == L"powershell.exe" || t == L"pwsh" || t == L"pwsh.exe" || t == L"wt" || t == L"wt.exe";
         if (cmd || ps) { GoOpen(false); OpenTerminalHere(g_folder, cmd); return; }
+    }
+    if (g_goSel < 0 || g_goSel >= (int)g_goSugg.size()) {
+        rede::ParsedTarget pt = rede::ParseTarget(g_go.text);
+        if (pt.kind != rede::TargetKind::Local && !pt.host.empty()) {
+            if (g_pick.on && pt.kind == rede::TargetKind::Ftp) { MessageBeep(MB_ICONWARNING); return; }
+            std::wstring raw = g_go.text;
+            GoOpen(false);
+            StartNetworkConnect(raw, false, true, L"", L"", false);
+            return;
+        }
     }
     std::wstring target = g_goSel >= 0 && g_goSel < (int)g_goSugg.size() ? g_goSugg[g_goSel] : GoExpand(g_go.text);
     while (target.size() > 3 && target.back() == L'\\') target.pop_back();
@@ -4678,6 +4968,123 @@ static void DrawGoTo(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidColor
             if (!last) { x += 6; draw(L"›", tfRow); x += 6; }
         }
     }
+}
+
+static void FocusSearch(bool on);
+static void BuildSidebar();
+#include "rede_ui.inc"
+
+static void StartNetworkConnect(const std::wstring& target, bool fromAuth, bool guest,
+                                const std::wstring& user, const std::wstring& pass, bool remember) {
+    rede::ParsedTarget pt = rede::ParseTarget(target);
+    if (g_pick.on && pt.kind == rede::TargetKind::Ftp) {
+        if (g_connSheet.open) {
+            g_connSheet.busy = false;
+            g_connSheet.error = Tr(L"Conexões FTP não estão disponíveis na janela Abrir/Salvar");
+        }
+        Invalidate();
+        return;
+    }
+    g_netLoading = true;
+    g_netLoadAt = NowMs();
+    rede::ConnectAsync(g_hwnd, g_gen, target, fromAuth, guest, user, pass, remember);
+    Invalidate();
+}
+
+static void ExecuteFtpDelete(const std::wstring& parentUrl, const std::vector<std::wstring>& urls) {
+    if (urls.empty()) return;
+    g_netLoading = true;
+    g_netLoadAt = NowMs();
+    rede::DeleteFtpAsync(g_hwnd, g_gen, parentUrl, urls);
+    Invalidate();
+}
+
+void DropRemoteFiles(const std::wstring& destFtpUrl, const std::vector<std::wstring>& localPaths) {
+    if (localPaths.empty() || !rede::IsFtpPath(destFtpUrl)) return;
+    if (g_xfer.active) { Flash(Tr(L"Já existe uma transferência em andamento")); return; }
+    g_xfer = {};
+    g_xfer.active = true;
+    g_xfer.upload = true;
+    g_xfer.itemsTotal = (int)localPaths.size();
+    g_xfer.targetFolder = destFtpUrl;
+    g_xferCtrl = rede::UploadFtpAsync(g_hwnd, destFtpUrl, localPaths);
+    Invalidate();
+}
+
+static void StartFtpDownload(const std::vector<std::wstring>& remoteUrls, const std::wstring& destLocalDir) {
+    if (remoteUrls.empty() || destLocalDir.empty()) return;
+    if (g_xfer.active) { Flash(Tr(L"Já existe uma transferência em andamento")); return; }
+    g_xfer = {};
+    g_xfer.active = true;
+    g_xfer.upload = false;
+    g_xfer.itemsTotal = (int)remoteUrls.size();
+    g_xfer.targetFolder = destLocalDir;
+    g_xferCtrl = rede::DownloadFtpAsync(g_hwnd, remoteUrls, destLocalDir);
+    Invalidate();
+}
+
+static void NetDisconnect(const std::wstring& serverKeyOrPath) {
+    std::wstring key = rede::IsRemotePath(serverKeyOrPath) ? rede::ServerKeyOf(serverKeyOrPath) : serverKeyOrPath;
+    rede::DisconnectServer(key);
+    BuildSidebar();
+    if (rede::IsRemotePath(g_folder) && rede::ServerKeyOf(g_folder) == key) {
+        std::wstring fallback;
+        for (int k = (int)g_back.size() - 1; k >= 0; k--) {
+            if (!rede::IsRemotePath(g_back[k]) || rede::ServerKeyOf(g_back[k]) != key) { fallback = g_back[k]; break; }
+        }
+        if (fallback.empty()) fallback = g_favs.empty() ? L"C:\\" : g_favs[0];
+        Navigate(fallback, false);
+    } else {
+        Invalidate();
+    }
+    Flash(Tr(L"Servidor desconectado"));
+}
+
+static std::vector<std::wstring> PickLocalFiles() {
+    std::vector<std::wstring> out;
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return out;
+    DWORD opts = 0;
+    if (SUCCEEDED(dlg->GetOptions(&opts)))
+        dlg->SetOptions(opts | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM);
+    dlg->SetTitle(Tr(L"Enviar Arquivos"));
+    if (SUCCEEDED(dlg->Show(g_hwnd))) {
+        IShellItemArray* arr = nullptr;
+        if (SUCCEEDED(dlg->GetResults(&arr)) && arr) {
+            DWORD n = 0; arr->GetCount(&n);
+            for (DWORD i = 0; i < n; i++) {
+                IShellItem* it = nullptr;
+                if (SUCCEEDED(arr->GetItemAt(i, &it)) && it) {
+                    PWSTR p = nullptr;
+                    if (SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) { out.push_back(p); CoTaskMemFree(p); }
+                    it->Release();
+                }
+            }
+            arr->Release();
+        }
+    }
+    dlg->Release();
+    return out;
+}
+
+static std::wstring PickLocalFolder() {
+    std::wstring out;
+    IFileOpenDialog* dlg = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg)))) return out;
+    DWORD opts = 0;
+    if (SUCCEEDED(dlg->GetOptions(&opts)))
+        dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+    dlg->SetTitle(Tr(L"Baixar para…"));
+    if (SUCCEEDED(dlg->Show(g_hwnd))) {
+        IShellItem* it = nullptr;
+        if (SUCCEEDED(dlg->GetResult(&it)) && it) {
+            PWSTR p = nullptr;
+            if (SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &p)) && p) { out = p; CoTaskMemFree(p); }
+            it->Release();
+        }
+    }
+    dlg->Release();
+    return out;
 }
 
 static void Render() {
@@ -4808,10 +5215,15 @@ static void Render() {
     DrawTabBar(dc, pal, br);
     DrawScopeBar(dc, pal, br);
     DrawTrashBar(dc, pal, br);
+    DrawTransferBar(dc, pal, br);
+    DrawNetLoadingLine(dc, pal, br);
     if (g_viewOpts) DrawViewOptions(dc, pal, br);
     QlSyncShell();
     if (g_ql) DrawQuickLook(dc, pal, br);
     DrawGoTo(dc, pal, br);
+    DrawConnectSheet(dc, pal, br);
+    DrawAuthSheet(dc, pal, br);
+    DrawNetDeleteSheet(dc, pal, br);
 
     if (winClip) { dc->PopLayer(); tahoe::WindowRim(dc, br, s, winR, g_dark); }
     br->Release();
@@ -4915,6 +5327,7 @@ static void RunVerb(const char* verb) {
     if (paths.empty()) return;
     std::wstring folder = g_folder.empty() ? Parent(paths[0]) : g_folder;
     if (g_folder.empty()) paths = SameFolderAs(paths);
+    if (!strcmp(verb, "copy") || !strcmp(verb, "cut")) g_ftpClipPaths.clear();
     HRESULT hr = ctxmenu::InvokeVerb(g_hwnd, folder, paths, verb);
     if (FAILED(hr)) Flash(Tr(L"Não foi possível concluir a ação"));
     else if (!strcmp(verb, "delete")) RecordTrash(paths);
@@ -4977,18 +5390,21 @@ static void ShowSidebarMenu(int s, POINT screen) {
     ctxmenu::Item win; win.label = Tr(L"Abrir em Nova Janela"); win.id = 2;
     ctxmenu::Item tab; tab.label = Tr(L"Abrir em Nova Aba"); tab.id = 6;
     ctxmenu::Item remove; remove.label = Tr(L"Remover da Barra Lateral"); remove.id = 3;
+    ctxmenu::Item disc; disc.label = Tr(L"Desconectar"); disc.id = 7; disc.icon = 0xE894;
     ctxmenu::Item info; info.label = Tr(L"Obter Informações"); info.id = 4;
     ctxmenu::Item more; more.label = Tr(L"Mais opções do Windows"); more.id = 5;
     std::vector<ctxmenu::Item> items{ open, tab, win, sep };
     if (e.fav >= 0) { items.push_back(remove); items.push_back(sep); }
+    if (e.remoteConn) { items.push_back(disc); items.push_back(sep); }
     items.push_back(info);
-    items.push_back(more);
+    if (!rede::IsFtpPath(e.path)) items.push_back(more);
     int id = ctxmenu::ShowItems(g_hwnd, screen, items);
     std::wstring parent = Parent(e.path);
     if (id == 1) Navigate(e.path);
     else if (id == 2) OpenNewWindow(e.path);
     else if (id == 6) NewTab(e.path);
     else if (id == 3) RemoveFavorite(e.fav);
+    else if (id == 7) NetDisconnect(e.serverKey.empty() ? e.path : e.serverKey);
     else if (id == 4) GetInfo({ e.path });
     else if (id == 5) ctxmenu::Show(g_hwnd, screen, parent.empty() ? e.path : parent, { e.path }, false);
     Invalidate();
@@ -5112,9 +5528,71 @@ static void ShowMacMenu(POINT screen, const std::wstring& folder, const std::vec
     std::vector<Item> items;
     std::vector<IAssocHandler*> handlers;
     enum { M_OPEN = 1, M_OPENTAB, M_TRASH, M_INFO, M_RENAME, M_ZIP, M_DUP, M_ALIAS, M_QL, M_COPY, M_SHARE, M_MORE, M_NEWFOLDER, M_PASTE,
-           M_VIEWOPTS, M_TERMINAL, M_TAGNONE, M_RUNPS, M_RUNADMIN, M_COPYPATH, M_HIDDEN, M_WALLPAPER, M_TAG0 = 40, M_SORT0 = 60, M_OTHER = 99, M_WITH0 = 100,
+           M_VIEWOPTS, M_TERMINAL, M_TAGNONE, M_RUNPS, M_RUNADMIN, M_COPYPATH, M_HIDDEN, M_WALLPAPER,
+           M_FTP_DOWNLOAD, M_FTP_UPLOAD, M_FTP_CUT, M_FTP_DELETE,
+           M_TAG0 = 40, M_SORT0 = 60, M_OTHER = 99, M_WITH0 = 100,
            M_PCOLOR0 = 200, M_PEMOJI0 = 220, M_PRESET = 260 };
-    if (!paths.empty()) {
+    bool isFtp = rede::IsFtpPath(folder) || (!paths.empty() && rede::IsFtpPath(paths[0]));
+    bool isUncRoot = !isFtp && rede::IsUncServerRoot(folder);
+    if (isFtp) {
+        auto itemIsDir = [&](const std::wstring& p) {
+            for (const auto& e : g_items) if (SamePath(e.path, p)) return e.dir;
+            return false;
+        };
+        if (!paths.empty()) {
+            bool allDirs = true;
+            for (auto& p : paths) if (!itemIsDir(p)) allDirs = false;
+            std::wstring one = paths.size() == 1 ? rede::RemoteLeaf(paths[0]) : L"";
+            items.push_back(I(Tr(L"Abrir"), M_OPEN, L"", 0xE8E5));
+            if (allDirs) items.push_back(I(Tr(L"Abrir em Nova Aba"), M_OPENTAB, L"", 0xE8A7));
+            items.push_back(I(Tr(L"Baixar…"), M_FTP_DOWNLOAD, L"", 0xE896));
+            items.push_back(sep);
+            items.push_back(I(Tr(L"Copiar"), M_COPY, L"", 0xE8C8));
+            items.push_back(I(Tr(L"Recortar"), M_FTP_CUT, L"", 0xE8C6));
+            if (paths.size() == 1) items.push_back(I(Tr(L"Renomear"), M_RENAME, L"", 0xE8AC));
+            items.push_back(I(Tr(L"Apagar Imediatamente…"), M_FTP_DELETE, L"", 0xE74D));
+            items.push_back(sep);
+            items.push_back(I(Tr(L"Obter Informações"), M_INFO, L"", 0xE946));
+            if (paths.size() == 1) items.push_back(I(Tr(L"Visualização Rápida de “") + one + L"”", M_QL, L"", 0xE890));
+            items.push_back(I(CopyPathLabel(paths), M_COPYPATH, L"", 0xE71B));
+        } else {
+            items.push_back(I(Tr(L"Nova Pasta"), M_NEWFOLDER, L"", 0xE8F4));
+            items.push_back(I(Tr(L"Enviar Arquivos…"), M_FTP_UPLOAD, L"", 0xE898));
+            items.push_back(sep);
+            Item paste = I(Tr(L"Colar Item"), M_PASTE, L"", 0xE77F);
+            bool canFtpMove = !g_ftpClipPaths.empty() && g_ftpClipCut && g_ftpClipServer == rede::ServerKeyOf(folder);
+            paste.disabled = !IsClipboardFormatAvailable(CF_HDROP) && !canFtpMove;
+            items.push_back(paste);
+            items.push_back(sep);
+            items.push_back(I(Tr(L"Obter Informações"), M_INFO, L"", 0xE946));
+            items.push_back(I(CopyPathLabel({ folder }), M_COPYPATH, L"", 0xE71B));
+            items.push_back(sep);
+            Item sort = I(Tr(L"Ordenar Por"), 0, L"", 0xE8CB);
+            const wchar_t* names[] = { Tr(L"Nome"), Tr(L"Tamanho"), Tr(L"Tipo"), Tr(L"Data de Modificação"), Tr(L"Data de Criação"), Tr(L"Letra da Unidade") };
+            for (int k = 0; k <= (int)SORT_CREATED; k++) { Item it = I(names[k], M_SORT0 + k); it.checked = g_sortCol == k; sort.sub.push_back(it); }
+            items.push_back(sort);
+            items.push_back(I(Tr(L"Mostrar Opções de Visualização"), M_VIEWOPTS, L"", 0xE713));
+            { Item hid = I(Tr(L"Mostrar Arquivos Ocultos"), M_HIDDEN, L"Ctrl+Shift+.", 0xE7B3); hid.checked = g_showHidden; items.push_back(hid); }
+        }
+    } else if (isUncRoot) {
+        if (!paths.empty()) {
+            items.push_back(I(Tr(L"Abrir"), M_OPEN, L"", 0xE8E5));
+            items.push_back(I(Tr(L"Abrir em Nova Aba"), M_OPENTAB, L"", 0xE8A7));
+            items.push_back(sep);
+            items.push_back(I(Tr(L"Obter Informações"), M_INFO, L"", 0xE946));
+            items.push_back(I(CopyPathLabel(paths), M_COPYPATH, L"", 0xE71B));
+        } else {
+            items.push_back(I(Tr(L"Obter Informações"), M_INFO, L"", 0xE946));
+            items.push_back(I(CopyPathLabel({ folder }), M_COPYPATH, L"", 0xE71B));
+            items.push_back(sep);
+            Item sort = I(Tr(L"Ordenar Por"), 0, L"", 0xE8CB);
+            const wchar_t* names[] = { Tr(L"Nome"), Tr(L"Tamanho"), Tr(L"Tipo"), Tr(L"Data de Modificação"), Tr(L"Data de Criação"), Tr(L"Letra da Unidade") };
+            for (int k = 0; k <= (int)SORT_CREATED; k++) { Item it = I(names[k], M_SORT0 + k); it.checked = g_sortCol == k; sort.sub.push_back(it); }
+            items.push_back(sort);
+            items.push_back(I(Tr(L"Mostrar Opções de Visualização"), M_VIEWOPTS, L"", 0xE713));
+            { Item hid = I(Tr(L"Mostrar Arquivos Ocultos"), M_HIDDEN, L"Ctrl+Shift+.", 0xE7B3); hid.checked = g_showHidden; items.push_back(hid); }
+        }
+    } else if (!paths.empty()) {
         bool allDirs = true;
         for (auto& p : paths) if (!(GetFileAttributesW(p.c_str()) & FILE_ATTRIBUTE_DIRECTORY)) allDirs = false;
         std::wstring one = paths.size() == 1 ? paths[0].substr(paths[0].find_last_of(L'\\') + 1) : L"";
@@ -5205,7 +5683,7 @@ static void ShowMacMenu(POINT screen, const std::wstring& folder, const std::vec
         if (!folder.empty()) items.push_back(I(CopyPathLabel({ folder }), M_COPYPATH, L"", 0xE71B));
         items.push_back(sep);
         Item paste = I(Tr(L"Colar Item"), M_PASTE, L"", 0xE77F);
-        paste.disabled = !IsClipboardFormatAvailable(CF_HDROP);
+        paste.disabled = !IsClipboardFormatAvailable(CF_HDROP) && g_ftpClipPaths.empty();
         items.push_back(paste);
         items.push_back(sep);
         Item sort = I(Tr(L"Ordenar Por"), 0, L"", 0xE8CB);
@@ -5276,13 +5754,49 @@ static void ShowMacMenu(POINT screen, const std::wstring& folder, const std::vec
     case M_DUP: DuplicateItems(paths); break;
     case M_ALIAS: MakeAlias(paths); break;
     case M_QL: QlToggle(); break;
-    case M_COPY: RunVerb("copy"); break;
+    case M_COPY:
+        if (isFtp) {
+            g_ftpClipPaths = paths; g_ftpClipCut = false; g_ftpClipServer = rede::ServerKeyOf(folder);
+            if (OpenClipboard(g_hwnd)) { EmptyClipboard(); CloseClipboard(); }
+            Flash(Tr(L"Copiado"));
+        } else RunVerb("copy");
+        break;
+    case M_FTP_CUT:
+        g_ftpClipPaths = paths; g_ftpClipCut = true; g_ftpClipServer = rede::ServerKeyOf(folder);
+        if (OpenClipboard(g_hwnd)) { EmptyClipboard(); CloseClipboard(); }
+        Flash(Tr(L"Recortado"));
+        break;
+    case M_FTP_DOWNLOAD: {
+        std::wstring dst = PickLocalFolder();
+        if (!dst.empty()) StartFtpDownload(paths, dst);
+        break;
+    }
+    case M_FTP_UPLOAD: {
+        auto files = PickLocalFiles();
+        if (!files.empty()) DropRemoteFiles(folder, files);
+        break;
+    }
+    case M_FTP_DELETE:
+        NetDeleteOpen(folder, paths);
+        break;
     case M_COPYPATH: CopyPathnames(paths.empty() ? std::vector<std::wstring>{ folder } : paths); break;
     case M_SHARE: RunVerb("windows.modernshare"); break;
     case M_WALLPAPER: UsarComoMesa(paths[0]); break;
     case M_TAGNONE: SetTag(paths, -1, false); break;
     case M_NEWFOLDER: NewFolder(); break;
-    case M_PASTE: if (FAILED(PasteInto(g_hwnd, folder))) Flash(Tr(L"Nada para colar")); break;
+    case M_PASTE:
+        if (isFtp) {
+            if (IsClipboardFormatAvailable(CF_HDROP)) {
+                if (FAILED(PasteInto(g_hwnd, folder))) Flash(Tr(L"Nada para colar"));
+            } else if (!g_ftpClipPaths.empty() && g_ftpClipCut && g_ftpClipServer == rede::ServerKeyOf(folder)) {
+                g_netLoading = true; g_netLoadAt = NowMs();
+                rede::MoveFtpAsync(g_hwnd, g_gen, g_ftpClipPaths, folder);
+                g_ftpClipPaths.clear(); g_ftpClipCut = false;
+            } else Flash(Tr(L"Nada para colar"));
+        } else if (!IsClipboardFormatAvailable(CF_HDROP) && !g_ftpClipPaths.empty()) {
+            StartFtpDownload(g_ftpClipPaths, folder);
+        } else if (FAILED(PasteInto(g_hwnd, folder))) Flash(Tr(L"Nada para colar"));
+        break;
     case M_VIEWOPTS: g_viewOpts = true; break;
     case M_HIDDEN: g_showHidden = !g_showHidden; SaveOptions(); Reload(); break;
     case M_TERMINAL: {  // o nosso Terminal (PowerShell) nesta pasta; sem ele, o PowerShell do Windows
@@ -5388,7 +5902,8 @@ static void ShowContextMenu(POINT screen, bool keyboard, bool keepPoint = false)
         paths = SameFolderAs(paths);
     }
     Render();
-    if (GetKeyState(VK_SHIFT) >= 0 && g_tagView < 0) { ShowMacMenu(screen, folder, paths); return; }  // Shift: o menu completo do Windows
+    bool remoteRestricted = rede::IsFtpPath(folder) || rede::IsUncServerRoot(folder) || (!paths.empty() && rede::IsFtpPath(paths[0]));
+    if (remoteRestricted || (GetKeyState(VK_SHIFT) >= 0 && g_tagView < 0)) { ShowMacMenu(screen, folder, paths); return; }  // Shift: o menu completo do Windows
     auto r = ctxmenu::Show(g_hwnd, screen, folder, paths, GetKeyState(VK_SHIFT) < 0);
     if (r.rename && paths.size() == 1) {
         for (int i = 0; i < (int)g_items.size(); i++) if (SamePath(g_items[i].path, paths[0])) { StartRename(i); break; }
@@ -5471,15 +5986,32 @@ static std::vector<ctxmenu::Item> GroupItems(int base) {
 static void ShowFinderActionMenu() {
     ctxmenu::Item sep; sep.separator = true;
     ctxmenu::Item newFolder; newFolder.label = Tr(L"Nova Pasta"); newFolder.id = 1;
-    ctxmenu::Item info; info.label = Tr(L"Obter Informações"); info.id = 2;
+    newFolder.disabled = g_folder.empty() || g_tagView >= 0 || rede::IsUncServerRoot(g_folder);
+    ctxmenu::Item info; info.label = Tr(L"Obter Informações"); info.id = 2; info.disabled = g_folder.empty();
     ctxmenu::Item groups; groups.label = Tr(L"Usar Grupos"); groups.id = 3; groups.checked = g_groupBy != GROUP_NONE;
     ctxmenu::Item groupBy; groupBy.label = Tr(L"Agrupar por"); groupBy.sub = GroupItems(100);
     ctxmenu::Item viewOpts; viewOpts.label = Tr(L"Mostrar Opções de Visualização"); viewOpts.id = 4;
-    int id = ctxmenu::ShowItems(g_hwnd, BelowTool(TB_ACTION), { newFolder, sep, info, sep, groups, groupBy, viewOpts });
+    ctxmenu::Item connect; connect.label = Tr(L"Conectar ao Servidor…"); connect.id = 5;
+    std::vector<ctxmenu::Item> menu{ newFolder };
+    if (rede::IsFtpPath(g_folder)) {
+        ctxmenu::Item up; up.label = Tr(L"Enviar Arquivos…"); up.id = 6;
+        menu.push_back(up);
+    }
+    menu.push_back(sep);
+    menu.push_back(info);
+    menu.push_back(sep);
+    menu.push_back(groups);
+    menu.push_back(groupBy);
+    menu.push_back(viewOpts);
+    menu.push_back(sep);
+    menu.push_back(connect);
+    int id = ctxmenu::ShowItems(g_hwnd, BelowTool(TB_ACTION), menu);
     if (id == 1) NewFolder();
     else if (id == 2) GetInfo({ g_folder });
     else if (id == 3) { g_groupBy = g_groupBy == GROUP_NONE ? GROUP_KIND : GROUP_NONE; Resort(); }
     else if (id == 4) g_viewOpts = true;
+    else if (id == 5) ConnectOpen(true);
+    else if (id == 6) { auto files = PickLocalFiles(); if (!files.empty()) DropRemoteFiles(g_folder, files); }
     else if (id >= 100) { g_groupBy = (GroupBy)(id - 100); Resort(); }
     Invalidate();
 }
@@ -5511,12 +6043,23 @@ static void ToolClick(int k) {
         if (id >= 100) { g_groupBy = (GroupBy)(id - 100); Resort(); }
         break;
     }
-    case TB_TAG: if (SelCount() > 0) ShowTagMenu(BelowTool(TB_TAG)); break;
+    case TB_TAG:
+        if (SelCount() > 0) {
+            if (rede::IsFtpPath(g_folder) || rede::IsUncServerRoot(g_folder)) Flash(Tr(L"Etiquetas requerem sistema de arquivos local"));
+            else ShowTagMenu(BelowTool(TB_TAG));
+        }
+        break;
     case TB_SHARE:
-        if (SelCount() > 0) RunVerb("windows.modernshare");
+        if (SelCount() > 0) {
+            if (rede::IsFtpPath(g_folder) || rede::IsUncServerRoot(g_folder)) Flash(Tr(L"Baixe o arquivo para compartilhar"));
+            else RunVerb("windows.modernshare");
+        }
         break;
     case TB_TRASH:
-        if (SelCount() > 0) RunVerb("delete");
+        if (SelCount() > 0) {
+            if (rede::IsFtpPath(g_folder)) NetDeleteOpen(g_folder, SelectedPaths());
+            else if (!rede::IsUncServerRoot(g_folder)) RunVerb("delete");
+        }
         break;
     case TB_ACTION:
         if (SelCount() == 0) ShowFinderActionMenu();
@@ -6219,7 +6762,7 @@ static void PickerAccept(int clicked) {
     if (g_pick.mode == 1) {  // salvar
         std::wstring name = g_pickName.text;
         while (!name.empty() && name.back() == L' ') name.pop_back();
-        if (name.empty() || g_folder.empty()) { MessageBeep(MB_ICONWARNING); return; }
+        if (name.empty() || g_folder.empty() || rede::IsUncServerRoot(g_folder) || rede::IsFtpPath(g_folder)) { MessageBeep(MB_ICONWARNING); return; }
         // A extensão vem do tipo escolhido (como no Windows: o diálogo troca a extensão padrão pela do tipo). O Ableton
         // manda SetDefaultExtension("alp") até ao exportar WAV ou salvar o .als: o arquivo virava "Nome.alp" e o Ableton
         // ainda somava ".wav" ("Nome.alp.wav" na pasta My Songs). A extensão padrão só vale com tipo sem extensão única.
@@ -6268,7 +6811,7 @@ static void PickerAccept(int clicked) {
         } else {
             for (auto& e : g_items) if (e.sel && (g_pick.mode == 2 ? e.dir : !e.dir)) out.push_back(e.path);
             if (out.empty()) {
-                if (g_pick.mode == 2 && !g_folder.empty()) out.push_back(g_folder);  // a pasta aberta
+                if (g_pick.mode == 2 && !g_folder.empty() && !rede::IsUncServerRoot(g_folder) && !rede::IsFtpPath(g_folder)) out.push_back(g_folder);  // a pasta aberta
                 else if (g_focus >= 0 && g_items[g_focus].dir) { Navigate(g_items[g_focus].path); return; }  // Enter numa pasta entra nela
                 else { MessageBeep(MB_ICONWARNING); return; }
             }
@@ -6320,6 +6863,7 @@ static bool HandleKey(UINT vk) {
     bool ctrl = GetKeyState(VK_CONTROL) < 0, shift = GetKeyState(VK_SHIFT) < 0, alt = GetKeyState(VK_MENU) < 0;
     g_caretOn = true;
 
+    if (NetOverlayKey(vk, shift, ctrl)) return true;  // Conectar ao Servidor / Autenticação / Apagar FTP
     if (g_renameIdx >= 0) {
         if (vk == VK_RETURN) { EndRename(true); return true; }
         if (vk == VK_ESCAPE) { EndRename(false); return true; }
@@ -6335,6 +6879,7 @@ static bool HandleKey(UINT vk) {
         return false;
     }
     if (GoKey(vk, shift, ctrl)) return true;  // Ir para a Pasta aberto
+    if (ctrl && !shift && !alt && vk == 'K') { ConnectOpen(true); return true; }
     if (ctrl && shift && vk == 'G') { GoOpen(true); return true; }
     if (g_pick.on && !g_searchFocus && vk == VK_RETURN) { PickerAccept(-1); return true; }
     if (g_pick.on && !g_searchFocus && vk == VK_ESCAPE && !g_ql && !g_viewOpts) { PickerCancel(); return true; }
@@ -6355,7 +6900,7 @@ static bool HandleKey(UINT vk) {
     if (ctrl && !alt && vk == 'T') { NewTab(g_folder.empty() ? KnownFolder(FOLDERID_Profile) : g_folder); return true; }
     if (ctrl && vk == VK_TAB) { int n = (int)g_tabs.size(); SwitchTab((g_curTab + (shift ? n - 1 : 1)) % n); return true; }
     if (ctrl && alt && vk == 'T') {  // adicionar as pastas selecionadas à barra lateral (Ctrl+Cmd+T no Mac)
-        for (auto& e : g_items) if (e.sel && e.dir) AddFavorite(e.path, 1 << 20);
+        for (auto& e : g_items) if (e.sel && e.dir && !rede::IsFtpPath(e.path) && !rede::IsUncServerRoot(e.path)) AddFavorite(e.path, 1 << 20);
         return true;
     }
     if (ctrl && vk == '1') { SetView(View::Icons); return true; }
@@ -6392,8 +6937,34 @@ static bool HandleKey(UINT vk) {
         CopyPathnames(sel);
         return true;
     }
-    if (ctrl && vk == 'C') { RunVerb("copy"); return true; }
-    if (ctrl && vk == 'X') { RunVerb("cut"); return true; }
+    if (ctrl && vk == 'C') {
+        if (rede::IsFtpPath(g_folder)) {
+            auto sp = SelectedPaths();
+            if (!sp.empty()) {
+                g_ftpClipPaths = std::move(sp); g_ftpClipCut = false; g_ftpClipServer = rede::ServerKeyOf(g_folder);
+                if (OpenClipboard(g_hwnd)) { EmptyClipboard(); CloseClipboard(); }
+                Flash(Tr(L"Copiado"));
+            }
+            return true;
+        }
+        if (rede::IsUncServerRoot(g_folder)) return true;
+        RunVerb("copy");
+        return true;
+    }
+    if (ctrl && vk == 'X') {
+        if (rede::IsFtpPath(g_folder)) {
+            auto sp = SelectedPaths();
+            if (!sp.empty()) {
+                g_ftpClipPaths = std::move(sp); g_ftpClipCut = true; g_ftpClipServer = rede::ServerKeyOf(g_folder);
+                if (OpenClipboard(g_hwnd)) { EmptyClipboard(); CloseClipboard(); }
+                Flash(Tr(L"Recortado"));
+            }
+            return true;
+        }
+        if (rede::IsUncServerRoot(g_folder)) return true;
+        RunVerb("cut");
+        return true;
+    }
     // Colar um caminho copiado como texto ("C:\Users\...\Pastas", com ou sem aspas, %VAR% ou ~) vai direto para ele,
     // como colar na barra de endereço do Windows; um arquivo abre a pasta dele com ele selecionado. Vale também na
     // janela de escolher (trocar ícones do Dock pasta por pasta: Reddit, 21/11/2026). Arquivos copiados continuam
@@ -6406,6 +6977,12 @@ static bool HandleKey(UINT vk) {
         while (!t.empty() && iswspace(t.front())) t.erase(0, 1);
         if (t.size() >= 2 && t.front() == L'"' && t.back() == L'"') t = t.substr(1, t.size() - 2);
         if (!t.empty() && t.size() < 1024 && t.find(L'\n') == std::wstring::npos) {
+            rede::ParsedTarget pt = rede::ParseTarget(t);
+            if (pt.kind != rede::TargetKind::Local && !pt.host.empty()) {
+                if (g_pick.on && pt.kind == rede::TargetKind::Ftp) { MessageBeep(MB_ICONWARNING); return true; }
+                StartNetworkConnect(t, false, true, L"", L"", false);
+                return true;
+            }
             t = GoExpand(t);
             while (t.size() > 3 && t.back() == L'\\') t.pop_back();
             DWORD a = GetFileAttributesW(t.c_str());
@@ -6417,7 +6994,22 @@ static bool HandleKey(UINT vk) {
         }
     }
     if (ctrl && !shift && vk == 'L') { GoOpen(true); return true; }  // a barra de endereço do Windows (Ctrl+L): Ir para a Pasta
-    if (ctrl && vk == 'V') { if (g_folder.empty()) Flash(Tr(L"Abra uma pasta para colar")); else if (FAILED(PasteInto(g_hwnd, g_folder))) Flash(Tr(L"Nada para colar")); return true; }
+    if (ctrl && vk == 'V') {
+        if (g_folder.empty()) Flash(Tr(L"Abra uma pasta para colar"));
+        else if (rede::IsUncServerRoot(g_folder)) MessageBeep(MB_ICONWARNING);
+        else if (rede::IsFtpPath(g_folder)) {
+            if (IsClipboardFormatAvailable(CF_HDROP)) {
+                if (FAILED(PasteInto(g_hwnd, g_folder))) Flash(Tr(L"Nada para colar"));
+            } else if (!g_ftpClipPaths.empty() && g_ftpClipCut && g_ftpClipServer == rede::ServerKeyOf(g_folder)) {
+                g_netLoading = true; g_netLoadAt = NowMs();
+                rede::MoveFtpAsync(g_hwnd, g_gen, g_ftpClipPaths, g_folder);
+                g_ftpClipPaths.clear(); g_ftpClipCut = false;
+            } else Flash(Tr(L"Nada para colar"));
+        } else if (!IsClipboardFormatAvailable(CF_HDROP) && !g_ftpClipPaths.empty()) {
+            StartFtpDownload(g_ftpClipPaths, g_folder);
+        } else if (FAILED(PasteInto(g_hwnd, g_folder))) Flash(Tr(L"Nada para colar"));
+        return true;
+    }
     if (ctrl && shift && vk == 'N') { NewFolder(); return true; }
     if (ctrl && !shift && vk == 'N') {
         if (g_finderNativo) { NewTab(g_folder); return true; }
@@ -6427,13 +7019,21 @@ static bool HandleKey(UINT vk) {
     }
     if (ctrl && vk == 'W') { CloseTab(g_curTab); return true; }  // última aba fecha a janela
     if (ctrl && vk == 'I') { GetInfo(SelectedPaths()); return true; }
-    if (alt && vk == VK_RETURN) { RunVerb("properties"); return true; }
+    if (alt && vk == VK_RETURN) {
+        if (rede::IsFtpPath(g_folder) || rede::IsUncServerRoot(g_folder)) GetInfo(SelectedPaths());
+        else RunVerb("properties");
+        return true;
+    }
     if ((ctrl && vk == 'O') || (ctrl && vk == VK_DOWN)) { OpenSelection(); return true; }
     if ((ctrl || alt) && vk == VK_UP) { GoUp(); return true; }
     if ((alt && vk == VK_LEFT) || (ctrl && vk == VK_OEM_4) || (!ctrl && vk == VK_BACK)) { GoBack(); return true; }
     if ((alt && vk == VK_RIGHT) || (ctrl && vk == VK_OEM_6)) { GoForward(); return true; }
     if ((vk == VK_DELETE || (ctrl && vk == VK_BACK)) && g_tagView == VIEW_TRASH) { TrashVerb(SelectedPaths(), L"delete"); RefreshTagView(); return true; }
-    if (vk == VK_DELETE || (ctrl && vk == VK_BACK)) { RunVerb("delete"); return true; }
+    if (vk == VK_DELETE || (ctrl && vk == VK_BACK)) {
+        if (rede::IsFtpPath(g_folder)) { auto sp = SelectedPaths(); if (!sp.empty()) NetDeleteOpen(g_folder, sp); }
+        else if (!rede::IsUncServerRoot(g_folder)) RunVerb("delete");
+        return true;
+    }
     if (vk == VK_RETURN && g_enterAbre) { OpenSelection(); return true; }  // issue #302: como no Explorador
     if (vk == VK_RETURN || vk == VK_F2) { if (SelCount() == 1) StartRename(g_focus); return true; }
     if (vk == VK_SPACE && !ctrl && !alt) { QlToggle(); return true; }
@@ -6486,28 +7086,20 @@ static void NavigateTag(int t);
 static void PathMenu() {
     if (g_folder.empty()) return;  // etiqueta, Lixeira, Este Computador: não há caminho
     std::vector<std::wstring> chain;
-    std::wstring p = g_folder;
-    while (!p.empty()) {
-        chain.push_back(p);
-        if (p.size() <= 3 && p[1] == L':') break;  // a raiz do disco
-        size_t k = p.find_last_of(L'\\');
-        if (k == std::wstring::npos) break;
-        std::wstring up = p.substr(0, k);
-        if (up.size() == 2 && up[1] == L':') up += L'\\';
-        if (up == p || up.size() < 3) break;
-        p = up;
-    }
+    for (std::wstring p = g_folder; !p.empty(); p = Parent(p)) chain.push_back(p);
     std::vector<ctxmenu::Item> items;
     for (size_t i = 0; i < chain.size(); i++) {
         ctxmenu::Item it;
         const std::wstring& c = chain[i];
-        bool root = c.size() <= 3;
-        if (root) {  // o nome do disco, como o Finder mostra "Macintosh HD" (o mesmo nome da barra de caminho)
+        bool isFtpRoot = rede::IsFtpPath(c) && rede::RemoteParent(c).empty();
+        bool isSmbRoot = rede::IsUncServerRoot(c);
+        bool root = !rede::IsRemotePath(c) && c.size() <= 3;
+        if (isFtpRoot || isSmbRoot || root) {
             it.label = DisplayName(c);
-            it.icon = 0xEDA2;
+            it.icon = isFtpRoot ? 0xE774 : isSmbRoot ? 0xE753 : 0xEDA2;
         } else {
-            it.label = c.substr(c.find_last_of(L'\\') + 1);
-            it.icon = 0xE8B7;
+            it.label = rede::IsRemotePath(c) ? rede::DisplayLabel(c) : c.substr(c.find_last_of(L'\\') + 1);
+            it.icon = rede::IsUncShareRoot(c) ? 0xE753 : 0xE8B7;
         }
         it.id = (int)i + 1;
         it.checked = false;
@@ -6541,7 +7133,7 @@ static void PathSegMenu(const std::wstring& path, POINT screen) {
     switch (ctxmenu::ShowItems(g_hwnd, screen, items)) {
     case 1: if (!SamePath(path, g_folder)) Navigate(path); break;
     case 2: NewTab(path); break;
-    case 3: g_selectAfterReload = path.substr(path.find_last_of(L'\\') + 1); Navigate(up); break;
+    case 3: g_selectAfterReload = rede::IsRemotePath(path) ? rede::RemoteLeaf(path) : path.substr(path.find_last_of(L'\\') + 1); Navigate(up); break;
     case 4: GetInfo({ path }); break;
     case 5: CopyPathnames({ path }); break;
     }
@@ -6680,7 +7272,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         bool more = StepScroll();
         g_thumbFading = false;
         Render();
-        more |= g_thumbFading;
+        more |= g_thumbFading || g_netLoading;
         EndPaint(h, &ps);
         if (more) Invalidate();  // próximo quadro: o Present(1) espera a tela, então anda no ritmo dela (174 Hz)
         return 0;
@@ -6706,7 +7298,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (LOWORD(l) == HTCLIENT) {
             POINT p; GetCursorPos(&p); ScreenToClient(h, &p);
             D2D1_POINT_2F d = ToDip(p.x, p.y);
-            bool text = (HitTool(d) == TB_SEARCH && SearchExpanded()) || (g_renameIdx >= 0 && In(RenameRect(), d));
+            bool text = NetOverlayCursor(d) || (HitTool(d) == TB_SEARCH && SearchExpanded()) || (g_renameIdx >= 0 && In(RenameRect(), d));
             bool edge = g_sideResize || g_colDrag || (OverSideEdge(d) && !g_ql) || (!g_ql && NaDivisoriaColuna(d));
             SetCursor(LoadCursorW(nullptr, edge ? IDC_SIZEWE : text ? IDC_IBEAM : IDC_ARROW));
             return TRUE;
@@ -6744,12 +7336,15 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             }
         }
         int hs = HitSideRow(p), ht = HitTool(p);
+        int he = (hs >= 0 && g_side[hs].remoteConn && In(SideEjectRect(hs), p)) ? hs : -1;
         bool hl = OverLightsArea(p);
         { float gx = LightCenter(2).x; ampliacao::Verde(h, hl && p.x >= gx - 11 && p.x < gx + 12); }
         if (g_hoverTitle) { g_hoverTitle = false; Invalidate(); }
         if (int ht2 = HitTab(p); ht2 != g_hoverTab) { g_hoverTab = ht2; Invalidate(); }
         if (g_tahoe && (ht >= 0 || g_hoverTool >= 0)) { g_toolMouse = p; Invalidate(); }
-        if (hs != g_hoverSide || ht != g_hoverTool || hl != g_hoverLights) { g_hoverSide = hs; g_hoverTool = ht; g_hoverLights = hl; Invalidate(); }
+        if (hs != g_hoverSide || he != g_hoverSideEject || ht != g_hoverTool || hl != g_hoverLights) {
+            g_hoverSide = hs; g_hoverSideEject = he; g_hoverTool = ht; g_hoverLights = hl; Invalidate();
+        }
         if (g_ql && In(QlPanel(), p)) g_qlMouseAt = GetTickCount();  // mostra os controles do vídeo
         {   // dica do botão do Quick Look sob o mouse (issue #8)
             std::wstring tip;
@@ -6781,6 +7376,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         } else if (g_drag == Drag::Pending) {
             int dx = std::abs(GET_X_LPARAM(l) - g_dragStartPx.x), dy = std::abs(GET_Y_LPARAM(l) - g_dragStartPx.y);
             if (dx > GetSystemMetrics(SM_CXDRAG) || dy > GetSystemMetrics(SM_CYDRAG)) StartDragOut();
+        } else if (!g_ftpDragPaths.empty()) {
+            SetDropFeedback(DropSpotAt(POINT{ GET_X_LPARAM(l), GET_Y_LPARAM(l) }));
         } else if (g_drag == Drag::Band) {
             UpdateBand(p);
             auto c = ContentRect();
@@ -6795,10 +7392,11 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSELEAVE:
         dica::Esconde();
         if (g_scrollHover) { g_scrollHover = false; g_scrollShownAt = GetTickCount(); SetTimer(h, T_SCROLLBAR, 50, nullptr); Invalidate(); }
-        if (g_hoverSide >= 0 || g_hoverTool >= 0 || g_hoverLights) { g_hoverSide = g_hoverTool = -1; g_hoverLights = false; Invalidate(); }
+        if (g_hoverSide >= 0 || g_hoverSideEject >= 0 || g_hoverTool >= 0 || g_hoverLights) { g_hoverSide = g_hoverSideEject = g_hoverTool = -1; g_hoverLights = false; Invalidate(); }
         return 0;
     case WM_LBUTTONDOWN: {
         D2D1_POINT_2F p = ToDip(GET_X_LPARAM(l), GET_Y_LPARAM(l));
+        if (NetOverlayClick(p, false)) return 0;  // folhas de rede / cancelar transferência
         if (GoClick(p)) return 0;  // Ir para a Pasta
         if (QlClick(p)) return 0;  // clique no painel do Quick Look
         if (CoverFlowClick(p)) return 0;  // Leopard: clique numa capa do Cover Flow
@@ -6824,7 +7422,13 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (In(TrashEmptyRect(), p)) { g_trashPress = true; Render(); g_trashPress = false; EmptyTrash(); Invalidate(); }
             return 0;
         }
-        if (row >= 0) { g_sidePress = row; g_sidePressPt = p; g_sideDragging = false; SetCapture(h); return 0; }
+        if (row >= 0) {
+            if (g_side[row].remoteConn && In(SideEjectRect(row), p)) {
+                NetDisconnect(g_side[row].serverKey.empty() ? g_side[row].path : g_side[row].serverKey);
+                return 0;
+            }
+            g_sidePress = row; g_sidePressPt = p; g_sideDragging = false; SetCapture(h); return 0;
+        }
         int t = HitTool(p);
         if (t == TB_SEARCH) {
             bool wasOpen = SearchExpanded();
@@ -6954,6 +7558,27 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (HitTool(p) == k) ToolClick(k);
             return 0;
         }
+        if (!g_ftpDragPaths.empty()) {
+            auto dragged = std::move(g_ftpDragPaths);
+            g_ftpDragPaths.clear();
+            g_ownDrag = false;
+            g_drag = Drag::None;
+            ReleaseCapture();
+            SetDropFeedback(DropSpot{});
+            DropSpot ds = DropSpotAt(POINT{ GET_X_LPARAM(l), GET_Y_LPARAM(l) });
+            if (ds.kind == DropSpot::FOLDER && !ds.path.empty() && !SamePath(ds.path, g_folder)) {
+                if (rede::IsFtpPath(ds.path)) {
+                    if (rede::ServerKeyOf(ds.path) == rede::ServerKeyOf(g_folder)) {
+                        g_netLoading = true; g_netLoadAt = NowMs();
+                        rede::MoveFtpAsync(g_hwnd, g_gen, std::move(dragged), ds.path);
+                    }
+                } else {
+                    StartFtpDownload(dragged, ds.path);
+                }
+            }
+            Invalidate();
+            return 0;
+        }
         // clique simples num item já selecionado (sem arrastar) deixa só ele selecionado
         if (g_drag == Drag::Pending && g_pressWasSelected && !(w & (MK_CONTROL | MK_SHIFT))) SelectOnly(g_pressItem);
         // clique no nome de um item que já era o único selecionado: renomeia depois de uma pausa (um
@@ -6972,6 +7597,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDBLCLK: {
         KillTimer(h, T_SLOWRENAME);
         D2D1_POINT_2F p = ToDip(GET_X_LPARAM(l), GET_Y_LPARAM(l));
+        if (NetOverlayClick(p, true)) return 0;
         if (g_ql && In(QlPanel(), p)) return 0;
         if (HitTool(p) == TB_SEARCH && SearchExpanded()) { g_search.Select(0, (int)g_search.text.size()); Invalidate(); return 0; }
         int i = HitItem(p);
@@ -6990,6 +7616,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (GET_XBUTTON_WPARAM(w) == XBUTTON1) GoBack(); else GoForward();
         return TRUE;
     case WM_CONTEXTMENU: {
+        if (g_connSheet.open || g_authSheet.open || g_delSheet.open) return 0;
         POINT sp{ GET_X_LPARAM(l), GET_Y_LPARAM(l) };
         bool kb = sp.x == -1 && sp.y == -1;
         if (!kb) {  // na área de arrastar da janela, fica o menu do sistema
@@ -7007,6 +7634,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         int delta = GET_WHEEL_DELTA_WPARAM(w);
         POINT mp{ GET_X_LPARAM(l), GET_Y_LPARAM(l) };  // em coordenadas de tela
         ScreenToClient(h, &mp);
+        if (NetOverlayWheel(ToDip(mp.x, mp.y), delta)) return 0;
         if (QlWheel(ToDip(mp.x, mp.y), delta)) return 0;  // foto do Quick Look: zoom
         if (g_ql && !g_qlClosing && g_qlTextShown) {  // texto do Quick Look: rola a folha
             g_qlTextScroll = std::clamp(g_qlTextScroll - delta / (float)WHEEL_DELTA * 51.f, 0.f, g_qlTextMax);
@@ -7053,6 +7681,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_CHAR:
         if (w < 32) return 0;
+        if (NetOverlayChar((wchar_t)w)) return 0;
         if (g_goOpen) { g_go.OnChar((wchar_t)w); GoRefresh(); Invalidate(); }
         else if (g_renameIdx >= 0) { g_rename.OnChar((wchar_t)w); Invalidate(); }
         else if (g_pickNameFocus) { g_pickName.OnChar((wchar_t)w); Invalidate(); }
@@ -7066,7 +7695,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             BuildSidebar();
             if (g_tagView == VIEW_COMPUTER) RefreshTagView();
             // a pasta aberta era da unidade tirada: vai para "Este Computador" (como o Finder quando o disco é ejetado)
-            if (g_tagView < 0 && !g_folder.empty() && GetFileAttributesW(g_folder.c_str()) == INVALID_FILE_ATTRIBUTES) NavigateTag(VIEW_COMPUTER);
+            if (g_tagView < 0 && !g_folder.empty() && !rede::IsRemotePath(g_folder) && GetFileAttributesW(g_folder.c_str()) == INVALID_FILE_ATTRIBUTES) NavigateTag(VIEW_COMPUTER);
             Invalidate();
             return 0;
         }
@@ -7229,6 +7858,134 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g_quadroNaFila = false;
         if (media::Active() && !media::Failed() && media::UpdateFrame()) Render();
         return 0;
+    case rede::WM_APP_NET_CONNECT: {
+        std::unique_ptr<rede::ConnectResult> r((rede::ConnectResult*)l);
+        g_netLoading = false;
+        if (r->gen != g_gen) return 0;
+        if (r->ok) {
+            g_connSheet.open = false;
+            g_connSheet.busy = false;
+            AuthClose();
+            BuildSidebar();
+            Navigate(r->targetPath, true);
+        } else if (r->needsAuth) {
+            g_connSheet.busy = false;
+            AuthOpen(r->targetPath, r->serverKey, r->host, r->isFtp, g_authSheet.open ? r->error : L"");
+        } else {
+            if (g_authSheet.open) { g_authSheet.busy = false; g_authSheet.error = r->error; }
+            else if (g_connSheet.open) { g_connSheet.busy = false; g_connSheet.error = r->error; }
+            else Flash(r->error.empty() ? Tr(L"Não foi possível concluir a ação") : r->error);
+        }
+        Invalidate();
+        return 0;
+    }
+    case rede::WM_APP_NET_LIST: {
+        std::unique_ptr<rede::ListResult> r((rede::ListResult*)l);
+        if (r->gen != g_gen || !SamePath(r->path, g_folder)) return 0;
+        g_netLoading = false;
+        if (!r->ok) {
+            if (r->needsAuth) {
+                rede::ParsedTarget pt = rede::ParseTarget(r->path);
+                AuthOpen(r->path, r->serverKey, pt.host, pt.kind == rede::TargetKind::Ftp, r->error);
+            } else {
+                Flash(r->error.empty() ? Tr(L"Não foi possível concluir a ação") : r->error);
+            }
+            Invalidate();
+            return 0;
+        }
+        g_all.clear();
+        for (const auto& re : r->entries) {
+            if (g_pick.on && !PickerShows(re.dir, re.name)) continue;
+            Entry e;
+            e.name = re.name;
+            e.path = re.path;
+            e.label = re.name;
+            e.dir = re.dir;
+            e.isShare = re.isShare;
+            e.mtime = re.mtime;
+            e.ctime = re.mtime;
+            e.size = re.size;
+            g_all.push_back(std::move(e));
+        }
+        ApplyFilter();
+        if (!g_selectAfterReload.empty()) {
+            std::wstring want = std::move(g_selectAfterReload);
+            g_selectAfterReload.clear();
+            bool ren = g_renameAfterReload; g_renameAfterReload = false;
+            for (int i = 0; i < (int)g_items.size(); i++) if (!_wcsicmp(g_items[i].name.c_str(), want.c_str())) {
+                SelectOnly(i);
+                if (ren) StartRename(i);
+                break;
+            }
+        }
+        if (g_view == View::Gallery && g_focus < 0 && !g_items.empty()) SelectOnly(0);
+        BuildSidebar();
+        Invalidate();
+        return 0;
+    }
+    case rede::WM_APP_NET_XFER: {
+        std::unique_ptr<rede::TransferSnapshot> s((rede::TransferSnapshot*)l);
+        g_xfer = *s;
+        if (g_xfer.done) {
+            g_xfer.active = false;
+            g_xferCtrl.reset();
+            if (g_xfer.canceled) Flash(Tr(L"Transferência cancelada"));
+            else if (!g_xfer.ok) Flash(g_xfer.error.empty() ? Tr(L"Erro na transferência") : g_xfer.error);
+            else {
+                Flash(g_xfer.upload ? Tr(L"Envio concluído") : Tr(L"Download concluído"));
+                if (SamePath(g_xfer.targetFolder, g_folder)) Reload();
+            }
+        }
+        Invalidate();
+        return 0;
+    }
+    case rede::WM_APP_NET_ACTION: {
+        std::unique_ptr<rede::ActionResult> r((rede::ActionResult*)l);
+        g_netLoading = false;
+        if (!r->ok) {
+            Flash(r->error.empty() ? Tr(L"Não foi possível concluir a ação") : r->error);
+        } else if (r->reload && SamePath(r->targetFolder, g_folder)) {
+            if (!r->selectName.empty()) g_selectAfterReload = r->selectName;
+            Reload();
+        }
+        Invalidate();
+        return 0;
+    }
+    case rede::WM_APP_NET_OPEN: {
+        std::unique_ptr<rede::TempOpenResult> r((rede::TempOpenResult*)l);
+        g_netLoading = false;
+        g_ftpQlRequested.erase(r->remotePath);
+        if (!r->ok) {
+            if (r->remotePath == g_ftpQlShellWant) g_ftpQlShellWant.clear();
+            Flash(r->error.empty() ? Tr(L"Não foi possível baixar o arquivo") : r->error);
+            Invalidate();
+            return 0;
+        }
+        g_ftpTempMap[r->remotePath] = r->localTempPath;
+        for (const auto& e : g_items) {
+            if (SamePath(e.path, r->remotePath)) {
+                if (r->quickLook) {
+                    std::wstring key = e.Key();
+                    if (!g_images.count(key) && !g_kinds.count(key))
+                        thumbs::Request(g_gen, r->localTempPath, key, (int)std::lround(ThumbBucket() * g_scale));
+                    if (!g_images.count(key + L"|G"))
+                        thumbs::Request(g_gen, r->localTempPath, key + L"|G", (int)std::lround(512 * g_scale));
+                }
+                break;
+            }
+        }
+        if (r->quickLook) {
+            if (r->remotePath == g_ftpQlShellWant) QlSend(r->remotePath);
+            if (g_qlTextPath == r->remotePath) { g_qlTextPath.clear(); g_qlTextLoading.clear(); }
+        } else {
+            Invalidate();
+            if (AbrirNoAppMac(r->localTempPath)) return 0;
+            ShellExecuteW(g_hwnd, nullptr, r->localTempPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            return 0;
+        }
+        Invalidate();
+        return 0;
+    }
     case WM_DESTROY:
         QuadrosParar();
         shadow::Destroy();
@@ -7322,6 +8079,9 @@ static void BuildSidebar() {
     auto clouds = nuvem::PastasNuvem();
     for (auto& c : clouds) g_emblems.push_back({ c.caminho, 0xE753 });
 
+    auto connServers = rede::ConnectedServers();
+    if (g_pick.on) connServers.erase(std::remove_if(connServers.begin(), connServers.end(), [](const rede::ConnectedServer& c) { return c.isFtp; }), connServers.end());
+
     const bool leoSide = !g_tahoe && tahoe::Leopard();
     auto devices = [&](const std::wstring& title) {
         g_side.push_back({ title, L"", 0, true });
@@ -7348,9 +8108,15 @@ static void BuildSidebar() {
             g_side.push_back(e);
         }
         devices(Tr(L"Dispositivos"));
-        if (!clouds.empty()) {
+        if (!clouds.empty() || !connServers.empty()) {
             g_side.push_back({ Tr(L"Compartilhado"), L"", 0, true });
             for (auto& c : clouds) { SideEntry e{ c.rotulo, c.caminho, 0xE753, false }; e.cloud = c.provider; g_side.push_back(std::move(e)); }
+            for (auto& cs : connServers) {
+                SideEntry e{ cs.label, cs.rootPath, (wchar_t)(cs.isFtp ? 0xE774 : 0xE753), false };
+                e.remoteConn = true;
+                e.serverKey = cs.serverKey;
+                g_side.push_back(std::move(e));
+            }
         }
         g_side.push_back({ Tr(L"Buscar Por"), L"", 0, true });
         const wchar_t smartGlyph[6] = { 0xE823, 0xE823, 0xE823, 0xE91B, 0xE714, 0xE8A5 };  // relógio ×3, imagem, filme, documento
@@ -7369,8 +8135,9 @@ static void BuildSidebar() {
         for (auto& c : clouds) { SideEntry e{ c.rotulo, c.caminho, 0xE753, false }; e.cloud = c.provider; g_side.push_back(std::move(e)); }
     }
 
+    std::vector<SideEntry> remoteDrives;
     if (g_sideDrives) {
-    std::vector<SideEntry> localDrives, remoteDrives;
+    std::vector<SideEntry> localDrives;
     DWORD drives = GetLogicalDrives();
     for (int d = 0; d < 26; d++) {
         if (!(drives & (1u << d))) continue;
@@ -7409,10 +8176,22 @@ static void BuildSidebar() {
     g_side.push_back({ Tr(L"Locais"), L"", 0, true });
     { SideEntry pc{ Tr(L"Este Computador"), L"", 0xE7F4, false }; pc.tag = VIEW_COMPUTER; g_side.push_back(pc); }
     g_side.insert(g_side.end(), localDrives.begin(), localDrives.end());
+    }
+    for (auto& cs : connServers) {
+        auto it = std::find_if(remoteDrives.begin(), remoteDrives.end(), [&](const SideEntry& r) { return SamePath(r.path, cs.rootPath); });
+        if (it != remoteDrives.end()) {
+            it->remoteConn = true;
+            it->serverKey = cs.serverKey;
+        } else {
+            SideEntry e{ cs.label, cs.rootPath, (wchar_t)(cs.isFtp ? 0xE774 : 0xE968), false };
+            e.remoteConn = true;
+            e.serverKey = cs.serverKey;
+            remoteDrives.push_back(std::move(e));
+        }
+    }
     if (!remoteDrives.empty()) {
         g_side.push_back({ Tr(L"Locais Remotos"), L"", 0, true });
         g_side.insert(g_side.end(), remoteDrives.begin(), remoteDrives.end());
-    }
     }
 
     if (g_sideTags) {
@@ -7437,7 +8216,7 @@ static void BuildSidebar() {
             IDWriteTextLayout* tl = nullptr;
             if (SUCCEEDED(gfx::dw->CreateTextLayout(e.label.c_str(), (UINT32)e.label.size(), g_tfSide, 1000, 40, &tl))) {
                 DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); tl->Release();
-                need = std::max(need, std::ceil(40 + m.width + 16));  // texto começa em 40; 16 de folga à direita
+                need = std::max(need, std::ceil(40 + m.width + 16 + (e.remoteConn ? 22 : 0)));  // texto começa em 40; folga extra para ⏏
             }
         }
         // Tahoe: a barra lateral do Finder do macOS 26 tem 201 de largura (+ 8 de recuo + 1 de borda)
@@ -7446,6 +8225,7 @@ static void BuildSidebar() {
 }
 
 static void AddFavorite(const std::wstring& path, int at) {
+    if (rede::IsFtpPath(path) || rede::IsUncServerRoot(path)) return;
     DWORD a = GetFileAttributesW(path.c_str());
     if (a == INVALID_FILE_ATTRIBUTES || !(a & FILE_ATTRIBUTE_DIRECTORY)) return;  // só pastas, como no Finder
     for (int i = 0; i < (int)g_favs.size(); i++)
@@ -7645,10 +8425,10 @@ const ULONG_PTR COPY_LAUNCH = 0x41525156;  // 'ARQV'
 // g_reserva: declarado no topo
 
 struct Launch {
-    std::wstring start, searchArg, qlArg, selectArg;
+    std::wstring start, searchArg, qlArg, selectArg, connectTarget;
     int startTag = -1, searchScope = 0;
     std::vector<std::wstring> extraTabs;
-    bool spotlight = false, reserva = false, info = false;  // info: abre também o Obter Informações da pasta
+    bool spotlight = false, reserva = false, info = false, conectar = false;  // info: Obter Informações; conectar: folha Ctrl+K
     bool abrir = false;  // --abrir: veio do "abrir" do Windows (duplo clique, ShellExecute): arquivo é para ABRIR, não selecionar
 };
 
@@ -7657,6 +8437,7 @@ static void ParseLaunch(int argc, wchar_t** argv, Launch& L) {
     for (int a = 1; a < argc; a++) {
         if (!_wcsicmp(argv[a], L"--reserva")) { L.reserva = true; continue; }
         if (!_wcsicmp(argv[a], L"--abrir")) { L.abrir = true; continue; }
+        if (!_wcsicmp(argv[a], L"--conectar")) { L.conectar = true; continue; }
         if (!_wcsicmp(argv[a], L"--etiqueta") && a + 1 < argc) { L.startTag = _wtoi(argv[++a]) % tags::COUNT; continue; }
         if (!_wcsicmp(argv[a], L"--lista")) g_view = View::List;
         else if (!_wcsicmp(argv[a], L"--colunas")) g_view = View::Columns;
@@ -7729,6 +8510,25 @@ static bool ResolveStart(Launch& L) {
     }
     if (start.size() == 2 && start[1] == L':') start += L"\\";
     if (start.empty()) start = KnownFolder(FOLDERID_Profile);
+    {
+        rede::ParsedTarget pt = rede::ParseTarget(start);
+        if (pt.kind == rede::TargetKind::Ftp) {
+            if (g_pick.on) start = KnownFolder(FOLDERID_Documents);
+            else if (pt.hasEmbeddedAuth) { L.connectTarget = start; start = KnownFolder(FOLDERID_Profile); return true; }
+            else { start = pt.canonical; return true; }
+        } else if (pt.kind == rede::TargetKind::SmbServer) {
+            if (pt.hasEmbeddedAuth) { L.connectTarget = start; start = KnownFolder(FOLDERID_Profile); }
+            else start = pt.canonical;
+            return true;
+        } else if (pt.kind == rede::TargetKind::SmbPath) {
+            if (pt.hasEmbeddedAuth || GetFileAttributesW(pt.canonical.c_str()) == INVALID_FILE_ATTRIBUTES) {
+                L.connectTarget = start;
+                start = KnownFolder(FOLDERID_Profile);
+                return true;
+            }
+            start = pt.canonical;
+        }
+    }
     DWORD at = GetFileAttributesW(start.c_str());
     if (L.abrir && at != INVALID_FILE_ATTRIBUTES && !(at & FILE_ATTRIBUTE_DIRECTORY)) {
         // "abrir" um arquivo que o Windows trata como pasta. .zip: como no Mac, descompacta numa pasta ao lado
@@ -7845,6 +8645,8 @@ static void ApplyLaunch(const Launch& L, int show) {
         QlToggle();
     }
     if (!L.searchArg.empty()) { g_searchScope = L.searchScope; g_search.SetText(L.searchArg, false); OnSearchChanged(); RunSearch(); }
+    if (L.conectar) ConnectOpen(true);
+    else if (!L.connectTarget.empty()) StartNetworkConnect(L.connectTarget, false, true, L"", L"", false);
     // a reserva já tinha desenhado a pasta dela escondida: desenha a pasta pedida ANTES de aparecer (senão
     // o primeiro quadro na tela era a pasta velha, ex.: a pessoal, e só depois a certa)
     Render();
@@ -7879,9 +8681,15 @@ static LRESULT OnLaunchRequest(const COPYDATASTRUCT* cd) {
         ParseLaunch(argc, argv, L);
         LocalFree(argv);
         if (!ResolveStart(L)) return GetCurrentProcessId();
-        NewTab(L.start);
-        if (!L.selectArg.empty()) Navigate(L.start, false, L.selectArg);
-        if (L.startTag >= 0) NavigateTag(L.startTag);  // Este Computador, Lixeira, etiqueta
+        if (L.conectar) {
+            ConnectOpen(true);
+        } else if (!L.connectTarget.empty()) {
+            StartNetworkConnect(L.connectTarget, false, true, L"", L"", false);
+        } else {
+            NewTab(L.start);
+            if (!L.selectArg.empty()) Navigate(L.start, false, L.selectArg);
+            if (L.startTag >= 0) NavigateTag(L.startTag);  // Este Computador, Lixeira, etiqueta
+        }
         if (L.spotlight) FocusSearch(true);  // Buscar (Ctrl+F/Win+F do Windows): a busca já em foco
         if (IsIconic(g_hwnd)) ShowWindow(g_hwnd, SW_RESTORE);
         SetForegroundWindow(g_hwnd);
@@ -8179,6 +8987,10 @@ int FinderEscolher(HINSTANCE hi, const std::wstring& dirBin, const std::wstring&
     if (g_ql) QlClose();
     if (g_searching) ExitSearch();
     g_viewOpts = false;
+    g_connSheet.open = g_connSheet.busy = false;
+    g_authSheet.open = g_authSheet.busy = false;
+    g_delSheet.open = false;
+    g_netLoading = false;
     g_pick = Picker{};
     g_pickName.SetText(L"", false);
     g_pickNameFocus = false;
@@ -8194,9 +9006,18 @@ int FinderEscolher(HINSTANCE hi, const std::wstring& dirBin, const std::wstring&
     ParseLaunch(argc, argv, L);
     LocalFree(argv);
     PickerRecall(L);
+    BuildSidebar();
     while (!L.start.empty() && L.start.back() == L'"') L.start.pop_back();
-    DWORD at = L.start.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(L.start.c_str());
-    if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY)) L.start = KnownFolder(FOLDERID_Documents);
+    rede::ParsedTarget pt = rede::ParseTarget(L.start);
+    if (pt.kind == rede::TargetKind::SmbServer) {
+        L.start = pt.canonical;
+    } else if (pt.kind == rede::TargetKind::Ftp) {
+        L.start = KnownFolder(FOLDERID_Documents);
+    } else {
+        if (pt.kind == rede::TargetKind::SmbPath) L.start = pt.canonical;
+        DWORD at = L.start.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(L.start.c_str());
+        if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY)) L.start = KnownFolder(FOLDERID_Documents);
+    }
     Log(L"embutido: %ls", cmd.c_str());
     Arrange(L);
     ApplyLaunch(L, SW_SHOWNORMAL);

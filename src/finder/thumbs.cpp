@@ -1,6 +1,7 @@
 // Miniaturas e ícones em duas threads de fundo. Os pedidos mais recentes saem primeiro
 // (o que acabou de aparecer na tela tem prioridade).
 #include "finder.h"
+#include "rede.h"
 #include <shobjidl.h>
 #include <shlobj.h>
 #include <atomic>
@@ -51,6 +52,8 @@ bool LinkToFolder(const std::wstring& lnk) {
 // Programas mostram o próprio ícone (como os apps no Mac); o resto só usa miniatura de verdade
 // (foto, vídeo...). Sem miniatura, quem desenha é o app: folha branca no estilo do Mac.
 thumbs::Result* Render(const Req& r) {
+    if (rede::IsFtpPath(r.path) || rede::IsUncServerRoot(r.path))
+        return new thumbs::Result{ r.gen, r.key, 0, 0, {}, thumbs::KIND_DOCUMENT };
     std::wstring ext = Ext(r.path);
     if (ext == L"lnk" && LinkToFolder(r.path)) return new thumbs::Result{ r.gen, r.key, 0, 0, {}, thumbs::KIND_FOLDER };
     static const wchar_t* apps[] = { L"exe", L"msi", L"lnk", L"url", L"appref-ms", L"scr", L"com" };

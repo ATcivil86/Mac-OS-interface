@@ -142,6 +142,7 @@ DropSpot DropSpotAt(POINT clientPx);
 void SetDropFeedback(const DropSpot& spot);
 void DropCustom(const DropSpot& spot, const std::vector<std::wstring>& paths);  // inserir favorito / etiquetar
 void SpringLoad(const std::wstring& path);  // arrastando parado sobre uma pasta: ela abre (pastas com mola do Mac)
+void DropRemoteFiles(const std::wstring& destFtpUrl, const std::vector<std::wstring>& localPaths);
 
 // Busca: índice do Windows Search (folder vazio = tudo que está indexado) e varredura pelo nome.
 // onPath devolve false para parar. Index devolve -1 se o índice não respondeu.

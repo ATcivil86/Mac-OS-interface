@@ -1,4 +1,4 @@
-﻿// Pastas no Finder, venham de onde vierem: "Mostrar na pasta" dos downloads do Chrome/Opera, "abrir pasta"
+// Pastas no Finder, venham de onde vierem: "Mostrar na pasta" dos downloads do Chrome/Opera, "abrir pasta"
 // de outros apps (Claude, Discord...) chamam o Explorador direto (explorer.exe /select ou
 // SHOpenFolderAndSelectItems), sem passar pelo verbo de pasta do registro (que o Finder já assume). Aqui a
 // janela de pasta do Explorador (CabinetWClass) é escondida assim que aparece, a pasta e os itens
@@ -117,8 +117,14 @@ void Handle(HWND h) {
             }
             Sleep(50);
         }
+        auto isUncServerRoot = [](const std::wstring& p) {
+            if (p.size() <= 2 || p[0] != L'\\' || p[1] != L'\\') return false;
+            std::wstring s = p.substr(2);
+            while (!s.empty() && s.back() == L'\\') s.pop_back();
+            return !s.empty() && s.find(L'\\') == std::wstring::npos;
+        };
         DWORD at = folder.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(folder.c_str());
-        bool ok = found && fs && at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY);
+        bool ok = found && (isUncServerRoot(folder) || (fs && at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_DIRECTORY)));
         if (!ok && shell::nativo && found) {  // pastas virtuais que o Finder mostra: Início, Acesso rápido, Este Computador, Lixeira
             const wchar_t* arg = nullptr;
             if (!_wcsicmp(folder.c_str(), L"::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}") || !_wcsicmp(folder.c_str(), L"::{679F85CB-0220-4080-B29B-5540CC05AAB6}")) arg = L"";

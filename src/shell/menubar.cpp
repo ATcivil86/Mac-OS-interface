@@ -197,6 +197,7 @@ const KeyCmd g_keyCmds[] = {
     { 1041, L"Avançar", L"Alt+→", { VK_MENU, VK_RIGHT } },
     { 1042, L"Pasta Superior", L"Ctrl+↑", { VK_CONTROL, VK_UP } },
     { 1043, L"Ir para a Pasta…", L"Ctrl+Shift+G", { VK_CONTROL, VK_SHIFT, 'G' } },
+    { 1044, L"Conectar ao Servidor…", L"Ctrl+K", { VK_CONTROL, 'K' } },
     { 1050, L"Ajuda", L"F1", { VK_F1 } },
     { 1051, L"Ajustes…", L"Ctrl+,", { VK_CONTROL, VK_OEM_COMMA } },
     // menus próprios dos apps sem menu Win32 (AppMenus): os atalhos do Windows de cada um
@@ -1999,7 +2000,7 @@ std::vector<ctxmenu::Item> GenericMenu(const std::wstring& title, App* app) {
     }
     if (title == Tr(L"Editar")) return { K(1010), K(1011), Sep(), K(1012), K(1013), K(1014), K(1015), Sep(), K(1016) };
     if (title == Tr(L"Visualizar")) return { K(1030), K(1031), K(1032), K(1033), Sep(), K(1034) };
-    if (title == Tr(L"Ir")) return { K(1040), K(1041), K(1042), Sep(), K(1043), Sep(), I(Tr(L"Recentes"), 1100), I(Tr(L"Documentos"), 1101), I(Tr(L"Mesa"), 1102), I(Tr(L"Downloads"), 1103), I(Tr(L"Início"), 1104), I(Tr(L"Este Computador"), 1105), I(Tr(L"Aplicativos"), 1106) };
+    if (title == Tr(L"Ir")) return { K(1040), K(1041), K(1042), Sep(), K(1043), K(1044), Sep(), I(Tr(L"Recentes"), 1100), I(Tr(L"Documentos"), 1101), I(Tr(L"Mesa"), 1102), I(Tr(L"Downloads"), 1103), I(Tr(L"Início"), 1104), I(Tr(L"Este Computador"), 1105), I(Tr(L"Aplicativos"), 1106) };
     if (title == Tr(L"Janela")) {
         std::vector<ctxmenu::Item> v{ I(Tr(L"Minimizar"), 1200), I(Tr(L"Zoom"), 1201), Sep(), I(Tr(L"Trazer Tudo para a Frente"), 1202) };
         v.insert(v.begin(), pre.begin(), pre.end());
@@ -2079,6 +2080,14 @@ void OpenFinder(const std::wstring& args) {
 }
 
 void Run(int id, App* app) {
+    if (id == 1044) {
+        wchar_t cls[32] = {};
+        if (g_fg) GetClassNameW(g_fg, cls, 32);
+        if (wcscmp(cls, L"ArquivosJanela") != 0) {
+            OpenFinder(L"--conectar");
+            return;
+        }
+    }
     for (auto& k : g_keyCmds) if (k.id == id) {  // atalho de teclado para o app ativo
         if (g_fg) SetForegroundWindow(g_fg);
         Sleep(30);

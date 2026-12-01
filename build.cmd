@@ -93,7 +93,7 @@ if /i not "%1"=="finder" (
 )
 if /i not "%1"=="menu" (
   if exist src\finder\main.cpp (
-    cl %CFLAGS% src\finder\*.cpp bin\obj\context_menu.obj %RES%\WacOSFinder.res /Fe:bin\WacOSFinder.exe %LFLAGS% d3d11.lib dxgi.lib dcomp.lib windowscodecs.lib || exit /b 1
+    cl %CFLAGS% src\finder\*.cpp bin\obj\context_menu.obj %RES%\WacOSFinder.res /Fe:bin\WacOSFinder.exe %LFLAGS% d3d11.lib dxgi.lib dcomp.lib windowscodecs.lib mpr.lib netapi32.lib wininet.lib crypt32.lib || exit /b 1
   )
 )
 if /i not "%1"=="" exit /b 0

@@ -3,6 +3,7 @@
 // como no Explorer. Entre dois favoritos, a pasta solta vira favorito; sobre uma etiqueta da
 // barra lateral, os itens ganham a etiqueta. O IDropTargetHelper desenha a imagem do arraste.
 #include "finder.h"
+#include "rede.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -51,7 +52,7 @@ class DropTarget : public IDropTarget {
         if (path == innerPath_ && (inner_ || path.empty())) return;
         if (inner_) { inner_->DragLeave(); inner_->Release(); inner_ = nullptr; }
         innerPath_ = path;
-        if (path.empty()) return;
+        if (path.empty() || rede::IsFtpPath(path) || rede::IsUncServerRoot(path)) return;
         if (SUCCEEDED(ctxmenu::GetUIObject(hwnd_, { path }, IID_IDropTarget, (void**)&inner_))) {
             DWORD e = allowed;
             if (FAILED(inner_->DragEnter(data_, keys, pt, &e))) { inner_->Release(); inner_ = nullptr; }
@@ -122,7 +123,8 @@ public:
             s = SpotAt(pt);
         }
         SwitchTo(s.kind == DropSpot::FOLDER ? s.path : L"", keys, pt, allowed);
-        if (s.kind == DropSpot::FOLDER && inner_) inner_->DragOver(keys, pt, eff);
+        if (s.kind == DropSpot::FOLDER && rede::IsFtpPath(s.path)) *eff = paths_.empty() ? DROPEFFECT_NONE : (DROPEFFECT_COPY & allowed);
+        else if (s.kind == DropSpot::FOLDER && inner_) inner_->DragOver(keys, pt, eff);
         else *eff = CustomEffect(s) & allowed;
         if (helper_) { POINT p{ pt.x, pt.y }; helper_->DragOver(&p, *eff); }
         return S_OK;
@@ -138,7 +140,12 @@ public:
     STDMETHODIMP Drop(IDataObject* d, DWORD keys, POINTL pt, DWORD* eff) override {
         if (helper_) { POINT p{ pt.x, pt.y }; helper_->Drop(d, &p, *eff); }
         DropSpot s = SpotAt(pt);
-        if (s.kind == DropSpot::FOLDER) {
+        if (s.kind == DropSpot::FOLDER && rede::IsFtpPath(s.path)) {
+            if (!paths_.empty()) {
+                DropRemoteFiles(s.path, paths_);
+                *eff = DROPEFFECT_COPY;
+            } else *eff = DROPEFFECT_NONE;
+        } else if (s.kind == DropSpot::FOLDER) {
             SwitchTo(s.path, keys, pt, *eff);
             if (inner_) inner_->Drop(d, keys, pt, eff);
             else *eff = DROPEFFECT_NONE;
@@ -162,6 +169,13 @@ HRESULT PasteInto(HWND hwnd, const std::wstring& folder) {
     IDataObject* d = nullptr;
     HRESULT hr = OleGetClipboard(&d);
     if (FAILED(hr)) return hr;
+    if (rede::IsFtpPath(folder)) {
+        auto files = PathsOf(d);
+        d->Release();
+        if (files.empty()) return E_FAIL;
+        DropRemoteFiles(folder, files);
+        return S_OK;
+    }
     DWORD eff = DROPEFFECT_COPY;
     FORMATETC fe{ (CLIPFORMAT)RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT), nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
     STGMEDIUM m{};
