@@ -433,7 +433,8 @@ bool Create();
 bool Remove(int index);
 bool MoveWindow(HWND h, int index);  // leva a janela (de qualquer programa) para outra mesa
 bool ParaPropria(HWND h, GUID* de, GUID* nova);         // full screen in a Space of its own: new desktop, window and screen go to it
-bool SairDaPropria(const GUID& de, const GUID& nova);   // back: the new desktop is removed
+bool VoltarDaPropria(HWND h, const GUID& de, const GUID& nova);  // back: the window and the screen return (Windows' slide)
+bool RemoverPropria(const GUID& de, const GUID& nova);           // then the new desktop is removed
 }
 namespace widgets {  // widgets da mesa: Relógio Mundial, Tempo, Relógio, Calendário, Nascer do Sol (widgets.cpp)
 // o tempo de agora em uma frase (inglês, para a Siri: issue #38), ou "" se ainda não chegou

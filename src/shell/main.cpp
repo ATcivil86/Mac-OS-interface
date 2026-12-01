@@ -88,6 +88,15 @@ static volatile bool g_winHVoz = false;
 // issue #91: Ajustes > Teclado > "Alt+Tab: seletor de apps do Mac" (seletor_mac=0 deixa o Alt+Tab para o Windows)
 static volatile bool g_seletorMac = true;
 static volatile bool g_verdeCheia = false;  // verde_tela_cheia: Ctrl+Win+F is full screen (the key hook reads it)
+static volatile bool g_verdeEsc = true;     // verde_tela_cheia_esc: Esc leaves the green button's full screen
+// Esc leaves full screen only when the app is not using it for something of its own that we can see: a menu open, the
+// mouse captured (dragging) or a visible text caret (typing in a field: Esc usually cancels there). Only a caret that is
+// showing counts: Tk and others keep a hidden one just to place the IME
+static bool EscLivre(HWND fg) {
+    GUITHREADINFO gi{ sizeof(gi) };
+    if (!GetGUIThreadInfo(GetWindowThreadProcessId(fg, nullptr), &gi)) return true;
+    return !(gi.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE | GUI_INMOVESIZE)) && !gi.hwndCapture && !(gi.flags & GUI_CARETBLINKING);
+}
 // issue #50: o atalho do Spotlight (ajuste atalho_spotlight): 0 Win+Espaço (o do Mac, Cmd+Espaço), 1 Alt+Espaço, 2 Ctrl+Espaço
 static volatile int g_spotAtalho = 0;
 static bool g_spotSegura;  // o Espaço do atalho apertado (a repetição e o soltar também são nossos)
@@ -306,14 +315,16 @@ static LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
                 g_altTab = false;
                 PostMessageW(g_msg, WM_APP_SWITCH_END, 0, 0);  // o Alt solto segue para o Windows normalmente
             } else if (k->vkCode == VK_ESCAPE && down && !g_winDown && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 &&
-                       GetPropW(GetForegroundWindow(), L"MacJanelaAmpliada") == (HANDLE)2) {
+                       g_verdeEsc && GetPropW(GetForegroundWindow(), L"MacJanelaAmpliada") == (HANDLE)2 && EscLivre(GetForegroundWindow())) {
                 // Esc leaves the green button's full screen, as on the Mac (the same path as Win+↓). The key still goes to the app
                 PostMessageW(g_msg, WM_APP_SNAP, VK_DOWN, 0);
-            } else if (g_verdeCheia && g_winDown && down && k->vkCode == 'F' && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_SHIFT) >= 0 &&
+            } else if (g_verdeCheia && g_winDown && k->vkCode == 'F' && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_SHIFT) >= 0 &&
                        GetAsyncKeyState(VK_MENU) >= 0 && GetPropW(GetForegroundWindow(), L"MacJanela")) {
-                // Ctrl+Win+F: full screen and back (Control+Command+F on the Mac)
-                if (!g_winCombo) { static UINT zoom = RegisterWindowMessageW(L"MacJanelaAmpliar"); PostMessageW(GetForegroundWindow(), zoom, 3, 0); }
-                g_winCombo = g_winEaten = true;
+                // Ctrl+Win+F: full screen and back (Control+Command+F on the Mac). The held key's repeat does not toggle again
+                // (Ctrl is usually down before Win, so g_winCombo is already set here and cannot be the guard)
+                if (down && g_macKeyVk != k->vkCode) { static UINT zoom = RegisterWindowMessageW(L"MacJanelaAmpliar"); PostMessageW(GetForegroundWindow(), zoom, 3, 0); }
+                g_macKeyVk = down ? k->vkCode : 0;
+                if (!g_winCombo) g_winCombo = g_winEaten = true;
                 return 1;
             } else if (k->vkCode == VK_ESCAPE && down && GetAsyncKeyState(VK_CONTROL) < 0 && GetAsyncKeyState(VK_SHIFT) < 0 && GetAsyncKeyState(VK_MENU) >= 0) {
                 // Ctrl+Shift+Esc: o nosso Monitor de Atividade no lugar do Gerenciador de Tarefas
@@ -1121,8 +1132,10 @@ static HWND g_fsJanela;
 // (mesas.cpp), so this needs the Explorer running; without it the window just stays on the current desktop. It runs
 // ~450 ms after the change, when the zoom animation of the window DLL is over.
 static HWND g_propriaJan;
+static bool g_propriaSaindo;  // on the way back: the screen is sliding to the old desktop; the new one is removed after it
 static GUID g_propriaDe, g_propriaNova;
 static bool PropriaMudou(HWND verde) {
+    if (g_propriaSaindo) return false;
     if (g_propriaJan) return !IsWindow(g_propriaJan) || GetPropW(g_propriaJan, L"MacJanelaAmpliada") != (HANDLE)2;
     return verde && shell::Setting(L"verde_tela_cheia_mesa", L"0") == L"1";
 }
@@ -1131,11 +1144,16 @@ static void CALLBACK PropriaTick(HWND h, UINT, UINT_PTR id, DWORD) {
     static bool dentro;
     if (dentro) return;
     dentro = true;
-    if (g_propriaJan) {
+    if (g_propriaSaindo) {
+        bool ok = mesas::RemoverPropria(g_propriaDe, g_propriaNova);
+        Log(L"tela cheia: a mesa própria da janela %p foi removida: %d", g_propriaJan, ok);
+        g_propriaJan = nullptr; g_propriaSaindo = false;
+    } else if (g_propriaJan) {
         if (PropriaMudou(nullptr)) {
-            bool ok = mesas::SairDaPropria(g_propriaDe, g_propriaNova);
-            Log(L"tela cheia: a mesa própria da janela %p foi removida: %d", g_propriaJan, ok);
-            g_propriaJan = nullptr;
+            bool ok = mesas::VoltarDaPropria(IsWindow(g_propriaJan) ? g_propriaJan : nullptr, g_propriaDe, g_propriaNova);
+            Log(L"tela cheia: a janela %p voltou da mesa própria: %d", g_propriaJan, ok);
+            g_propriaSaindo = true;
+            SetTimer(h, id, 700, PropriaTick);  // after Windows' slide between desktops
         }
     } else if (HWND fg = GetForegroundWindow(); fg && GetPropW(fg, L"MacJanelaAmpliada") == (HANDLE)2 && PropriaMudou(fg)) {
         bool ok = mesas::ParaPropria(fg, &g_propriaDe, &g_propriaNova);
@@ -1356,7 +1374,7 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
     }
     if (m == reload && reload) {  // o Ajustes do Sistema gravou ajustes.txt
-        g_macKeys = !shell::SoDock() && shell::Setting(L"atalhos_mac", L"1") == L"1"; g_winHVoz = shell::Setting(L"atalho_win_h", L"ocultar") == L"voz"; g_seletorMac = shell::Setting(L"seletor_mac", L"1") != L"0"; g_verdeCheia = shell::Setting(L"verde_tela_cheia", L"0") == L"1";
+        g_macKeys = !shell::SoDock() && shell::Setting(L"atalhos_mac", L"1") == L"1"; g_winHVoz = shell::Setting(L"atalho_win_h", L"ocultar") == L"voz"; g_seletorMac = shell::Setting(L"seletor_mac", L"1") != L"0"; g_verdeCheia = shell::Setting(L"verde_tela_cheia", L"0") == L"1"; g_verdeEsc = shell::Setting(L"verde_tela_cheia_esc", L"1") != L"0";
         g_spotAtalho = LeAtalhoSpot(); UpdateKeyboardRemap();
         EnsureKeyThread(g_swapLeftModifiers || g_macSpaceKeys);
         static int lastLiquid = -1;
@@ -1739,7 +1757,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     RegisterHotKey(g_msg, 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, VK_F12);  // era Q: fácil de apertar sem querer
     // só Dock: a tecla Windows, o Alt+Tab e a captura de tela ficam com o Windows (o gancho só deixa passar)
     g_fullHook = !soDock && shell::Setting(L"tecla_windows_launchpad", L"1") == L"1";
-    g_macKeys = !soDock && shell::Setting(L"atalhos_mac", L"1") == L"1"; g_winHVoz = shell::Setting(L"atalho_win_h", L"ocultar") == L"voz"; g_seletorMac = shell::Setting(L"seletor_mac", L"1") != L"0"; g_verdeCheia = shell::Setting(L"verde_tela_cheia", L"0") == L"1";
+    g_macKeys = !soDock && shell::Setting(L"atalhos_mac", L"1") == L"1"; g_winHVoz = shell::Setting(L"atalho_win_h", L"ocultar") == L"voz"; g_seletorMac = shell::Setting(L"seletor_mac", L"1") != L"0"; g_verdeCheia = shell::Setting(L"verde_tela_cheia", L"0") == L"1"; g_verdeEsc = shell::Setting(L"verde_tela_cheia_esc", L"1") != L"0";
     g_spotAtalho = LeAtalhoSpot(); UpdateKeyboardRemap();
     g_capturaExe = !soDock && GetFileAttributesW((shell::dir + L"\\" EXE_SCREENSHOT).c_str()) != INVALID_FILE_ATTRIBUTES;
     if (!soDock) EnsureScreenshot();
@@ -1837,7 +1855,7 @@ int shell::RodarNativo(HINSTANCE hi, const std::wstring& dirBin, const std::wstr
     WM_SHELLHOOK = RegisterWindowMessageW(L"SHELLHOOK");
     RegisterShellHookWindow(g_msg);
     g_fullHook = shell::Setting(L"tecla_windows_launchpad", L"1") == L"1";
-    g_macKeys = shell::Setting(L"atalhos_mac", L"1") == L"1"; g_winHVoz = shell::Setting(L"atalho_win_h", L"ocultar") == L"voz"; g_seletorMac = shell::Setting(L"seletor_mac", L"1") != L"0"; g_verdeCheia = shell::Setting(L"verde_tela_cheia", L"0") == L"1";
+    g_macKeys = shell::Setting(L"atalhos_mac", L"1") == L"1"; g_winHVoz = shell::Setting(L"atalho_win_h", L"ocultar") == L"voz"; g_seletorMac = shell::Setting(L"seletor_mac", L"1") != L"0"; g_verdeCheia = shell::Setting(L"verde_tela_cheia", L"0") == L"1"; g_verdeEsc = shell::Setting(L"verde_tela_cheia_esc", L"1") != L"0";
     g_capturaExe = GetFileAttributesW((shell::dir + L"\\" EXE_SCREENSHOT).c_str()) != INVALID_FILE_ATTRIBUTES;
     EnsureScreenshot();
     g_volumeKeys = shell::Setting(L"volume_mac", L"1") == L"1";

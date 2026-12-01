@@ -33,6 +33,16 @@ struct IVDMI : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE CreateDesktop(IVD** d) = 0;
     virtual HRESULT STDMETHODCALLTYPE MoveDesktop(IVD* d, int index) = 0;
     virtual HRESULT STDMETHODCALLTYPE RemoveDesktop(IVD* d, IVD* fallback) = 0;
+    // the rest of the 24H2/25H2 table (same IID), only to reach SwitchDesktopWithAnimation: the slide between desktops
+    virtual HRESULT STDMETHODCALLTYPE FindDesktop(const GUID* id, IVD** d) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetDesktopSwitchIncludeExcludeViews(IVD* d, IObjectArray** a, IObjectArray** b) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetDesktopName(IVD* d, void* hstring) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetDesktopWallpaper(IVD* d, void* hstring) = 0;
+    virtual HRESULT STDMETHODCALLTYPE UpdateWallpaperPathForAllDesktops(void* hstring) = 0;
+    virtual HRESULT STDMETHODCALLTYPE CopyDesktopState(IUnknown* view0, IUnknown* view1) = 0;
+    virtual HRESULT STDMETHODCALLTYPE CreateRemoteDesktop(void* hstring, IVD** d) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SwitchRemoteDesktop(IVD* d, void* type) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SwitchDesktopWithAnimation(IVD* d) = 0;
 };
 
 std::vector<GUID> RegistryIds() {
@@ -202,7 +212,7 @@ bool mesas::Remove(int index) {
 }
 
 // Full screen in a Space of its own (verde_tela_cheia_mesa, issue #265): a new desktop at the end, the window goes to it
-// and the screen follows. de/nova: the desktop it came from and the new one, for mesas::SairDaPropria
+// and the screen follows. de/nova: the desktop it came from and the new one, for mesas::VoltarDaPropria
 bool mesas::ParaPropria(HWND h, GUID* de, GUID* nova) {
     std::vector<IVD*> d;
     IVDMI* m = Open(d);
@@ -211,7 +221,7 @@ bool mesas::ParaPropria(HWND h, GUID* de, GUID* nova) {
     IVD *cur = nullptr, *nd = nullptr;
     if (SUCCEEDED(m->GetCurrentDesktop(&cur)) && cur && SUCCEEDED(cur->GetID(de)) && SUCCEEDED(m->CreateDesktop(&nd)) && nd && SUCCEEDED(nd->GetID(nova))) {
         if (IUnknown* view = ViewOf(h)) {
-            ok = SUCCEEDED(m->MoveViewToDesktop(view, nd)) && SUCCEEDED(m->SwitchDesktop(nd));
+            ok = SUCCEEDED(m->MoveViewToDesktop(view, nd)) && (SUCCEEDED(m->SwitchDesktopWithAnimation(nd)) || SUCCEEDED(m->SwitchDesktop(nd)));
             view->Release();
         }
         if (!ok) { m->RemoveDesktop(nd, cur); Log(L"mesas: tela cheia em mesa própria falhou; a mesa nova foi removida"); }
@@ -222,14 +232,33 @@ bool mesas::ParaPropria(HWND h, GUID* de, GUID* nova) {
     return ok;
 }
 
-// The window left full screen (or closed): its desktop goes away; the window and the screen return to the one it came from
-bool mesas::SairDaPropria(const GUID& de, const GUID& nova) {
+// The window left full screen (or closed): it goes back to the desktop it came from and, if the screen is on its own
+// desktop, the screen slides back too. The empty desktop is removed afterwards (mesas::RemoverPropria)
+bool mesas::VoltarDaPropria(HWND h, const GUID& de, const GUID& nova) {
+    std::vector<IVD*> d;
+    IVDMI* m = Open(d);
+    if (!m) return false;
+    IVD *b = FindDesktop(d, nova), *a = FindDesktop(d, de), *cur = nullptr;
+    if (b && !a) for (IVD* x : d) if (x != b) { a = x; break; }  // the old desktop was removed meanwhile: any other
+    bool ok = a && b;
+    if (ok) {
+        if (h) if (IUnknown* view = ViewOf(h)) { m->MoveViewToDesktop(view, a); view->Release(); }
+        GUID id{};
+        if (SUCCEEDED(m->GetCurrentDesktop(&cur)) && cur && SUCCEEDED(cur->GetID(&id)) && id == nova)
+            ok = SUCCEEDED(m->SwitchDesktopWithAnimation(a)) || SUCCEEDED(m->SwitchDesktop(a));
+    }
+    if (cur) cur->Release();
+    Free(m, d);
+    return ok;
+}
+
+bool mesas::RemoverPropria(const GUID& de, const GUID& nova) {
     std::vector<IVD*> d;
     IVDMI* m = Open(d);
     if (!m) return false;
     IVD *b = FindDesktop(d, nova), *a = FindDesktop(d, de);
-    if (b && !a) for (IVD* x : d) if (x != b) { a = x; break; }  // the old desktop was removed meanwhile: any other
-    bool ok = a && b && SUCCEEDED(m->RemoveDesktop(b, a));  // its windows go to `a`; if it was the current one, the screen too
+    if (b && !a) for (IVD* x : d) if (x != b) { a = x; break; }
+    bool ok = a && b && SUCCEEDED(m->RemoveDesktop(b, a));  // anything still on it goes to `a`
     Free(m, d);
     return ok;
 }

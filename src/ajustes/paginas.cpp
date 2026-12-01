@@ -2739,12 +2739,15 @@ Page Experimental() {
     // issues #83, #265: the green button goes full screen (over the menu bar and the Dock), as on the Mac; off by default
     Row cheia = Toggle(L"Botão verde em tela cheia", [] { return Setting(L"verde_tela_cheia", L"0") == L"1"; },
                        [](bool v) { SetSetting(L"verde_tela_cheia", v ? L"1" : L"0"); },
-                       L"O botão verde faz a janela ocupar a tela inteira, sem a barra de menus nem o Dock, como no Mac. Leve o ponteiro ao topo para ver a barra de título, ou à borda do Dock para ele voltar. Para sair: o botão verde, Esc ou Ctrl+Win+F. Com Alt, o botão só amplia. Apps com barra própria (Chrome, Edge, VS Code) continuam como antes.");
+                       L"O botão verde faz a janela ocupar a tela inteira, sem a barra de menus nem o Dock, como no Mac. Leve o ponteiro ao topo para ver a barra de título, ou à borda do Dock para ele voltar. Para sair: o botão verde, Esc ou Ctrl+Win+F. Com Alt, o botão só amplia.");
     // issue #265: the full-screen window goes to a desktop of its own (a Space); needs the Explorer (Windows' virtual desktops)
     Row cheiaMesa = Toggle(L"Tela cheia em uma mesa própria", [] { return Setting(L"verde_tela_cheia_mesa", L"0") == L"1"; },
                            [](bool v) { SetSetting(L"verde_tela_cheia_mesa", v ? L"1" : L"0"); },
                            L"Com o botão verde em tela cheia, a janela ganha uma mesa só dela (como um Space do Mac) e volta para a de antes ao sair. Usa as áreas de trabalho do Windows: precisa do Explorador aberto.");
-    p.groups.push_back(G({ tit, propria, cheia, cheiaMesa }, L"Janelas"));
+    Row cheiaEsc = Toggle(L"Esc sai da tela cheia", [] { return Setting(L"verde_tela_cheia_esc", L"1") != L"0"; },
+                          [](bool v) { SetSetting(L"verde_tela_cheia_esc", v ? L"1" : L"0"); },
+                          L"Em tela cheia pelo botão verde, a tecla Esc volta ao tamanho de antes (não com um menu aberto nem digitando num campo de texto).");
+    p.groups.push_back(G({ tit, propria, cheia, cheiaEsc, cheiaMesa }, L"Janelas"));
     Row shellWin = Toggle(L"Abrir no lugar da área de trabalho do Windows", [] { return ShellDoWindows(); }, [](bool on) { SetShellDoWindows(on); Rebuild(); },
                           L"O WacOS abre já no login, sem a área de trabalho do Windows piscar antes. Vale no próximo login.");
     // Issue #159: esconde o nome do Windows no Sobre deste Mac (Ajustes e a janela "Sobre Este Mac")
