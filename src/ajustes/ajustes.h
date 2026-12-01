@@ -144,13 +144,16 @@ bool HasBattery(int* percent, bool* charging);
 float Brightness();           // -1 se o monitor não aceita (DDC/CI)
 void SetBrightness(float v);
 struct Mode { int w, h; };
-std::vector<Mode> Resolutions();
-Mode CurrentResolution();
-bool SetResolution(Mode m);
-int RefreshRate();
-std::vector<int> RefreshRates();
-bool SetRefreshRate(int hz);
-float ScaleFactor();          // 1.0, 1.25...
+struct Display { std::wstring device, name; RECT rc; bool primary; };  // device: \\.\DISPLAY1...
+std::vector<Display> Displays();  // a principal primeiro
+// dev: Display::device; nullptr = a tela principal
+std::vector<Mode> Resolutions(const wchar_t* dev = nullptr);
+Mode CurrentResolution(const wchar_t* dev = nullptr);
+bool SetResolution(Mode m, const wchar_t* dev = nullptr);
+int RefreshRate(const wchar_t* dev = nullptr);
+std::vector<int> RefreshRates(const wchar_t* dev = nullptr);
+bool SetRefreshRate(int hz, const wchar_t* dev = nullptr);
+float ScaleFactor(const RECT* rc = nullptr);  // 1.0, 1.25... (rc: Display::rc, a escala daquela tela)
 
 // Imagem de fundo
 std::wstring Wallpaper();

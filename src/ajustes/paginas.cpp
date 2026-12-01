@@ -2049,45 +2049,96 @@ Page MesaDock() {
 }
 
 // ================= Telas
-static bool g_allRes;  // Telas: "Mostrar todas as resoluções"
+static bool g_allRes;      // Telas: "Mostrar todas as resoluções"
+static std::wstring g_tela;  // Telas: a tela escolhida (sys::Display::device); vazio = a principal
+
+// as telas do cabeçalho lado a lado, na ordem da mesa (da esquerda para a direita), como no macOS: cada uma com a
+// proporção dela, todas da mesma altura, encolhendo juntas se não couberem. Devolve os retângulos na ordem de ds.
+static std::vector<D2D1_RECT_F> TelasCaixas(const std::vector<sys::Display>& ds, D2D1_RECT_F rr) {
+    const float GAP = 28, MAXW = 220;
+    float h = 78;
+    std::vector<float> w(ds.size());
+    float total = GAP * ((float)ds.size() - 1);
+    for (size_t i = 0; i < ds.size(); i++) {
+        float dw = (float)(ds[i].rc.right - ds[i].rc.left), dh = (float)(ds[i].rc.bottom - ds[i].rc.top);
+        w[i] = std::min(MAXW, h * (dh > 0 ? dw / dh : 1.6f));
+        total += w[i];
+    }
+    float avail = (rr.right - rr.left) - 40;
+    if (total > avail && total > 0) {
+        float k = avail / total;
+        h *= k; total = 0;
+        for (auto& x : w) { x *= k; total += x + GAP; }
+        total -= GAP;
+    }
+    std::vector<size_t> ord(ds.size());
+    for (size_t i = 0; i < ord.size(); i++) ord[i] = i;
+    std::stable_sort(ord.begin(), ord.end(), [&](size_t a, size_t b) { return ds[a].rc.left < ds[b].rc.left; });
+    std::vector<D2D1_RECT_F> r(ds.size());
+    float x = (rr.left + rr.right) / 2 - total / 2, top = rr.top + 14 + (78 - h);
+    for (size_t i : ord) { r[i] = D2D1::RectF(x, top, x + w[i], top + h); x += w[i] + GAP; }
+    return r;
+}
 
 Page Telas() {
     Page p;
-    DISPLAY_DEVICEW dd{ sizeof(dd) }, mon{ sizeof(mon) };
-    std::wstring name = L"Tela";
-    for (DWORD k = 0; EnumDisplayDevicesW(nullptr, k, &dd, 0); k++)
-        if (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) { if (EnumDisplayDevicesW(dd.DeviceName, 0, &mon, 0) && mon.DeviceString[0]) name = mon.DeviceString; break; }
-    auto mode = sys::CurrentResolution();
+    // antes só a tela principal aparecia (EnumDisplayDevices + PRIMARY_DEVICE) e resolução e taxa eram sempre as dela
+    auto ds = sys::Displays();
+    int sel = 0;
+    for (int i = 0; i < (int)ds.size(); i++) if (ds[i].device == g_tela) sel = i;
+    if (ds.empty()) ds.push_back({ L"", L"", RECT{ 0, 0, 1920, 1080 }, true });
+    g_tela = ds[sel].device;
+    std::wstring dev = ds[sel].device;  // copiado para os lambdas
+    const wchar_t* devp = dev.empty() ? nullptr : dev.c_str();
+    for (auto& d : ds) if (d.name.empty()) d.name = L"Tela";  // Text() traduz
+    auto mode = sys::CurrentResolution(devp);
     std::wstring wall = sys::Wallpaper();
-    // monitor com a imagem de fundo na tela e o pé, como no macOS 26; nome embaixo
+    // monitor com a imagem de fundo na tela e o pé, como no macOS 26; nome embaixo; com mais de uma tela, a escolhida
+    // tem o contorno na cor de destaque e um clique escolhe outra
     Row head; head.kind = Kind::Custom; head.height = 150;
-    head.draw = [name, mode, wall](Ctx& c, D2D1_RECT_F rr) {
-        float cx = (rr.left + rr.right) / 2;
-        float ar = mode.h ? (float)mode.w / mode.h : 1.6f;
-        float h = 78, w = std::min(220.f, h * ar);
-        D2D1_RECT_F scr = D2D1::RectF(cx - w / 2, rr.top + 14, cx + w / 2, rr.top + 14 + h);
-        c.br->SetColor(D2D1::ColorF(0.08f, 0.08f, 0.09f, 1));
-        c.dc->FillRoundedRectangle(D2D1::RoundedRect(scr, 5, 5), c.br);
-        D2D1_RECT_F in = D2D1::RectF(scr.left + 3, scr.top + 3, scr.right - 3, scr.bottom - 3);
-        if (ID2D1Bitmap* b = BitmapFromFile(wall, 480)) {
-            auto s2 = b->GetSize();
-            float k = std::max((in.right - in.left) / s2.width, (in.bottom - in.top) / s2.height);
-            float dw = s2.width * k, dh = s2.height * k, mx = (in.left + in.right) / 2, my = (in.top + in.bottom) / 2;
-            c.dc->PushAxisAlignedClip(in, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            c.dc->DrawBitmap(b, D2D1::RectF(mx - dw / 2, my - dh / 2, mx + dw / 2, my + dh / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-            c.dc->PopAxisAlignedClip();
-        } else { c.br->SetColor(c.accent); c.dc->FillRectangle(in, c.br); }
-        c.br->SetColor(D2D1::ColorF(0.55f, 0.55f, 0.57f, 1));  // pé
-        c.dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 22, scr.bottom, cx + 22, scr.bottom + 6), 1.5f, 1.5f), c.br);
-        Text(c, name, D2D1::RectF(rr.left, scr.bottom + 14, rr.right, scr.bottom + 34), c.center, c.text);
+    head.draw = [ds, sel, wall](Ctx& c, D2D1_RECT_F rr) {
+        auto boxes = TelasCaixas(ds, rr);
+        bool many = ds.size() > 1;
+        for (size_t i = 0; i < ds.size(); i++) {
+            D2D1_RECT_F scr = boxes[i];
+            float cx = (scr.left + scr.right) / 2;
+            c.br->SetColor(D2D1::ColorF(0.08f, 0.08f, 0.09f, 1));
+            c.dc->FillRoundedRectangle(D2D1::RoundedRect(scr, 5, 5), c.br);
+            D2D1_RECT_F in = D2D1::RectF(scr.left + 3, scr.top + 3, scr.right - 3, scr.bottom - 3);
+            if (ID2D1Bitmap* b = BitmapFromFile(wall, 480)) {
+                auto s2 = b->GetSize();
+                float k = std::max((in.right - in.left) / s2.width, (in.bottom - in.top) / s2.height);
+                float dw = s2.width * k, dh = s2.height * k, mx = (in.left + in.right) / 2, my = (in.top + in.bottom) / 2;
+                c.dc->PushAxisAlignedClip(in, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                c.dc->DrawBitmap(b, D2D1::RectF(mx - dw / 2, my - dh / 2, mx + dw / 2, my + dh / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                c.dc->PopAxisAlignedClip();
+            } else { c.br->SetColor(c.accent); c.dc->FillRectangle(in, c.br); }
+            if (many && (int)i == sel) {
+                c.br->SetColor(c.accent);
+                c.dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(scr.left - 3, scr.top - 3, scr.right + 3, scr.bottom + 3), 7, 7), c.br, 2.5f);
+            }
+            c.br->SetColor(D2D1::ColorF(0.55f, 0.55f, 0.57f, 1));  // pé
+            c.dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 22, scr.bottom, cx + 22, scr.bottom + 6), 1.5f, 1.5f), c.br);
+            D2D1_RECT_F nr = many ? D2D1::RectF(scr.left - 12, scr.bottom + 14, scr.right + 12, scr.bottom + 34) : D2D1::RectF(rr.left, scr.bottom + 14, rr.right, scr.bottom + 34);
+            Text(c, ds[i].name, nr, c.center, (!many || (int)i == sel) ? c.text : c.text2);
+        }
         // setinha embaixo do nome (a tela escolhida), como no Mac
         c.br->SetColor(c.dark ? D2D1::ColorF(1, 1, 1, 0.10f) : D2D1::ColorF(0, 0, 0, 0.08f));
         c.dc->FillRectangle(D2D1::RectF(rr.left - 20, rr.bottom - 1, rr.right + 20, rr.bottom), c.br);
     };
+    if (ds.size() > 1)
+        head.clickAt = [ds](D2D1_POINT_2F pt, D2D1_RECT_F rr) {
+            auto boxes = TelasCaixas(ds, rr);
+            for (size_t i = 0; i < ds.size(); i++)  // a tela ou o nome embaixo dela
+                if (pt.x >= boxes[i].left - 12 && pt.x <= boxes[i].right + 12 && pt.y >= boxes[i].top - 4 && pt.y <= boxes[i].bottom + 34) {
+                    if (g_tela != ds[i].device) { g_tela = ds[i].device; Rebuild(); }
+                    return;
+                }
+        };
     p.groups.push_back(Plain(head));
 
     // resoluções numa lista dentro da caixa (a atual destacada); "Mostrar todas" abre as de outras proporções
-    auto res = sys::Resolutions();
+    auto res = sys::Resolutions(devp);
     std::vector<sys::Mode> shown;
     float curAr = mode.h ? (float)mode.w / mode.h : 0;
     for (auto& m : res) {
@@ -2118,26 +2169,27 @@ Page Telas() {
                 Text(c, std::to_wstring(shown[k].w) + L" × " + std::to_wstring(shown[k].h), D2D1::RectF(r.left + 10, r.top, r.right - 10, r.bottom), c.body, c.text);
             }
         };
-        list.clickAt = [shown](D2D1_POINT_2F pt, D2D1_RECT_F rr) {
+        list.clickAt = [shown, dev](D2D1_POINT_2F pt, D2D1_RECT_F rr) {
             int k = (int)((pt.y - rr.top - 4) / 34);
-            if (k >= 0 && k < (int)shown.size()) { sys::SetResolution(shown[k]); Rebuild(); }
+            if (k >= 0 && k < (int)shown.size()) { sys::SetResolution(shown[k], dev.empty() ? nullptr : dev.c_str()); Rebuild(); }
         };
         rg.rows.push_back(list);
     }
     rg.rows.push_back(Toggle(L"Mostrar todas as resoluções", [] { return g_allRes; }, [](bool on) { g_allRes = on; Rebuild(); }));
     p.groups.push_back(rg);
 
-    float b = sys::Brightness();
+    float b = ds[sel].primary ? sys::Brightness() : -1;  // o brilho (DDC/CI) só fala com a tela principal
     if (b >= 0) p.groups.push_back(G({ Slider(L"Brilho", 0, 1, [] { return std::max(0.f, sys::Brightness()); }, [](float v) { sys::SetBrightness(v); },
                                               std::wstring(1, (wchar_t)0xE706), std::wstring(1, (wchar_t)0xE706)) }));
-    auto rates = sys::RefreshRates();
+    auto rates = sys::RefreshRates(devp);
     if (rates.size() > 1) {
         std::vector<std::wstring> ol;
-        int cr = sys::RefreshRate(), ci = 0;
+        int cr = sys::RefreshRate(devp), ci = 0;
         for (int k = 0; k < (int)rates.size(); k++) { ol.push_back(std::to_wstring(rates[k]) + Tr(L" Hertz")); if (rates[k] == cr) ci = k; }
-        p.groups.push_back(G({ Popup(L"Taxa de atualização", ol, [ci] { return ci; }, [rates](int k) { sys::SetRefreshRate(rates[k]); }) }));
+        p.groups.push_back(G({ Popup(L"Taxa de atualização", ol, [ci] { return ci; }, [rates, dev](int k) { sys::SetRefreshRate(rates[k], dev.empty() ? nullptr : dev.c_str()); }) }));
     }
-    p.groups.push_back(G({ Link(L"Escala", [] { OpenUri(L"ms-settings:display"); }, 0, 0, [] { return Fmt(L"%d%%", (int)std::lround(sys::ScaleFactor() * 100)); }) }));
+    RECT trc = ds[sel].rc;
+    p.groups.push_back(G({ Link(L"Escala", [] { OpenUri(L"ms-settings:display"); }, 0, 0, [trc] { return Fmt(L"%d%%", (int)std::lround(sys::ScaleFactor(&trc) * 100)); }) }));
     p.groups.push_back(Plain(Buttons({ { L"Avançado…", [] { OpenUri(L"ms-settings:display-advanced"); } }, { L"Night Shift…", [] { OpenUri(L"ms-settings:nightlight"); } } })));
     return p;
 }

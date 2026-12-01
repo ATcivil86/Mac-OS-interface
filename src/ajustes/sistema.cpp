@@ -13,6 +13,7 @@
 #include <bluetoothapis.h>
 #include <powrprof.h>
 #include <physicalmonitorenumerationapi.h>
+#include <shellscalingapi.h>
 #include <highlevelmonitorconfigurationapi.h>
 #include <shobjidl.h>
 #include <shlobj.h>
@@ -408,10 +409,26 @@ void sys::SetBrightness(float v) {
     g_brightWant = std::clamp(v, 0.f, 1.f);
     if (!g_brightBusy.exchange(true)) std::thread(BrightWorker).detach();
 }
-std::vector<sys::Mode> sys::Resolutions() {
+// as telas ligadas: a principal primeiro, as outras da esquerda para a direita (antes o Telas só via a principal)
+std::vector<sys::Display> sys::Displays() {
+    std::vector<Display> r;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR hm, HDC, LPRECT, LPARAM p) -> BOOL {
+        MONITORINFOEXW mi{}; mi.cbSize = sizeof(mi);
+        if (!GetMonitorInfoW(hm, &mi)) return TRUE;
+        Display d{ mi.szDevice, L"", mi.rcMonitor, (mi.dwFlags & MONITORINFOF_PRIMARY) != 0 };
+        DISPLAY_DEVICEW mon{ sizeof(mon) };
+        if (EnumDisplayDevicesW(mi.szDevice, 0, &mon, 0) && mon.DeviceString[0]) d.name = mon.DeviceString;
+        ((std::vector<Display>*)p)->push_back(d);
+        return TRUE;
+    }, (LPARAM)&r);
+    std::sort(r.begin(), r.end(), [](const Display& a, const Display& b) { return a.primary != b.primary ? a.primary : a.rc.left < b.rc.left; });
+    return r;
+}
+// dev: o dispositivo da tela (\\.\DISPLAY2, Display::device); nullptr = a tela principal, como antes
+std::vector<sys::Mode> sys::Resolutions(const wchar_t* dev) {
     std::vector<Mode> r;
     DEVMODEW dm{}; dm.dmSize = sizeof(dm);
-    for (DWORD i = 0; EnumDisplaySettingsW(nullptr, i, &dm); i++) {
+    for (DWORD i = 0; EnumDisplaySettingsW(dev, i, &dm); i++) {
         if (dm.dmBitsPerPel != 32) continue;
         Mode m{ (int)dm.dmPelsWidth, (int)dm.dmPelsHeight };
         if (m.w < 1024) continue;
@@ -420,42 +437,47 @@ std::vector<sys::Mode> sys::Resolutions() {
     std::sort(r.begin(), r.end(), [](const Mode& a, const Mode& b) { return a.w != b.w ? a.w > b.w : a.h > b.h; });
     return r;
 }
-sys::Mode sys::CurrentResolution() {
+sys::Mode sys::CurrentResolution(const wchar_t* dev) {
     DEVMODEW dm{}; dm.dmSize = sizeof(dm);
-    EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm);
+    EnumDisplaySettingsW(dev, ENUM_CURRENT_SETTINGS, &dm);
     return { (int)dm.dmPelsWidth, (int)dm.dmPelsHeight };
 }
-bool sys::SetResolution(Mode m) {
+bool sys::SetResolution(Mode m, const wchar_t* dev) {
     DEVMODEW dm{}; dm.dmSize = sizeof(dm);
-    EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm);
+    EnumDisplaySettingsW(dev, ENUM_CURRENT_SETTINGS, &dm);
     dm.dmPelsWidth = m.w; dm.dmPelsHeight = m.h;
     dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
-    return ChangeDisplaySettingsExW(nullptr, &dm, nullptr, CDS_UPDATEREGISTRY, nullptr) == DISP_CHANGE_SUCCESSFUL;
+    return ChangeDisplaySettingsExW(dev, &dm, nullptr, CDS_UPDATEREGISTRY, nullptr) == DISP_CHANGE_SUCCESSFUL;
 }
-int sys::RefreshRate() {
+int sys::RefreshRate(const wchar_t* dev) {
     DEVMODEW dm{}; dm.dmSize = sizeof(dm);
-    EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm);
+    EnumDisplaySettingsW(dev, ENUM_CURRENT_SETTINGS, &dm);
     return (int)dm.dmDisplayFrequency;
 }
-std::vector<int> sys::RefreshRates() {
-    Mode cur = CurrentResolution();
+std::vector<int> sys::RefreshRates(const wchar_t* dev) {
+    Mode cur = CurrentResolution(dev);
     std::vector<int> r;
     DEVMODEW dm{}; dm.dmSize = sizeof(dm);
-    for (DWORD i = 0; EnumDisplaySettingsW(nullptr, i, &dm); i++)
+    for (DWORD i = 0; EnumDisplaySettingsW(dev, i, &dm); i++)
         if ((int)dm.dmPelsWidth == cur.w && (int)dm.dmPelsHeight == cur.h && dm.dmBitsPerPel == 32 && dm.dmDisplayFrequency > 1 &&
             std::find(r.begin(), r.end(), (int)dm.dmDisplayFrequency) == r.end())
             r.push_back((int)dm.dmDisplayFrequency);
     std::sort(r.rbegin(), r.rend());
     return r;
 }
-bool sys::SetRefreshRate(int hz) {
+bool sys::SetRefreshRate(int hz, const wchar_t* dev) {
     DEVMODEW dm{}; dm.dmSize = sizeof(dm);
-    EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm);
+    EnumDisplaySettingsW(dev, ENUM_CURRENT_SETTINGS, &dm);
     dm.dmDisplayFrequency = hz;
     dm.dmFields = DM_DISPLAYFREQUENCY;
-    return ChangeDisplaySettingsExW(nullptr, &dm, nullptr, CDS_UPDATEREGISTRY, nullptr) == DISP_CHANGE_SUCCESSFUL;
+    return ChangeDisplaySettingsExW(dev, &dm, nullptr, CDS_UPDATEREGISTRY, nullptr) == DISP_CHANGE_SUCCESSFUL;
 }
-float sys::ScaleFactor() { return GetDpiForSystem() / 96.f; }
+// rc: a área da tela (Display::rc) para a escala dela (o Ajustes é DPI por monitor); nullptr = a do sistema, como antes
+float sys::ScaleFactor(const RECT* rc) {
+    UINT dx = 0, dy = 0;
+    if (rc && SUCCEEDED(GetDpiForMonitor(MonitorFromRect(rc, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &dx, &dy)) && dx) return dx / 96.f;
+    return GetDpiForSystem() / 96.f;
+}
 
 // ================= Imagem de fundo
 std::wstring sys::Wallpaper() {
