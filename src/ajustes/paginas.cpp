@@ -716,6 +716,9 @@ Page Geral() {
                                       // numa thread: o Finder grava no Registro e o Ajustes esperava até 15 s parado
                                       std::thread([on] { RunHidden(L"\"" + BinDir() + L"\\WacOSFinder.exe\" --quieto --padrao " + (on ? L"on" : L"off")); }).detach();
                                   }, L"Downloads do navegador, \"Mostrar na pasta\" e o Win+E também"),
+                           // Win+E em "Este Computador" (os discos), como o "Este Computador" do Explorador
+                           Toggle(L"Win+E abre Este Computador", [] { return Setting(L"finder_win_e", L"") == L"computador"; },
+                                  [](bool on) { SetSetting(L"finder_win_e", on ? L"computador" : L""); }),
                            // Só o Dock e a barra de menus (modo=dock, shell::SoDock): o resto fica com o Windows. Pastas voltam ao
                            // Explorador (o "Abrir pastas no Finder" de antes é guardado e volta no modo completo). Reinicia o Shell.
                            Popup(L"Modo do WacOS", { L"Completo", L"Só o Dock e a barra de menus" },
