@@ -675,12 +675,30 @@ std::wstring ClockText() {
 struct IconCache { HICON icon; UINT px; std::vector<BYTE> bgra; };
 std::vector<IconCache> g_iconCache;
 
+// o tamanho de verdade do HICON (16, 20, 24, 32...): a largura do bitmap colorido ou, nos monocromáticos, da máscara
+static UINT IconNativeSize(HICON ic) {
+    ICONINFO ii{};
+    if (!GetIconInfo(ic, &ii)) return 0;
+    BITMAP bm{};
+    UINT n = 0;
+    if (ii.hbmColor ? GetObjectW(ii.hbmColor, sizeof(bm), &bm) : ii.hbmMask && GetObjectW(ii.hbmMask, sizeof(bm), &bm)) n = (UINT)bm.bmWidth;
+    if (ii.hbmColor) DeleteObject(ii.hbmColor);
+    if (ii.hbmMask) DeleteObject(ii.hbmMask);
+    return n;
+}
+
 const std::vector<BYTE>& IconPixels(HICON ic, UINT px) {
     for (auto& c : g_iconCache) if (c.icon == ic && c.px == px) return c.bgra;
     if (g_iconCache.size() > 64) g_iconCache.clear();
     // desenhado 4× maior e reduzido pela média de cada bloco 4×4 (anti-aliasing): em 1080p (17 px) o DrawIconEx
-    // esticava o ícone de 16/32 px pelo vizinho mais próximo e a borda saía serrilhada
-    const UINT SS = 4, R = px * SS;
+    // esticava o ícone de 16/32 px pelo vizinho mais próximo e a borda saía serrilhada.
+    // Mas o ícone pequeno da bandeja (16 px a 100%, 20/24/32 nas outras escalas) só um pouco menor que px era esticado
+    // 16→17: cada pixel virava a mistura de dois e o ícone saía borrado. Esse vai 1:1, centrado, sem esticar.
+    UINT nat = IconNativeSize(ic);
+    const bool exact = nat && nat <= px && nat + 4 >= px;
+    const UINT SS = exact ? 1 : 4, R = px * SS;
+    const int off = exact ? (int)(px - nat) / 2 : 0;
+    const UINT dsz = exact ? nat : R;
     BITMAPINFO bi{}; bi.bmiHeader = { sizeof(BITMAPINFOHEADER), (LONG)R, -(LONG)R, 1, 32, BI_RGB };
     void *pb, *pw;
     HDC dc = CreateCompatibleDC(nullptr);
@@ -695,8 +713,8 @@ const std::vector<BYTE>& IconPixels(HICON ic, UINT px) {
         return g_iconCache.back().bgra;
     }
     memset(pw, 0xFF, R * R * 4);
-    HGDIOBJ old = SelectObject(dc, b); DrawIconEx(dc, 0, 0, ic, R, R, 0, nullptr, DI_NORMAL);
-    SelectObject(dc, w); DrawIconEx(dc, 0, 0, ic, R, R, 0, nullptr, DI_NORMAL);
+    HGDIOBJ old = SelectObject(dc, b); DrawIconEx(dc, off, off, ic, dsz, dsz, 0, nullptr, DI_NORMAL);
+    SelectObject(dc, w); DrawIconEx(dc, off, off, ic, dsz, dsz, 0, nullptr, DI_NORMAL);
     SelectObject(dc, old);
     auto* B = (BYTE*)pb; auto* W = (BYTE*)pw;
     for (UINT y = 0; y < px; y++)
@@ -940,8 +958,9 @@ TrayVisual EffectiveTrayVisual(const TrayIcon& t) {
 static void ResampleSquare(const std::vector<BYTE>& src, UINT sw, UINT sh, UINT px, float fillRatio, std::vector<BYTE>& out) {
     out.assign((size_t)px * px * 4, 0);
     if (!sw || !sh || !px) return;
-    float target = std::max(1.f, px * fillRatio);
-    float ox = (px - target) * 0.5f, oy = (px - target) * 0.5f;
+    // tamanho e margem em pixels inteiros: com 17 × 0,94 = 15,98 a margem era 0,51 px e toda borda caía no meio de um pixel
+    float target = std::max(1.f, std::round(px * fillRatio));
+    float ox = std::floor((px - target) * 0.5f), oy = ox;
     for (UINT y = 0; y < px; y++) {
         float ny = (y + 0.5f - oy) / target;
         if (ny < 0.f || ny >= 1.f) continue;
