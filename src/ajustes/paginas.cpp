@@ -36,7 +36,7 @@ static float LarguraRotulo(const wchar_t* pt, IDWriteTextFormat* tf) {
     std::wstring s = Tr(pt);
     IDWriteTextLayout* tl = nullptr;
     float w = 0;
-    if (SUCCEEDED(dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 4000, 100, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.width; tl->Release(); }
+    if (SUCCEEDED(cjk::Layout(dw, s.c_str(), (UINT32)s.size(), tf, 4000, 100, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.width; tl->Release(); }
     return w;
 }
 
@@ -101,7 +101,7 @@ Row Buttons(std::vector<std::pair<std::wstring, std::function<void()>>> bs) {
         for (int i = (int)bs.size() - 1; i >= 0; i--) {
             float w = 0;
             IDWriteTextLayout* tl = nullptr;
-            if (SUCCEEDED(gfx::dw->CreateTextLayout(bs[i].first.c_str(), (UINT32)bs[i].first.size(), c.center, 400, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.width; tl->Release(); }
+            if (SUCCEEDED(cjk::Layout(gfx::dw, bs[i].first.c_str(), (UINT32)bs[i].first.size(), c.center, 400, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.width; tl->Release(); }
             w = std::max(w + (tahoe::On() ? 28 : 22), 60.f);
             D2D1_RECT_F b = tahoe::On() ? D2D1::RectF(right - w, rr.top + 4, right, rr.top + 30) : D2D1::RectF(right - w, rr.top + 6, right, rr.top + 28);
             ButtonFace(c, b, bs[i].first);
@@ -115,7 +115,7 @@ Row Buttons(std::vector<std::pair<std::wstring, std::function<void()>>> bs) {
             IDWriteTextLayout* tl = nullptr;
             IDWriteTextFormat* tf = nullptr;
             cjk::Format(gfx::dw, L"SF Pro Text", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 13, L"pt-br", &tf);
-            if (tf && SUCCEEDED(gfx::dw->CreateTextLayout(bs[i].first.c_str(), (UINT32)bs[i].first.size(), tf, 400, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.width; tl->Release(); }
+            if (tf && SUCCEEDED(cjk::Layout(gfx::dw, bs[i].first.c_str(), (UINT32)bs[i].first.size(), tf, 400, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.width; tl->Release(); }
             if (tf) tf->Release();
             w = std::max(w + (tahoe::On() ? 28 : 22), 60.f);
             if (p.x >= right - w && p.x <= right && p.y >= rr.top + 4 && p.y <= rr.top + 30) { bs[i].second(); return; }
@@ -628,7 +628,7 @@ static void SetShellDoWindows(bool on) {
     }
     std::wstring exe = BinDir() + L"\\WacOSShell.exe";
     if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) return;
-    int r = MessageBoxW(GetActiveWindow(),
+    int r = idioma::Box(GetActiveWindow(),
         Tr(L"No próximo login, o WacOS abre no lugar da área de trabalho do Windows, antes do Explorador, sem a tela do Windows "
            L"aparecer antes. O Explorador continua rodando no fundo.\n\nSe algo der errado, aperte Ctrl+Alt+Shift+F11 para voltar ao "
            L"Explorador, ou desligue esta opção. Desinstalar o WacOS também desfaz isso."),
@@ -643,7 +643,7 @@ static void SetShellDoWindows(bool on) {
     RegSetKeyValueW(HKEY_CURRENT_USER, WINLOGON_K, L"Shell", REG_SZ, v.c_str(), (DWORD)(v.size() + 1) * 2);
 }
 static void TurnShellOff() {
-    int r = MessageBoxW(GetActiveWindow(),
+    int r = idioma::Box(GetActiveWindow(),
         Tr(L"O WacOS vai fechar agora e não vai mais abrir ao entrar no Windows. A barra de tarefas e o "
            L"Explorador do Windows voltam como antes, e as pastas voltam a abrir no Explorador.\n\n"
            L"Para usar de novo: abra \"WacOS\" no Menu Iniciar."),
@@ -763,7 +763,7 @@ Page Acessibilidade() {
                            Uri(L"Legendas", L"ms-settings:easeofaccess-closedcaptioning", 0xE7F0, C_GRAY) }, L"Audição"));
     p.groups.push_back(G({ Uri(L"Controle por Voz", L"ms-settings:easeofaccess-speechrecognition", 0xE720, C_BLUE),
                            Uri(L"Teclado", L"ms-settings:easeofaccess-keyboard", 0xE765, C_GRAY),
-                           Uri(L"Ponteiro do Mouse", L"ms-settings:easeofaccess-mousepointer", 0xE962, C_GRAY) }, L"Motor"));
+                           Uri(L"Ponteiro do Mouse", L"ms-settings:easeofaccess-mousepointer", 0xE962, C_GRAY) }, TrPick(L"Motor", L"Motor")));
     // Reduzir Movimento do Mac (Acessibilidade > Tela): janelas, Spotlight e Central de Notificações aparecem na hora,
     // a Central de Controle só com fade (medido no macOS 26; Shell: anim::reduceMotion)
     p.groups.push_back(G({ Toggle(L"Reduzir movimento", [] { return Setting(L"reduzir_movimento", L"0") == L"1"; },
@@ -2250,7 +2250,7 @@ Page Fundo() {
         std::wstring fit = FIT_NAMES[std::clamp(sys::WallpaperFit(), 0, 5)];
         float fw = 0;
         IDWriteTextLayout* tl = nullptr;
-        if (SUCCEEDED(gfx::dw->CreateTextLayout(fit.c_str(), (UINT32)fit.size(), c.body, 400, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); fw = m.width; tl->Release(); }
+        if (SUCCEEDED(cjk::Layout(gfx::dw, fit.c_str(), (UINT32)fit.size(), c.body, 400, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); fw = m.width; tl->Release(); }
         Text(c, n.empty() ? L"Imagem de fundo" : n, D2D1::RectF(box.left + 12, box.top, box.right - fw - 50, box.bottom), c.body, c.text);
         Text(c, fit, D2D1::RectF(box.right - 38 - fw, box.top, box.right - 30, box.bottom), c.body, c.text);
         PopupBadge(c, box.right - 18, (box.top + box.bottom) / 2);
@@ -2750,7 +2750,7 @@ Page Experimental() {
     {
         Row beta = Toggle(L"Usar a edição em Rust", [] { return false; }, [](bool on) {
             if (!on) return;
-            int r = MessageBoxW(GetActiveWindow(),
+            int r = idioma::Box(GetActiveWindow(),
                 Tr(L"O WacOS vai fechar e a versão nova, em Rust, abre no lugar dele, com os mesmos ajustes. Ela também passa a abrir no login. Para voltar, desligue esta opção nos Ajustes dela."),
                 Tr(L"Trocar para o WacOS em Rust?"), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
             if (r != IDOK) { Rebuild(); return; }

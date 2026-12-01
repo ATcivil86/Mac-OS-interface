@@ -406,7 +406,8 @@ void Paint() {
     }
     if (g_rows.empty() && g_editing < 0) {
         const wchar_t* t = g_sel == S_DONE ? Tr(L"Nenhum Lembrete Concluído") : Tr(L"Nenhum Lembrete");
-        Text(t, g_tfRow, D2D1::RectF(SB, HEAD, sz.width, sz.height * 0.7f), gray);
+        static IDWriteTextFormat* tfC = Fmt(17, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER);
+        Text(t, tfC, D2D1::RectF(SB, HEAD, sz.width, sz.height * 0.7f), gray);
     }
     rt->PopAxisAlignedClip();
     EndPaint();
@@ -614,7 +615,7 @@ void ListMenu(int id, POINT scr) {
     else if (c == 2) {
         int n = 0; for (auto& r : g_rems) if (r.list == id) n++;
         wchar_t q[200]; swprintf_s(q, Tr(L"Apagar a lista “%ls” e os %d lembretes dela?"), l->name.c_str(), n);
-        if (MessageBoxW(wnd, q, Tr(L"Lembretes"), MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
+        if (idioma::Box(wnd, q, Tr(L"Lembretes"), MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
             g_rems.erase(std::remove_if(g_rems.begin(), g_rems.end(), [id](const Rem& x) { return x.list == id; }), g_rems.end());
             g_lists.erase(std::remove_if(g_lists.begin(), g_lists.end(), [id](const List& x) { return x.id == id; }), g_lists.end());
             g_sel = g_lists[0].id;

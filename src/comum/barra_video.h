@@ -10,6 +10,7 @@
 #include <d2d1effects.h>
 #pragma comment(lib, "dxguid.lib")
 #include <dwrite.h>
+#include "fonte_cjk.h"
 #include <dwmapi.h>
 #include <algorithm>
 #include <cmath>
@@ -156,8 +157,8 @@ inline void Desenha(ID2D1RenderTarget* rt2, ID2D1SolidColorBrush* b, float W, fl
     auto mss = [](double v) { int t2 = (int)std::max(0.0, v); wchar_t s2[24]; swprintf_s(s2, L"%d:%02d", t2 / 60, t2 % 60); return std::wstring(s2); };
     std::wstring a1 = shortTc ? mss(pos) : tc(pos), a2 = shortTc ? mss(len) : tc(len);
     float tw = shortTc ? 44.f : 103.f;
-    rt2->DrawTextW(a1.c_str(), (UINT32)a1.size(), tfL, D2D1::RectF(17, by - 10, 17 + tw, by + 10), b);
-    rt2->DrawTextW(a2.c_str(), (UINT32)a2.size(), tfR, D2D1::RectF(W - 17 - tw, by - 10, W - 17, by + 10), b);
+    cjk::Draw(rt2, a1.c_str(), (UINT32)a1.size(), tfL, D2D1::RectF(17, by - 10, 17 + tw, by + 10), b);
+    cjk::Draw(rt2, a2.c_str(), (UINT32)a2.size(), tfR, D2D1::RectF(W - 17 - tw, by - 10, W - 17, by + 10), b);
     D2D1_RECT_F bar = shortTc ? D2D1::RectF(17 + tw + 8, by - 2.5f, W - 17 - tw - 8, by + 2.5f) : D2D1::RectF(113.5f, by - 2.5f, W - 113, by + 2.5f);
     track(bar, len > 0 ? (float)std::clamp(pos / len, 0.0, 1.0) : 0.f);
     hits.push_back({ SCRUB, D2D1::RectF(bar.left, by - 12, bar.right, by + 12) });

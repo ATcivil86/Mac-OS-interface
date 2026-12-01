@@ -56,9 +56,15 @@
 
 using std::wstring;
 
-// ============================================================ textos (português ou inglês, pelo idioma do Windows)
-static bool g_pt;
-static const wchar_t* T(const wchar_t* pt, const wchar_t* en) { return g_pt ? pt : en; }
+// ============================================================ textos (português, hebraico ou inglês, pelo idioma do Windows)
+static bool g_pt, g_he;
+static const wchar_t* T(const wchar_t* pt, const wchar_t* en) {
+    static const struct { const wchar_t* pt; const wchar_t* he; } he[] = {
+#include "textos_he.inc"
+    };
+    if (g_he) for (auto& t : he) if (!wcscmp(t.pt, pt)) return t.he;
+    return g_pt ? pt : en;
+}
 
 // ============================================================ caminhos e utilidades
 static wstring g_self, g_selfDir, g_src, g_dest, g_log;
@@ -956,17 +962,17 @@ static void Text(const wstring& s, D2D1_RECT_F r, float size, D2D1_COLOR_F col, 
     IDWriteTextFormat* f = Fmt(size, w, title, al); if (!f) return;
     if (vcenter) f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     ID2D1SolidColorBrush* b; g_rt->CreateSolidColorBrush(col, &b);
-    g_rt->DrawTextW(s.c_str(), (UINT32)s.size(), f, r, b);
+    cjk::Draw(g_rt, s.c_str(), (UINT32)s.size(), f, r, b);
     b->Release(); f->Release();
 }
 static float TextH(const wstring& s, float w, float size, DWRITE_FONT_WEIGHT wt = DWRITE_FONT_WEIGHT_REGULAR) {
     IDWriteTextFormat* f = Fmt(size, wt); IDWriteTextLayout* l = nullptr; float h = size * 1.3f;
-    if (f && SUCCEEDED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, w, 10000, &l))) { DWRITE_TEXT_METRICS m; l->GetMetrics(&m); h = m.height; l->Release(); }
+    if (f && SUCCEEDED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), f, w, 10000, &l))) { DWRITE_TEXT_METRICS m; l->GetMetrics(&m); h = m.height; l->Release(); }
     if (f) f->Release(); return h;
 }
 static float TextW(const wstring& s, float size, DWRITE_FONT_WEIGHT wt = DWRITE_FONT_WEIGHT_REGULAR) {
     IDWriteTextFormat* f = Fmt(size, wt); IDWriteTextLayout* l = nullptr; float w = s.size() * size * 0.55f;
-    if (f && SUCCEEDED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, 10000, 100, &l))) { DWRITE_TEXT_METRICS m; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release(); }
+    if (f && SUCCEEDED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), f, 10000, 100, &l))) { DWRITE_TEXT_METRICS m; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release(); }
     if (f) f->Release(); return w;
 }
 static void Fill(D2D1_RECT_F r, float rad, D2D1_COLOR_F c) { ID2D1SolidColorBrush* b; g_rt->CreateSolidColorBrush(c, &b); g_rt->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), b); b->Release(); }
@@ -1437,6 +1443,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR cmdLine, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     g_pt = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_PORTUGUESE;
+    g_he = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_HEBREW;
     wchar_t me[MAX_PATH]; GetModuleFileNameW(nullptr, me, MAX_PATH); g_self = me; g_selfDir = Parent(g_self);
     g_dest = Env(L"LOCALAPPDATA") + L"\\Programs\\WacOS";
     g_log = g_dest + L"\\instalacao.log";

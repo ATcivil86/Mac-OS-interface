@@ -132,13 +132,13 @@ void PaintLeopard() {
     br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
     {
         std::wstring title = g_apps ? std::wstring(Tr(L"Aplicativos")) : std::wstring(L"Downloads");
-        dc->DrawTextW(title.c_str(), (UINT32)title.size(), g_tfTitle, D2D1::RectF(0, 7, PW(), HEAD), br);
+        cjk::Draw(dc, title.c_str(), (UINT32)title.size(), g_tfTitle, D2D1::RectF(0, 7, PW(), HEAD), br);
     }
     {
         std::lock_guard<std::mutex> l(g_mx);
         if (g_files.empty()) {
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.6f));
-            dc->DrawTextW(Tr(L"Nenhum item"), (UINT32)wcslen(Tr(L"Nenhum item")), g_tfName, D2D1::RectF(0, HEAD + 30, PW(), HEAD + 60), br);
+            cjk::Draw(dc, Tr(L"Nenhum item"), (UINT32)wcslen(Tr(L"Nenhum item")), g_tfName, D2D1::RectF(0, HEAD + 30, PW(), HEAD + 60), br);
         }
         for (int i = 0; i < (int)g_files.size(); i++) {
             auto& f = g_files[i];
@@ -157,7 +157,7 @@ void PaintLeopard() {
                 dc->DrawBitmap(f.bmp, D2D1::RectF(cx - w / 2, iy - hh / 2, cx + w / 2, iy + hh / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else ui::DrawFolder(dc, ir, 0);
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
-            dc->DrawTextW(f.name.c_str(), (UINT32)f.name.size(), g_tfName, D2D1::RectF(c.left + 4, ir.bottom + 4, c.right - 4, c.bottom - 2), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, f.name.c_str(), (UINT32)f.name.size(), g_tfName, D2D1::RectF(c.left + 4, ir.bottom + 4, c.right - 4, c.bottom - 2), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
     D2D1_RECT_F b = BtnRect();  // "Abrir no Finder ›" numa pílula escura com fio claro
@@ -169,7 +169,7 @@ void PaintLeopard() {
     br->SetColor(D2D1::ColorF(1, 1, 1, 0.35f));
     dc->DrawRoundedRectangle(D2D1::RoundedRect(pill, 10, 10), br, 1);
     br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
-    dc->DrawTextW(btn.c_str(), (UINT32)btn.size(), g_tfBtn, pill, br);
+    cjk::Draw(dc, btn.c_str(), (UINT32)btn.size(), g_tfBtn, pill, br);
     br->Release();
     ui::GpuEnd(g_s);
     Motion();
@@ -217,12 +217,12 @@ void Paint() {
     }
     D2D1_COLOR_F text = dark ? D2D1::ColorF(1, 1, 1, 0.92f) : D2D1::ColorF(0, 0, 0, 0.85f);
     br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.55f) : D2D1::ColorF(0, 0, 0, 0.5f));  // título pequeno, cinza, no meio
-    dc->DrawTextW(L"Downloads", 9, g_tfTitle, D2D1::RectF(0, 7, PW(), HEAD), br);
+    cjk::Draw(dc, L"Downloads", 9, g_tfTitle, D2D1::RectF(0, 7, PW(), HEAD), br);
     {
         std::lock_guard<std::mutex> l(g_mx);
         if (g_files.empty()) {
             br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.5f) : D2D1::ColorF(0, 0, 0, 0.45f));
-            dc->DrawTextW(Tr(L"Nenhum item"), (UINT32)wcslen(Tr(L"Nenhum item")), g_tfName, D2D1::RectF(0, HEAD + 30, PW(), HEAD + 60), br);
+            cjk::Draw(dc, Tr(L"Nenhum item"), (UINT32)wcslen(Tr(L"Nenhum item")), g_tfName, D2D1::RectF(0, HEAD + 30, PW(), HEAD + 60), br);
         }
         for (int i = 0; i < (int)g_files.size(); i++) {
             auto& f = g_files[i];
@@ -241,13 +241,13 @@ void Paint() {
                 dc->DrawBitmap(f.bmp, D2D1::RectF(cx - w / 2, iy - hh / 2, cx + w / 2, iy + hh / 2), 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
             } else ui::DrawFolder(dc, ir, 0);
             br->SetColor(text);
-            dc->DrawTextW(f.name.c_str(), (UINT32)f.name.size(), g_tfName, D2D1::RectF(c.left + 4, ir.bottom + 4, c.right - 4, c.bottom - 2), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, f.name.c_str(), (UINT32)f.name.size(), g_tfName, D2D1::RectF(c.left + 4, ir.bottom + 4, c.right - 4, c.bottom - 2), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
     D2D1_RECT_F b = BtnRect();  // rodapé: "Abrir no Finder", um link discreto como no Mac (azul com o mouse em cima)
     br->SetColor(g_hover == -1 ? D2D1::ColorF(0.25f, 0.56f, 1.f, 1.f) : (dark ? D2D1::ColorF(1, 1, 1, 0.62f) : D2D1::ColorF(0, 0, 0, 0.55f)));
     std::wstring btn = std::wstring(Tr(L"Abrir no Finder")) + L"  \u203A";
-    dc->DrawTextW(btn.c_str(), (UINT32)btn.size(), g_tfBtn, b, br);
+    cjk::Draw(dc, btn.c_str(), (UINT32)btn.size(), g_tfBtn, b, br);
     br->Release();
     if (g_inGlass) backdrop::ContentEnd(g_back); else ui::GpuEnd(g_s);
     Motion();
@@ -317,7 +317,7 @@ void PaintFan() {
         br->SetColor(hot ? D2D1::ColorF(0.04f, 0.48f, 1.f, 0.95f) : D2D1::ColorF(0.12f, 0.12f, 0.13f, 0.82f));
         dc->FillRoundedRectangle(D2D1::RoundedRect(lr, 11, 11), br);
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
-        dc->DrawTextW(name.c_str(), (UINT32)name.size(), g_tfBtn, D2D1::RectF(lr.left + 10, lr.top, lr.right - 8, lr.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, name.c_str(), (UINT32)name.size(), g_tfBtn, D2D1::RectF(lr.left + 10, lr.top, lr.right - 8, lr.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         dc->PopLayer();
         dc->SetTransform(D2D1::Matrix3x2F::Identity());
     }

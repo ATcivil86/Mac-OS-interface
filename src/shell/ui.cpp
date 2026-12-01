@@ -53,7 +53,7 @@ bool ui::Init() {
                 if (FAILED(cjk::Format(dw, f.c_str(), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 13, L"", &tf)) || !tf) continue;
                 IDWriteTextLayout* tl = nullptr;
                 const wchar_t txt[] = L"Ag 0123 \xE7B8\xE8C8\xE73E\xE7C3";
-                if (SUCCEEDED(dw->CreateTextLayout(txt, (UINT32)wcslen(txt), tf, 400, 40, &tl)) && tl) {
+                if (SUCCEEDED(cjk::Layout(dw, txt, (UINT32)wcslen(txt), tf, 400, 40, &tl)) && tl) {
                     DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m);
                     DWRITE_OVERHANG_METRICS o{}; tl->GetOverhangMetrics(&o);
                     tl->Release();
@@ -748,7 +748,7 @@ IDWriteTextFormat* ui::FormatFace(const wchar_t* face, float size, DWRITE_FONT_W
 
 float ui::TextWidth(IDWriteTextFormat* tf, const std::wstring& s) {
     IDWriteTextLayout* tl = nullptr;
-    if (FAILED(dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 10000, 100, &tl))) return 0;
+    if (FAILED(cjk::Layout(dw, s.c_str(), (UINT32)s.size(), tf, 10000, 100, &tl))) return 0;
     DWRITE_TEXT_METRICS tm{}; tl->GetMetrics(&tm); tl->Release();
     return tm.widthIncludingTrailingWhitespace;
 }
@@ -1007,7 +1007,7 @@ void ui::DrawFolder(ID2D1RenderTarget* rt, D2D1_RECT_F box, wchar_t glyph) {
         IDWriteTextFormat* tf = Format(std::round(0.40f * S), DWRITE_FONT_WEIGHT_NORMAL, true, DWRITE_TEXT_ALIGNMENT_CENTER);
         auto er = R(0.03f, 0.25f, 0.97f, 0.86f);
         br->SetColor(D2D1::ColorF(0.05f, 0.42f, 0.72f, 0.9f));
-        rt->DrawTextW(&glyph, 1, tf, er, br);
+        cjk::Draw(rt, &glyph, 1, tf, er, br);
         tf->Release();
     }
     br->Release();

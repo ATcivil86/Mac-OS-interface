@@ -459,7 +459,7 @@ void Rounded(HDC dc, const RECT& r, int radius, COLORREF fill, COLORREF edge) {
 void Label(HDC dc, std::wstring_view value, RECT rect, COLORREF color, UINT align = DT_LEFT) {
     SetTextColor(dc, color);
     SetBkMode(dc, TRANSPARENT);
-    DrawTextW(dc, value.data(), (int)value.size(), &rect, align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    DrawTextW(dc, value.data(), (int)value.size(), &rect, align | (cjk::TemHebraico(value.data(), (UINT32)value.size()) ? DT_RTLREADING : 0) | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
 const wchar_t* ColumnName(int index) {

@@ -101,7 +101,7 @@ inline bool Pixels(const std::wstring& name, int px, UINT& w, UINT& h, std::vect
             tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             tf->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            rt->DrawTextW(t.c_str(), (UINT32)t.size(), tf, box, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(rt, t.c_str(), (UINT32)t.size(), tf, box, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             tf->Release();
         };
         if (is({ L"zip", L"rar", L"7z", L"tar", L"gz", L"bz2", L"xz", L"cab", L"iso" })) {  // zíper

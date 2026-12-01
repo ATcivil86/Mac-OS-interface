@@ -826,7 +826,7 @@ void DrawIcons(ID2D1RenderTarget* rt) {
         if (i == g_editIdx && g_edit) continue;
         D2D1_RECT_F lb = LabelBox(it);
         IDWriteTextLayout* lay = nullptr;
-        ui::dw->CreateTextLayout(it.name.c_str(), (UINT32)it.name.size(), g_tf, lb.right - lb.left, lb.bottom - lb.top, &lay);
+        cjk::Layout(ui::dw, it.name.c_str(), (UINT32)it.name.size(), g_tf, lb.right - lb.left, lb.bottom - lb.top, &lay);
         if (!lay) continue;
         const bool claro = !it.sel && LabelOnLight(lb);
         if (it.sel) {

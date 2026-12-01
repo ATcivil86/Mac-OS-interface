@@ -117,7 +117,7 @@ void PaintLeopard() {
         float cx = PAD_X + g_sel * PITCH + TILE / 2;
         const std::wstring& n = g_list[g_sel].name;
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.97f));
-        dc->DrawTextW(n.c_str(), (UINT32)n.size(), tf, D2D1::RectF(cx - 140, LABEL_CY - 10, cx + 140, LABEL_CY + 10), br);
+        cjk::Draw(dc, n.c_str(), (UINT32)n.size(), tf, D2D1::RectF(cx - 140, LABEL_CY - 10, cx + 140, LABEL_CY + 10), br);
     }
     br->Release();
     ui::GpuEnd(g_s);
@@ -174,7 +174,7 @@ void Paint() {
             float cx = PAD_X + g_sel * PITCH + TILE / 2;
             const std::wstring& n = g_list[g_sel].name;
             br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.80f) : D2D1::ColorF(0, 0, 0, 0.70f));
-            dc->DrawTextW(n.c_str(), (UINT32)n.size(), tf, D2D1::RectF(cx - 120, LABEL_CY - 10, cx + 120, LABEL_CY + 10), br);
+            cjk::Draw(dc, n.c_str(), (UINT32)n.size(), tf, D2D1::RectF(cx - 120, LABEL_CY - 10, cx + 120, LABEL_CY + 10), br);
             tf->Release();
         }
     }

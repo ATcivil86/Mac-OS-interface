@@ -97,10 +97,10 @@ enum ColKey { C_NAME, C_CPU, C_CPUTIME, C_THREADS, C_HANDLES, C_MEM, C_ENERGY, C
               C_CTX, C_KIND, C_GPU, C_GPUTIME, C_COMMIT, C_GPUMEM, C_RDOPS, C_WROPS, C_ENGINE, C_NAP };
 struct Col { ColKey key; const wchar_t* title; float w; };
 const std::vector<Col> COLS[T_COUNT] = {
-    { { C_NAME, Tr(L"Nome do Processo"), 0 }, { C_CPU, Tr(L"% CPU"), 80 }, { C_CPUTIME, Tr(L"Tempo de CPU"), 114 }, { C_THREADS, Tr(L"Threads"), 76 },
+    { { C_NAME, Tr(L"Nome do Processo"), 0 }, { C_CPU, Tr(L"% CPU"), 80 }, { C_CPUTIME, Tr(L"Tempo de CPU"), 114 }, { C_THREADS, Tr(L"Threads"), 92 },
       { C_CTX, Tr(L"Trocas de Contexto"), 146 }, { C_KIND, Tr(L"Tipo"), 70 }, { C_GPU, Tr(L"% GPU"), 66 }, { C_GPUTIME, Tr(L"Tempo de GPU"), 114 }, { C_PID, Tr(L"PID"), 66 }, { C_USER, Tr(L"Usuário"), 90 } },  // PID de 5 dígitos inteiro
     { { C_NAME, Tr(L"Nome do Processo"), 0 }, { C_MEM, Tr(L"Memória"), 100 }, { C_COMMIT, Tr(L"Mem. Comprometida"), 162 }, { C_GPUMEM, Tr(L"Memória da GPU"), 142 },
-      { C_THREADS, Tr(L"Threads"), 77 }, { C_HANDLES, Tr(L"Identificadores"), 128 }, { C_PID, Tr(L"PID"), 70 }, { C_USER, Tr(L"Usuário"), 110 } },
+      { C_THREADS, Tr(L"Threads"), 92 }, { C_HANDLES, Tr(L"Identificadores"), 128 }, { C_PID, Tr(L"PID"), 70 }, { C_USER, Tr(L"Usuário"), 110 } },
     { { C_NAME, Tr(L"Nome do Processo"), 0 }, { C_ENERGY, Tr(L"Impacto Energético"), 158 }, { C_CPU, Tr(L"% CPU"), 80 }, { C_GPU, Tr(L"% GPU"), 80 }, { C_NAP, Tr(L"App Nap"), 80 }, { C_PID, Tr(L"PID"), 70 }, { C_USER, Tr(L"Usuário"), 110 } },
     { { C_NAME, Tr(L"Nome do Processo"), 0 }, { C_WRITTEN, Tr(L"Bytes Gravados"), 132 }, { C_READ, Tr(L"Bytes Lidos"), 110 }, { C_WROPS, Tr(L"Gravações"), 100 }, { C_RDOPS, Tr(L"Leituras"), 100 },
       { C_PID, Tr(L"PID"), 70 }, { C_USER, Tr(L"Usuário"), 110 } },
@@ -639,11 +639,11 @@ IDWriteTextFormat *g_f14b, *g_f12, *g_f14c, *g_fHead, *g_fHeadR, *g_fStat, *g_fS
 void Text(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, const std::wstring& s, IDWriteTextFormat* tf, D2D1_RECT_F r, D2D1_COLOR_F c) {
     if (!tf || s.empty()) return;
     br->SetColor(c);
-    rt->DrawTextW(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(rt, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 float TextW(IDWriteTextFormat* tf, const std::wstring& s) {
     IDWriteTextLayout* l = nullptr; float w = 0;
-    if (tf && SUCCEEDED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 4000, 100, &l))) { DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release(); }
+    if (tf && SUCCEEDED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), tf, 4000, 100, &l))) { DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release(); }
     return w;
 }
 bool In(D2D1_RECT_F r, D2D1_POINT_2F p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }

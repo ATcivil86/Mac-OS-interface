@@ -12,6 +12,7 @@
 #include <functional>
 #include <atomic>
 #include "../comum/idioma.h"
+#include "../comum/fonte_cjk.h"
 #include <cstdio>
 
 struct IDXGISwapChain1;

@@ -91,7 +91,7 @@ void Paint() {
     auto txt = [&](const std::wstring& s, IDWriteTextFormat* f, D2D1_RECT_F r, D2D1_COLOR_F c) {
         if (!f) return;
         br->SetColor(c);
-        dc->DrawTextW(s.c_str(), (UINT32)s.size(), f, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, s.c_str(), (UINT32)s.size(), f, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
     // cabeçalhos: com o ponteiro num ícone, o nome dele aparece no lugar do título da seção (como no Mac)
     std::wstring h1 = g_hover >= 0 && g_hover < 4 ? Tr(IcoAt(g_hover).name) : Tr(L"Mover e Redimensionar");

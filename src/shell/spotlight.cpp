@@ -1317,7 +1317,7 @@ void Rebuild() {
         for (auto& a : appsR) jaApp.insert(Fold(a.name));
         std::lock_guard<std::mutex> l(g_mu);
         for (auto& w : g_winItems) {
-            int pt = Score(w.pt, q), en = Score(w.en, q), s = std::max(pt, en);
+            int pt = Score(w.pt, q), en = Score(w.en, q), s = std::max({ pt, en, Score(TrPick(w.pt.c_str(), w.en.c_str()), q) });
             if (s < 55 && PalavrasCasam(w.busca, q)) s = 55;
             if (!s || (q.size() < 3 && s < 70)) continue;  // com duas letras, só começo de palavra ou iniciais
             // o nome no idioma do WacOS; achado pelo outro idioma, continua mostrando o dele
@@ -1466,13 +1466,13 @@ Pal Colors() {
 
 void Text(ID2D1RenderTarget* rt, const std::wstring& s, IDWriteTextFormat* tf, D2D1_RECT_F r, ID2D1SolidColorBrush* br, D2D1_COLOR_F c) {
     br->SetColor(c);
-    rt->DrawTextW(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(rt, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 // nome com o trecho digitado em negrito ("zoom preços"), como no Mac
 void NameText(ID2D1RenderTarget* rt, const std::wstring& s, IDWriteTextFormat* tf, D2D1_RECT_F r, ID2D1SolidColorBrush* br, D2D1_COLOR_F c) {
     IDWriteTextLayout* lay = nullptr;
-    if (FAILED(ui::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, r.right - r.left, r.bottom - r.top, &lay))) return;
+    if (FAILED(cjk::Layout(ui::dw, s.c_str(), (UINT32)s.size(), tf, r.right - r.left, r.bottom - r.top, &lay))) return;
     std::wstring q = Fold(g_query);
     while (!q.empty() && q.back() == L' ') q.pop_back();
     size_t at = q.empty() ? std::wstring::npos : Fold(s).find(q);
@@ -1528,7 +1528,7 @@ void DrawIcon(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const Result& r,
                 float k = S / 64;
                 D2D1_MATRIX_3X2_F old; dc->GetTransform(&old);
                 dc->SetTransform(D2D1::Matrix3x2F::Scale(k, k, { cx, cy }) * old);
-                dc->DrawTextW(ini.c_str(), (UINT32)ini.size(), big, D2D1::RectF(cx - 32, cy - 32, cx + 32, cy + 32), br);
+                cjk::Draw(dc, ini.c_str(), (UINT32)ini.size(), big, D2D1::RectF(cx - 32, cy - 32, cx + 32, cy + 32), br);
                 dc->SetTransform(old);
             }
         }
@@ -1656,7 +1656,7 @@ void PaintLeopard() {
     dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, -RR, W - 0.5f, H - 0.5f), RR, RR), br, 1);
     // cabeçalho: "Spotlight" e o campo
     br->SetColor(D2D1::ColorF(0, 0, 0, 0.88f));
-    dc->DrawTextW(L"Spotlight", 9, tfB, D2D1::RectF(12, 0, 100, FIELD_H), br);
+    cjk::Draw(dc, L"Spotlight", 9, tfB, D2D1::RectF(12, 0, 100, FIELD_H), br);
     D2D1_RECT_F f = D2D1::RectF(96, (FIELD_H - 20) / 2, W - 10, (FIELD_H + 20) / 2);
     float fr = (f.bottom - f.top) / 2;
     br->SetColor(D2D1::ColorF(0.36f, 0.60f, 0.95f, 0.75f));
@@ -1678,7 +1678,7 @@ void PaintLeopard() {
         dc->FillRectangle(D2D1::RectF(tr.left, f.top + 3, tr.left + tw, f.bottom - 3), br);
     }
     br->SetColor(D2D1::ColorF(0, 0, 0, 0.9f));
-    dc->DrawTextW(g_query.c_str(), (UINT32)g_query.size(), tfN, tr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, g_query.c_str(), (UINT32)g_query.size(), tfN, tr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     if (g_caretOn && !g_selAll) dc->FillRectangle(D2D1::RectF(tr.left + tw + 0.5f, f.top + 4, tr.left + tw + 1.5f, f.bottom - 4), br);
     // a lista
     if (H > FIELD_H + 2) {
@@ -1720,13 +1720,13 @@ void PaintLeopard() {
             if (firstOfSect) {
                 std::wstring h = row.type == R_CARD ? std::wstring(Tr(L"Melhor Resultado")) : head;
                 br->SetColor(D2D1::ColorF(0, 0, 0, 0.55f));
-                dc->DrawTextW(h.c_str(), (UINT32)h.size(), tfH, D2D1::RectF(4, r.top, LEO_COL - 8, r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                cjk::Draw(dc, h.c_str(), (UINT32)h.size(), tfH, D2D1::RectF(4, r.top, LEO_COL - 8, r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 firstOfSect = row.type == R_CARD;  // o melhor resultado é sozinho: a seção de baixo também mostra o nome
             }
             const Result& res = g_res[row.res];
             DrawIcon(dc, br, res, D2D1::RectF(LEO_COL + 8, r.top + 2, LEO_COL + 24, r.top + 18), p);
             br->SetColor(sel ? D2D1::ColorF(1, 1, 1, 1) : D2D1::ColorF(0, 0, 0, 0.9f));
-            dc->DrawTextW(res.name.c_str(), (UINT32)res.name.size(), tfN, D2D1::RectF(LEO_COL + 30, r.top, W - 8, r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, res.name.c_str(), (UINT32)res.name.size(), tfN, D2D1::RectF(LEO_COL + 30, r.top, W - 8, r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         dc->PopAxisAlignedClip();
     }

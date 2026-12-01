@@ -1143,12 +1143,12 @@ std::wstring ClockFloor(double s) {
 void Text(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& s, IDWriteTextFormat* tf, D2D1_RECT_F r, D2D1_COLOR_F c) {
     if (!tf || s.empty()) return;
     br->SetColor(c);
-    dc->DrawText(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 void Glyph(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, wchar_t g, IDWriteTextFormat* tf, D2D1_RECT_F r, D2D1_COLOR_F c) {
     wchar_t s[2] = { g, 0 };
     br->SetColor(c);
-    dc->DrawText(s, 1, tf, r, br);
+    cjk::Draw(dc, s, 1, tf, r, br);
 }
 void Sym(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const wchar_t* name, D2D1_RECT_F r, D2D1_COLOR_F c) {
     br->SetColor(c);
@@ -1646,7 +1646,7 @@ void DrawContent(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, Mode m, doubl
             D2D1_RECT_F tr = D2D1::RectF(b.left + 10, top - 2, b.right - 10, top + h - 4);
             dc->PushAxisAlignedClip(D2D1::RectF(tr.left, tr.top - 10, tr.left + (tr.right - tr.left) * e, tr.bottom + 10), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
             br->SetColor(WHITE);
-            dc->DrawTextW(g_peek.title.c_str(), (UINT32)g_peek.title.size(), g_tfOla, tr, br);
+            cjk::Draw(dc, g_peek.title.c_str(), (UINT32)g_peek.title.size(), g_tfOla, tr, br);
             dc->PopAxisAlignedClip();
             break;
         }
@@ -2215,7 +2215,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 break;
             }
             GlobalAddAtomW(L"WacOS.IlhaOla");
-            static const wchar_t* ola[] = { L"olá", L"hello", L"hola", L"bonjour", L"hallo", L"ciao", L"こんにちは", L"你好", L"안녕하세요", L"привет", L"cześć", L"merhaba" };
+            static const wchar_t* ola[] = { L"olá", L"hello", L"hola", L"bonjour", L"hallo", L"ciao", L"こんにちは", L"你好", L"안녕하세요", L"привет", L"cześć", L"merhaba", L"xin chào", L"שלום" };
             int l = idioma::Current();
             Peek p; p.ola = true; p.title = ola[l >= 0 && l < (int)(sizeof(ola) / sizeof(ola[0])) ? l : 1];
             Log(L"ilha: olá (%ls)", idioma::Code());

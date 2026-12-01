@@ -268,7 +268,7 @@ float Sc() { return g_wnd ? ui::Scale(g_wnd) : 1.f; }
 
 float AlturaTexto(const std::wstring& t, IDWriteTextFormat* f, float w) {
     IDWriteTextLayout* l = nullptr; float h = 0;
-    if (f && SUCCEEDED(ui::dw->CreateTextLayout(t.c_str(), (UINT32)t.size(), f, w, 10000, &l))) { DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); h = m.height; l->Release(); }
+    if (f && SUCCEEDED(cjk::Layout(ui::dw, t.c_str(), (UINT32)t.size(), f, w, 10000, &l))) { DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); h = m.height; l->Release(); }
     return h;
 }
 
@@ -512,10 +512,10 @@ void Paint() {
             }
             textW -= 34;
             br->SetColor(vazio ? (dark ? D2D1::ColorF(1, 1, 1, 0.38f) : D2D1::ColorF(0, 0, 0, 0.35f)) : (dark ? D2D1::ColorF(1, 1, 1, 0.95f) : D2D1::ColorF(0, 0, 0, 0.88f)));
-            dc->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfA, D2D1::RectF(x, y0, x + textW, y0 + ah + 4), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+            cjk::Draw(dc, t.c_str(), (UINT32)t.size(), g_tfA, D2D1::RectF(x, y0, x + textW, y0 + ah + 4), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
             if (g_cursorOn) {  // o cursor no fim do texto
                 IDWriteTextLayout* lay = nullptr; float cx = x, cy = y0, ch = 18;
-                if (!vazio && SUCCEEDED(ui::dw->CreateTextLayout(g_texto.c_str(), (UINT32)g_texto.size(), g_tfA, textW, 10000, &lay))) {
+                if (!vazio && SUCCEEDED(cjk::Layout(ui::dw, g_texto.c_str(), (UINT32)g_texto.size(), g_tfA, textW, 10000, &lay))) {
                     DWRITE_HIT_TEST_METRICS hm{}; FLOAT px = 0, py = 0;
                     lay->HitTestTextPosition((UINT32)g_texto.size() - 1, TRUE, &px, &py, &hm);
                     cx = x + px; cy = y0 + py; ch = hm.height; lay->Release();
@@ -534,7 +534,7 @@ void Paint() {
         dc->PushAxisAlignedClip(D2D1::RectF(x - 2, 8, W - PAD + 2, H - 8), D2D1_ANTIALIAS_MODE_ALIASED);
         float y = PAD - g_scroll;
         br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.55f) : D2D1::ColorF(0, 0, 0, 0.5f));
-        dc->DrawTextW(g_q.c_str(), (UINT32)g_q.size(), g_tfQ, D2D1::RectF(x, y, x + textW, y + qh + 4), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+        cjk::Draw(dc, g_q.c_str(), (UINT32)g_q.size(), g_tfQ, D2D1::RectF(x, y, x + textW, y + qh + 4), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
         y += qh + 8;
         // a resposta entra subindo um pouco e aparecendo (0,35 s)
         float k = g_busy ? 1.f : std::clamp((float)((now - g_answerAt) / 350.0), 0.f, 1.f);
@@ -543,7 +543,7 @@ void Paint() {
         tc.a *= g_busy ? 0.6f : e;
         br->SetColor(tc);
         float dy = (1 - e) * 8;
-        dc->DrawTextW(a.c_str(), (UINT32)a.size(), g_tfA, D2D1::RectF(x, y + dy, x + textW, y + dy + ah + 4), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);  // emoji colorido
+        cjk::Draw(dc, a.c_str(), (UINT32)a.size(), g_tfA, D2D1::RectF(x, y + dy, x + textW, y + dy + ah + 4), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);  // emoji colorido
         dc->PopAxisAlignedClip();
         if (g_contentH > H) {  // barrinha de rolagem fina
             float bh = std::max(24.f, H * H / g_contentH), by = 6 + (H - 12 - bh) * (g_scroll / (g_contentH - H));

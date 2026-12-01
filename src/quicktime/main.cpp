@@ -151,7 +151,7 @@ void PaintBar() {
         }
         rt2->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, W - 0.5f, H - 0.5f), 14, 14), b);
         b->SetColor(D2D1::ColorF(1, 1, 1, 0.14f)); rt2->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, W - 0.5f, H - 0.5f), 14, 14), b, 1);
-        auto txt = [&](const std::wstring& t, IDWriteTextFormat* f, D2D1_RECT_F r, float a) { b->SetColor(D2D1::ColorF(1, 1, 1, a)); rt2->DrawTextW(t.c_str(), (UINT32)t.size(), f, r, b); };
+        auto txt = [&](const std::wstring& t, IDWriteTextFormat* f, D2D1_RECT_F r, float a) { b->SetColor(D2D1::ColorF(1, 1, 1, a)); cjk::Draw(rt2, t.c_str(), (UINT32)t.size(), f, r, b); };
         // linha de cima: volume à esquerda, ⏪ ⏯ ⏩ no meio, tela cheia à direita
         float cy = 24, cx = W / 2;
         wchar_t vg[2] = { g_volume <= 0.01f ? (wchar_t)0xE74F : (wchar_t)0xE767, 0 };
@@ -220,7 +220,7 @@ void PaintTop() {
             std::wstring name = ttl;
             size_t dot = name.find_last_of(L'.'); if (dot != std::wstring::npos && dot > 0) name = name.substr(0, dot);
             b->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
-            if (g_tfTop) rt2->DrawTextW(name.c_str(), (UINT32)name.size(), g_tfTop, D2D1::RectF(101.5f, 0, W - 12, GG_TOP), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (g_tfTop) cjk::Draw(rt2, name.c_str(), (UINT32)name.size(), g_tfTop, D2D1::RectF(101.5f, 0, W - 12, GG_TOP), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             b->Release();
         }
         rt2->EndDraw(); rt2->Release();
@@ -312,7 +312,7 @@ void Open(const std::wstring& path) {
     SetWindowTextW(wnd, name.c_str());
     if (!g_cb) g_cb = new Callback;
     HRESULT hr = MFPCreateMediaPlayer(path.c_str(), TRUE, 0, g_cb, g_video, &g_mp);
-    if (FAILED(hr)) { MessageBoxW(wnd, Tr(L"Não foi possível abrir este vídeo."), L"QuickTime Player", MB_OK | MB_ICONERROR); return; }
+    if (FAILED(hr)) { idioma::Box(wnd, Tr(L"Não foi possível abrir este vídeo."), L"QuickTime Player", MB_OK | MB_ICONERROR); return; }
     g_mp->SetVolume(g_volume);
     g_mp->SetBorderColor(RGB(0, 0, 0));  // a sobra em volta do vídeo (vertical numa janela larga): preta, não lixo da tela
     SHAddToRecentDocs(SHARD_PATHW, path.c_str());
@@ -363,7 +363,7 @@ LRESULT CALLBACK VideoProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (g_noVideo) {  // tocando só o som: o Windows não tem o codec da imagem (HEVC, ProRes...)
                 RECT r; GetClientRect(h, &r); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(200, 200, 200));
                 NONCLIENTMETRICSW nm{ sizeof(nm) }; SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(nm), &nm, 0); HFONT fo = CreateFontIndirectW(&nm.lfMessageFont); HGDIOBJ old = SelectObject(dc, fo);
-                DrawTextW(dc, Tr(L"Só o som deste vídeo pode ser tocado: o Windows não tem o codec da imagem (por exemplo HEVC). Instale as Extensões de Vídeo HEVC da Microsoft Store."), -1, &r, DT_CENTER | DT_VCENTER | DT_WORDBREAK);
+                DrawTextW(dc, Tr(L"Só o som deste vídeo pode ser tocado: o Windows não tem o codec da imagem (por exemplo HEVC). Instale as Extensões de Vídeo HEVC da Microsoft Store."), -1, &r, DT_CENTER | DT_VCENTER | DT_WORDBREAK | (idioma::Current() == idioma::HE ? DT_RTLREADING : 0));
                 SelectObject(dc, old); DeleteObject(fo);
             }
         }
@@ -417,7 +417,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     wchar_t ttl[512] = {}; GetWindowTextW(h, ttl, 512);
                     std::wstring name = ttl;
                     size_t dot = name.find_last_of(L'.'); if (dot != std::wstring::npos && dot > 0) name = name.substr(0, dot);
-                    if (g_tfTop) rt2->DrawTextW(name.c_str(), (UINT32)name.size(), g_tfTop, D2D1::RectF(101.5f, 0, W - 12, GG_TOP), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                    if (g_tfTop) cjk::Draw(rt2, name.c_str(), (UINT32)name.size(), g_tfTop, D2D1::RectF(101.5f, 0, W - 12, GG_TOP), b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                     b->Release();
                 }
                 rt2->EndDraw(); rt2->Release();
@@ -433,7 +433,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_SETTEXT: { LRESULT r = DefWindowProcW(h, m, w, l); PaintTop(); return r; }
     case WM_MFEVENT:
         if (w == 1) {
-            if (l) { MessageBoxW(h, Tr(L"Não foi possível abrir este vídeo."), L"QuickTime Player", MB_OK | MB_ICONERROR); return 0; }
+            if (l) { idioma::Box(h, Tr(L"Não foi possível abrir este vídeo."), L"QuickTime Player", MB_OK | MB_ICONERROR); return 0; }
             g_ready = true;
             { SIZE vs{}, ar{}; g_noVideo = !g_mp || FAILED(g_mp->GetNativeVideoSize(&vs, &ar)) || !vs.cx; }
             FitWindowToVideo(); if (g_mp) g_mp->Play(); Poke(); InvalidateRect(g_video, nullptr, TRUE);

@@ -249,7 +249,7 @@ void Txt(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& s
     tf->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     br->SetColor(c);
-    dc->DrawText(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
+    cjk::Draw(dc, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
     tf->Release();
 }
 float Width(const std::wstring& s, float size, DWRITE_FONT_WEIGHT wgt, bool display = false) {

@@ -471,7 +471,7 @@ std::wstring DateText(const FILETIME& ft) {
 
 std::wstring SizeText(ULONGLONG n) {  // como o Mac: unidades de 1000
     wchar_t b[48];
-    if (n < 1000) swprintf_s(b, L"%llu bytes", n);
+    if (n < 1000) swprintf_s(b, L"%llu%ls", n, Tr(L" bytes"));
     else if (n < 1000ull * 1000) swprintf_s(b, L"%.0f KB", n / 1000.0);
     else if (n < 1000ull * 1000 * 1000) swprintf_s(b, L"%.1f MB", n / 1e6);
     else swprintf_s(b, L"%.2f GB", n / 1e9);
@@ -574,7 +574,7 @@ void DrawGolden(ID2D1RenderTarget* rt, float W, float H, bool dark, bool glass) 
     br->SetColor(dark ? D2D1::ColorF(1, 1, 1, g_hoverOpen ? 0.17f : 0.10f) : D2D1::ColorF(0, 0, 0, g_hoverOpen ? 0.10f : 0.05f));
     rt->FillRoundedRectangle(D2D1::RoundedRect(g_openR, 12, 12), br);
     br->SetColor(text);
-    rt->DrawTextW(btn.c_str(), (UINT32)btn.size(), tfBtn, g_openR, br);
+    cjk::Draw(rt, btn.c_str(), (UINT32)btn.size(), tfBtn, g_openR, br);
     // ícones à esquerda da cápsula, de 40 em 40: compartilhar (24 antes dela), girar e marcação (só imagens)
     auto path = [&](auto build, float w) {
         ID2D1PathGeometry* g = nullptr;
@@ -647,7 +647,7 @@ void DrawGolden(ID2D1RenderTarget* rt, float W, float H, bool dark, bool glass) 
         tfT->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         DWRITE_TRIMMING tr{ DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 }; tfT->SetTrimming(&tr, nullptr);
         br->SetColor(text);
-        rt->DrawTextW(g_name.c_str(), (UINT32)g_name.size(), tfT, D2D1::RectF(canFull ? 53.5f : 33.f, cy - 11, iconsLeft - 8, cy + 11), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(rt, g_name.c_str(), (UINT32)g_name.size(), tfT, D2D1::RectF(canFull ? 53.5f : 33.f, cy - 11, iconsLeft - 8, cy + 11), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     if (g_bmpRt != rt && g_bmp) { g_bmp->Release(); g_bmp = nullptr; }
     if (!g_bmp && !g_px.empty()) { g_bmp = ui::Bitmap(rt, g_iw, g_ih, g_px); g_bmpRt = rt; }
@@ -669,11 +669,11 @@ void DrawGolden(ID2D1RenderTarget* rt, float W, float H, bool dark, bool glass) 
         static IDWriteTextFormat* tfI = ui::Format(11.5f, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
         for (auto* f : { tfN, tfI }) if (f) { f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP); DWRITE_TRIMMING tr{ DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 }; f->SetTrimming(&tr, nullptr); }
         br->SetColor(text);
-        if (tfN) rt->DrawTextW(g_name.c_str(), (UINT32)g_name.size(), tfN, D2D1::RectF(20, nameY - 11, W - 20, nameY + 11), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (tfN) cjk::Draw(rt, g_name.c_str(), (UINT32)g_name.size(), tfN, D2D1::RectF(20, nameY - 11, W - 20, nameY + 11), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         br->SetColor(text2);
         if (tfI) {
-            rt->DrawTextW(g_info.c_str(), (UINT32)g_info.size(), tfI, D2D1::RectF(20, nameY + 43 - 9, W - 20, nameY + 43 + 9), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            rt->DrawTextW(g_date.c_str(), (UINT32)g_date.size(), tfI, D2D1::RectF(20, nameY + 61 - 9, W - 20, nameY + 61 + 9), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(rt, g_info.c_str(), (UINT32)g_info.size(), tfI, D2D1::RectF(20, nameY + 43 - 9, W - 20, nameY + 43 + 9), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(rt, g_date.c_str(), (UINT32)g_date.size(), tfI, D2D1::RectF(20, nameY + 61 - 9, W - 20, nameY + 61 + 9), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         br->Release(); fac->Release();
         return;
@@ -875,7 +875,7 @@ void Paint() {
         rt->DrawLine({ cc.x - 2.4f, cc.y + 2.4f }, { cc.x + 2.4f, cc.y - 2.4f }, br, 1.5f);
         static IDWriteTextFormat* tfT = [] { auto* f = ui::FormatFace(L"Lucida Sans Unicode", 12, DWRITE_FONT_WEIGHT_NORMAL); if (f) f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); return f; }();
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
-        rt->DrawTextW(g_name.c_str(), (UINT32)g_name.size(), tfT, D2D1::RectF(30, 0, W - 30, LB), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(rt, g_name.c_str(), (UINT32)g_name.size(), tfT, D2D1::RectF(30, 0, W - 30, LB), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         D2D1_RECT_F body = D2D1::RectF(8, LB, W - 8, H - 8);
         rt->PushAxisAlignedClip(body, D2D1_ANTIALIAS_MODE_ALIASED);
         if (!g_text.empty()) {  // texto: a folha branca
@@ -892,7 +892,7 @@ void Paint() {
             } else {
                 br->SetColor(D2D1::ColorF(1, 1, 1, 0.55f));
                 const wchar_t* t = g_loading ? Tr(L"Carregando…") : Tr(L"Sem prévia");
-                rt->DrawTextW(t, (UINT32)wcslen(t), tfT, D2D1::RectF(body.left, (body.top + body.bottom) / 2 - 10, body.right, (body.top + body.bottom) / 2 + 10), br);
+                cjk::Draw(rt, t, (UINT32)wcslen(t), tfT, D2D1::RectF(body.left, (body.top + body.bottom) / 2 - 10, body.right, (body.top + body.bottom) / 2 + 10), br);
             }
         }
         rt->PopAxisAlignedClip();
@@ -922,10 +922,10 @@ void Paint() {
     br->SetColor(g_hoverOpen ? (dark ? D2D1::ColorF(1, 1, 1, 0.22f) : D2D1::ColorF(0, 0, 0, 0.12f)) : (dark ? D2D1::ColorF(1, 1, 1, 0.12f) : D2D1::ColorF(0, 0, 0, 0.06f)));
     rt->FillRoundedRectangle(D2D1::RoundedRect(g_openR, 6, 6), br);
     br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.9f) : D2D1::ColorF(0, 0, 0, 0.85f));
-    rt->DrawTextW(btn.c_str(), (UINT32)btn.size(), g_tfBtn, g_openR, br);
+    cjk::Draw(rt, btn.c_str(), (UINT32)btn.size(), g_tfBtn, g_openR, br);
     // nome no meio (entre os botões)
     float side = std::max(44.f, bw + 24);
-    rt->DrawTextW(g_name.c_str(), (UINT32)g_name.size(), g_tfTitle, D2D1::RectF(side, 0, W - side, BAR), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(rt, g_name.c_str(), (UINT32)g_name.size(), g_tfTitle, D2D1::RectF(side, 0, W - side, BAR), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     // prévia
     D2D1_RECT_F body = D2D1::RectF(PAD, BAR, W - PAD, H - PAD);
     rt->PushAxisAlignedClip(body, D2D1_ANTIALIAS_MODE_ALIASED);
@@ -944,7 +944,7 @@ void Paint() {
         } else {
             br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.45f) : D2D1::ColorF(0, 0, 0, 0.45f));
             const wchar_t* t = g_loading ? Tr(L"Carregando…") : Tr(L"Sem prévia");
-            rt->DrawTextW(t, (UINT32)wcslen(t), g_tfTitle, D2D1::RectF(body.left, (body.top + body.bottom) / 2 - 10, body.right, (body.top + body.bottom) / 2 + 10), br);
+            cjk::Draw(rt, t, (UINT32)wcslen(t), g_tfTitle, D2D1::RectF(body.left, (body.top + body.bottom) / 2 - 10, body.right, (body.top + body.bottom) / 2 + 10), br);
         }
     }
     rt->PopAxisAlignedClip();

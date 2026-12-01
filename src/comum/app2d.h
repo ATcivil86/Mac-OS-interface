@@ -98,7 +98,7 @@ inline const wchar_t* IconFamily() { static const wchar_t* f = HasFont(L"Segoe F
 
 inline float TextW(IDWriteTextFormat* f, const std::wstring& s) {
     IDWriteTextLayout* l = nullptr;
-    dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, 10000, 100, &l);
+    cjk::Layout(dw, s.c_str(), (UINT32)s.size(), f, 10000, 100, &l);
     if (!l) return 0;
     DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); l->Release();
     return m.widthIncludingTrailingWhitespace;
@@ -108,7 +108,7 @@ inline void Text(const std::wstring& s, IDWriteTextFormat* f, D2D1_RECT_F r, D2D
     if (s.empty() || !f) return;
     br->SetColor(c);
     // CLIP | ENABLE_COLOR_FONT (0x4): emojis em cor (Clima, Fotos...)
-    rt->DrawTextW(s.c_str(), (UINT32)s.size(), f, r, br, (D2D1_DRAW_TEXT_OPTIONS)(D2D1_DRAW_TEXT_OPTIONS_CLIP | 0x4));
+    cjk::Draw(rt, s.c_str(), (UINT32)s.size(), f, r, br, (D2D1_DRAW_TEXT_OPTIONS)(D2D1_DRAW_TEXT_OPTIONS_CLIP | 0x4));
 }
 inline void Fill(D2D1_RECT_F r, D2D1_COLOR_F c, float rad = 0) {
     br->SetColor(c);

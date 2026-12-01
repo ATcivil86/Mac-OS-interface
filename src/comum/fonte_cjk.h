@@ -13,6 +13,7 @@
 // Uso: cjk::Format(fábrica, ...) no lugar de fábrica->CreateTextFormat(...), mesmos argumentos.
 #pragma once
 #include <windows.h>
+#include <d2d1.h>
 #include <dwrite_2.h>
 #include <cstdio>
 #include <string>
@@ -73,6 +74,10 @@ inline IDWriteFontFallback* Fallback(IDWriteFactory* factory) {
         // sem idioma no mapeamento (issue #234, Beicxxxx): o DirectWrite só usa um mapeamento com idioma quando o texto
         // tem esse mesmo idioma, e os formatos de texto são criados com "pt-br"/"" : as listas daqui eram ignoradas
         // em quase todas as janelas. A escolha do idioma já foi feita acima (qual lista vai para o han).
+        // hebraico: a SF Hebrew do macOS, se instalada; senão a Segoe UI (as SF Pro do pacote não têm hebraico)
+        const DWRITE_UNICODE_RANGE hebraico[] = { { 0x0590, 0x05FF }, { 0xFB1D, 0xFB4F } };
+        const wchar_t* he[] = { L"SF Hebrew", L"Segoe UI" };
+        b->AddMapping(hebraico, ARRAYSIZE(hebraico), he, ARRAYSIZE(he), nullptr, nullptr, nullptr, 1.0f);
         b->AddMapping(hangul, ARRAYSIZE(hangul), kr.data(), (UINT32)kr.size(), nullptr, nullptr, nullptr, 1.0f);
         b->AddMapping(kana, ARRAYSIZE(kana), jp.data(), (UINT32)jp.size(), nullptr, nullptr, nullptr, 1.0f);
         if (ko) b->AddMapping(han, ARRAYSIZE(han), kr.data(), (UINT32)kr.size(), nullptr, nullptr, nullptr, 1.0f);
@@ -97,13 +102,13 @@ inline void Apply(IDWriteFactory* factory, IDWriteTextFormat* tf) {
 
 // Issue #257 (aoiro-labo): cada linha pega a altura e a linha de base da fonte que desenha o texto. Hiragino/PingFang
 // têm a subida maior e um espaço entre linhas que o SF não tem: a 13 px, um nome em japonês ficava ~2 px mais baixo que
-// o valor em latim ao lado (Sobre Este Mac, barras laterais). Nos idiomas CJK, a altura e a linha de base de todo
+// o valor em latim ao lado (Sobre Este Mac, barras laterais). Nos idiomas CJK (e no hebraico), a altura e a linha de base de todo
 // formato vêm da fonte do próprio formato (o SF): latim, CJK e misturado na mesma linha. Quem põe o próprio
 // espaçamento no texto (editor do Notas, avisos) continua mandando. Nos outros idiomas fica como antes.
 inline void Uniforme(IDWriteTextFormat* tf, IDWriteFontCollection* collection, const wchar_t* family, DWRITE_FONT_WEIGHT weight,
                      DWRITE_FONT_STYLE style, DWRITE_FONT_STRETCH stretch, float size) {
     const Prefs& p = ReadPrefs();
-    if (!tf || !family || (p.lang != L"ko" && p.lang != L"ja" && p.lang != L"zh")) return;
+    if (!tf || !family || (p.lang != L"ko" && p.lang != L"ja" && p.lang != L"zh" && p.lang != L"he")) return;
     IDWriteFontCollection* col = collection;
     if (!col) tf->GetFontCollection(&col); else col->AddRef();
     if (!col) return;
@@ -133,6 +138,40 @@ inline HRESULT Format(IDWriteFactory* factory, const wchar_t* family, IDWriteFon
         Uniforme(*out, collection, family, weight, style, stretch, size);
     }
     return hr;
+}
+
+// Texto com hebraico se lê da direita para a esquerda: sem isto o ponto final, as reticências e os números caíam do
+// lado errado. Só o sentido da leitura muda; o alinhamento continua no mesmo lado da janela (LEADING vira TRAILING).
+inline bool TemHebraico(const wchar_t* s, UINT32 n) {
+    for (UINT32 i = 0; s && i < n; i++)
+        if ((s[i] >= 0x0590 && s[i] <= 0x05FF) || (s[i] >= 0xFB1D && s[i] <= 0xFB4F)) return true;
+    return false;
+}
+inline DWRITE_TEXT_ALIGNMENT Espelho(DWRITE_TEXT_ALIGNMENT a) {
+    return a == DWRITE_TEXT_ALIGNMENT_LEADING ? DWRITE_TEXT_ALIGNMENT_TRAILING : a == DWRITE_TEXT_ALIGNMENT_TRAILING ? DWRITE_TEXT_ALIGNMENT_LEADING : a;
+}
+
+// factory->CreateTextLayout(...), com o sentido de leitura do texto
+inline HRESULT Layout(IDWriteFactory* factory, const wchar_t* s, UINT32 n, IDWriteTextFormat* tf, float w, float h, IDWriteTextLayout** out) {
+    HRESULT hr = factory->CreateTextLayout(s, n, tf, w, h, out);
+    if (SUCCEEDED(hr) && out && *out && TemHebraico(s, n)) {
+        (*out)->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+        (*out)->SetTextAlignment(Espelho((*out)->GetTextAlignment()));
+    }
+    return hr;
+}
+
+// rt->DrawText(...), com o sentido de leitura do texto (o formato volta ao que era: é compartilhado)
+inline void Draw(ID2D1RenderTarget* rt, const wchar_t* s, UINT32 n, IDWriteTextFormat* tf, const D2D1_RECT_F& r, ID2D1Brush* br,
+                 D2D1_DRAW_TEXT_OPTIONS opt = D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE mm = DWRITE_MEASURING_MODE_NATURAL) {
+    if (!tf || !TemHebraico(s, n)) { rt->DrawTextW(s, n, tf, r, br, opt, mm); return; }
+    const DWRITE_READING_DIRECTION dir = tf->GetReadingDirection();
+    const DWRITE_TEXT_ALIGNMENT al = tf->GetTextAlignment();
+    tf->SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+    tf->SetTextAlignment(Espelho(al));
+    rt->DrawTextW(s, n, tf, r, br, opt, mm);
+    tf->SetReadingDirection(dir);
+    tf->SetTextAlignment(al);
 }
 
 }  // namespace cjk

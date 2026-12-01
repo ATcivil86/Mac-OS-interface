@@ -148,7 +148,8 @@ const float ARROW = 18;      // faixa com a setinha em cima/embaixo de um menu q
 // símbolos só em poucos itens (Ajustes…), como no Golden Gate
 bool GoldenMenus() { return backdrop::Liquid() && backdrop::Current().golden; }
 #define MENU_R (GoldenMenus() ? 11.f : MENU_R_TAHOE)  // Golden Gate: canto de 11 (medido)
-bool GoldenIcon(const std::wstring& label) {
+bool GoldenIcon(const std::wstring& nome) {
+    const std::wstring label = idioma::Reverso(nome);
     // macOS 27: o menu da Apple tem símbolo nestes. (O if estava no fim do comentário da linha do for: o laço
     // devolvia false no 1º item e nenhum menu ganhava símbolo.)
     for (const wchar_t* k : { L"Ajustes", L"Settings", L"System Settings", L"Preferências", L"Preferences", L"Sobre Este", L"About This", L"App Store", L"Microsoft Store" })
@@ -242,12 +243,12 @@ void Paint(Level& l) {
         }
         if (it.icon && !it.checked && g_tfIcon) {
             wchar_t g[2] = { it.icon, 0 };
-            rt->DrawTextW(g, 1, g_tfIcon, D2D1::RectF(13, it.r.top, 33, it.r.bottom), br);
+            cjk::Draw(rt, g, 1, g_tfIcon, D2D1::RectF(13, it.r.top, 33, it.r.bottom), br);
         }
-        rt->DrawTextW(it.label.c_str(), (UINT32)it.label.size(), g_tf, D2D1::RectF(l.textL, it.r.top, l.w - TEXTR, it.r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(rt, it.label.c_str(), (UINT32)it.label.size(), g_tf, D2D1::RectF(l.textL, it.r.top, l.w - TEXTR, it.r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         if (!it.shortcut.empty()) {
             if (!hot) br->SetColor(it.disabled ? dim : gray);
-            rt->DrawTextW(it.shortcut.c_str(), (UINT32)it.shortcut.size(), g_tfR, D2D1::RectF(l.textL, it.r.top, l.w - TEXTR - (it.sub ? 16 : 0), it.r.bottom), br);
+            cjk::Draw(rt, it.shortcut.c_str(), (UINT32)it.shortcut.size(), g_tfR, D2D1::RectF(l.textL, it.r.top, l.w - TEXTR - (it.sub ? 16 : 0), it.r.bottom), br);
         }
         if (it.sub) {  // ›
             float x = l.w - TEXTR - 4;
@@ -416,8 +417,8 @@ std::wstring OurSettingsPage(Level* l, const Item& it) {
     if (!explorer) return L"";
     std::wstring t;
     for (wchar_t c : it.label) if (c != L'&') t += towlower(c);
-    if (t == L"display settings" || t == L"configurações de exibição" || t == L"configurações de vídeo" || t == L"configurações da tela") return L"telas";
-    if (t == L"personalize" || t == L"personalizar") return L"fundo";
+    if (t == L"display settings" || t == L"configurações de exibição" || t == L"configurações de vídeo" || t == L"configurações da tela" || t == L"הגדרות תצוגה") return L"telas";
+    if (t == L"personalize" || t == L"personalizar" || t == L"התאמה אישית") return L"fundo";
     return L"";
 }
 

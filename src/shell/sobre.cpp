@@ -166,7 +166,7 @@ void Text(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& 
         dots->Release();
     }
     IDWriteTextLayout* lay = nullptr;
-    if (SUCCEEDED(ui::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, r.right - r.left, r.bottom - r.top, &lay))) {
+    if (SUCCEEDED(cjk::Layout(ui::dw, s.c_str(), (UINT32)s.size(), tf, r.right - r.left, r.bottom - r.top, &lay))) {
         if (underline) lay->SetUnderline(TRUE, { 0, (UINT32)s.size() });
         br->SetColor(c);
         dc->DrawTextLayout({ r.left, r.top }, lay, br);

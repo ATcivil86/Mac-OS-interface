@@ -525,8 +525,8 @@ void PaintApps(ID2D1DeviceContext* dc, const Geo& g, float ease) {
     br->SetColor(text2);
     simbolo::Draw(dc, L"square.grid.2x2", D2D1::RectF(P.left + 22, P.top + AP_HEAD / 2 - 10, P.left + 42, P.top + AP_HEAD / 2 + 10), br);
     D2D1_RECT_F fr = D2D1::RectF(P.left + 54, P.top, P.right - 54, P.top + AP_HEAD);
-    if (g_query.empty()) { br->SetColor(text2); dc->DrawTextW(Tr(L"Aplicativos"), (UINT32)wcslen(Tr(L"Aplicativos")), g_apField, fr, br); }
-    else { br->SetColor(text); dc->DrawTextW(g_query.c_str(), (UINT32)g_query.size(), g_apField, fr, br); }
+    if (g_query.empty()) { br->SetColor(text2); cjk::Draw(dc, Tr(L"Aplicativos"), (UINT32)wcslen(Tr(L"Aplicativos")), g_apField, fr, br); }
+    else { br->SetColor(text); cjk::Draw(dc, g_query.c_str(), (UINT32)g_query.size(), g_apField, fr, br); }
     float tw = g_query.empty() ? 0 : ui::TextWidth(g_apField, g_query);
     br->SetColor(D2D1::ColorF(0.04f, 0.45f, 0.93f, 1));
     if (((GetTickCount() / 530) & 1) == 0) dc->FillRectangle(D2D1::RectF(fr.left + tw + 1, P.top + AP_HEAD / 2 - 13, fr.left + tw + 3, P.top + AP_HEAD / 2 + 13), br);
@@ -544,14 +544,14 @@ void PaintApps(ID2D1DeviceContext* dc, const Geo& g, float ease) {
         auto& [title, list] = secs[si];
         if (si > 0) { br->SetColor(line); dc->FillRectangle(D2D1::RectF(P.left + AP_PAD, y - 0.5f, P.right - AP_PAD, y + 0.5f), br); }
         br->SetColor(text);
-        dc->DrawTextW(title.c_str(), (UINT32)title.size(), g_apSec, D2D1::RectF(P.left + AP_PAD, y, P.right - 140, y + AP_SEC), br);
+        cjk::Draw(dc, title.c_str(), (UINT32)title.size(), g_apSec, D2D1::RectF(P.left + AP_PAD, y, P.right - 140, y + AP_SEC), br);
         bool more = si < 16 && g_apMore[si];
         bool canMore = (int)list.size() > AP_COLS && g_query.empty();
         if (canMore) {
             const wchar_t* m = more ? Tr(L"Mostrar Menos") : Tr(L"Mostrar Mais");
             br->SetColor(text2);
             D2D1_RECT_F mr = D2D1::RectF(P.right - AP_PAD - 120, y, P.right - AP_PAD, y + AP_SEC);
-            dc->DrawTextW(m, (UINT32)wcslen(m), g_apMoreTf, mr, br);
+            cjk::Draw(dc, m, (UINT32)wcslen(m), g_apMoreTf, mr, br);
             g_apHits.push_back({ mr, 1, si });
         }
         y += AP_SEC;
@@ -568,12 +568,12 @@ void PaintApps(ID2D1DeviceContext* dc, const Geo& g, float ease) {
             if (list[k] == g_press) { br->SetColor(D2D1::ColorF(0, 0, 0, 0.25f)); dc->FillRoundedRectangle(D2D1::RoundedRect(ir, art * 0.22f, art * 0.22f), br); }
             br->SetColor(text);
             std::wstring nome = NomeDe(a);
-            dc->DrawTextW(nome.c_str(), (UINT32)nome.size(), g_apLabel, D2D1::RectF(cx - cell / 2 + 4, y + AP_ICON + 10, cx + cell / 2 - 4, y + AP_ICON + 28), br);
+            cjk::Draw(dc, nome.c_str(), (UINT32)nome.size(), g_apLabel, D2D1::RectF(cx - cell / 2 + 4, y + AP_ICON + 10, cx + cell / 2 - 4, y + AP_ICON + 28), br);
             g_apHits.push_back({ D2D1::RectF(cx - cell / 2 + 6, y, cx + cell / 2 - 6, y + AP_ROW - 6), 0, list[k] });
         }
         y += AP_ROW + 8;
     }
-    if (secs.empty()) { br->SetColor(text2); dc->DrawTextW(Tr(L"Nenhum resultado"), (UINT32)wcslen(Tr(L"Nenhum resultado")), g_apSec, D2D1::RectF(P.left + AP_PAD, y, P.right, y + 40), br); y += 40; }
+    if (secs.empty()) { br->SetColor(text2); cjk::Draw(dc, Tr(L"Nenhum resultado"), (UINT32)wcslen(Tr(L"Nenhum resultado")), g_apSec, D2D1::RectF(P.left + AP_PAD, y, P.right, y + 40), br); y += 40; }
     dc->PopAxisAlignedClip();
     float contentH = y + g_apScroll - (clip.top + 6) + 14;
     if (std::fabs(contentH - g_apContentH) > 0.5f) { g_apContentH = contentH; PostMessageW(g_wnd, WM_LP_FRAME, 0, 0); }  // o painel acompanha o conteúdo
@@ -632,7 +632,7 @@ void Paint() {
             br->SetColor(D2D1::ColorF(1, 1, 1, i == g_cat ? 1.f : 0.85f));
             float tw2 = ui::TextWidth(g_tfSearch, Tr(CATS[i]));
             float cx = (cr[i].left + cr[i].right) / 2;
-            dc->DrawTextW(Tr(CATS[i]), (UINT32)wcslen(Tr(CATS[i])), g_tfSearch, D2D1::RectF(cx - tw2 / 2, cr[i].top, cx + tw2 / 2 + 4, cr[i].bottom), br);
+            cjk::Draw(dc, Tr(CATS[i]), (UINT32)wcslen(Tr(CATS[i])), g_tfSearch, D2D1::RectF(cx - tw2 / 2, cr[i].top, cx + tw2 / 2 + 4, cr[i].bottom), br);
         }
     } else if (liquid::Leopard() && g_query.empty()) {
         // Mac OS X (o Launchpad do Lion): sem campo de busca; digitar ainda filtra, e aí o campo aparece
@@ -647,15 +647,15 @@ void Paint() {
     float tw = ui::TextWidth(g_tfSearch, shown), gw = 20 * g.k;
     float tx = tahoe ? sr.left + 16 * g.k : g_query.empty() ? (sr.left + sr.right) / 2 - (tw + gw) / 2 : sr.left + 10 * g.k;
     br->SetColor(D2D1::ColorF(1, 1, 1, g_query.empty() ? 0.50f : 0.92f));
-    dc->DrawTextW(L"", 1, g_tfIcon, D2D1::RectF(tx, sr.top, tx + gw, sr.bottom), br);
-    dc->DrawTextW(shown.c_str(), (UINT32)shown.size(), g_tfSearch, D2D1::RectF(tx + gw, sr.top, sr.right - 8, sr.bottom), br);
+    cjk::Draw(dc, L"", 1, g_tfIcon, D2D1::RectF(tx, sr.top, tx + gw, sr.bottom), br);
+    cjk::Draw(dc, shown.c_str(), (UINT32)shown.size(), g_tfSearch, D2D1::RectF(tx + gw, sr.top, sr.right - 8, sr.bottom), br);
     }
 
     {
         std::lock_guard<std::mutex> lk(g_mu);
         if (!g_ready) {
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.6f));
-            dc->DrawTextW(Tr(L"Carregando apps…"), (UINT32)wcslen(Tr(L"Carregando apps…")), g_tfLabel, D2D1::RectF(0, g.H / 2 - 20, g.W, g.H / 2 + 20), br);
+            cjk::Draw(dc, Tr(L"Carregando apps…"), (UINT32)wcslen(Tr(L"Carregando apps…")), g_tfLabel, D2D1::RectF(0, g.H / 2 - 20, g.W, g.H / 2 + 20), br);
         } else {
             float px = PageNow();
             D2D1_MATRIX_3X2_F base; dc->GetTransform(&base);
@@ -703,22 +703,22 @@ void Paint() {
                 std::wstring nome = NomeDe(a);
                 if (liquid::Leopard() && tfLeo) {
                     br->SetColor(D2D1::ColorF(0, 0, 0, 0.75f));
-                    dc->DrawTextW(nome.c_str(), (UINT32)nome.size(), tfLeo, D2D1::RectF(lr.left, lr.top + 1.5f, lr.right, lr.bottom + 1.5f), br);
+                    cjk::Draw(dc, nome.c_str(), (UINT32)nome.size(), tfLeo, D2D1::RectF(lr.left, lr.top + 1.5f, lr.right, lr.bottom + 1.5f), br);
                     br->SetColor(D2D1::ColorF(1, 1, 1, 0.98f));
-                    dc->DrawTextW(nome.c_str(), (UINT32)nome.size(), tfLeo, lr, br);
+                    cjk::Draw(dc, nome.c_str(), (UINT32)nome.size(), tfLeo, lr, br);
                     if (g_jiggle) dc->SetTransform(base);
                     continue;
                 }
                 br->SetColor(D2D1::ColorF(0, 0, 0, 0.35f));  // sombra leve do texto
-                dc->DrawTextW(nome.c_str(), (UINT32)nome.size(), g_tfLabel, D2D1::RectF(lr.left, lr.top + 1, lr.right, lr.bottom + 1), br);
+                cjk::Draw(dc, nome.c_str(), (UINT32)nome.size(), g_tfLabel, D2D1::RectF(lr.left, lr.top + 1, lr.right, lr.bottom + 1), br);
                 br->SetColor(D2D1::ColorF(1, 1, 1, 0.96f));
-                dc->DrawTextW(nome.c_str(), (UINT32)nome.size(), g_tfLabel, lr, br);
+                cjk::Draw(dc, nome.c_str(), (UINT32)nome.size(), g_tfLabel, lr, br);
                 if (g_jiggle) dc->SetTransform(base);
             }
             }
             if (g_view.empty()) {
                 br->SetColor(D2D1::ColorF(1, 1, 1, 0.6f));
-                dc->DrawTextW(Tr(L"Nenhum resultado"), (UINT32)wcslen(Tr(L"Nenhum resultado")), g_tfLabel, D2D1::RectF(0, g.H / 2 - 20, g.W, g.H / 2 + 20), br);
+                cjk::Draw(dc, Tr(L"Nenhum resultado"), (UINT32)wcslen(Tr(L"Nenhum resultado")), g_tfLabel, D2D1::RectF(0, g.H / 2 - 20, g.W, g.H / 2 + 20), br);
             }
             int n = Pages();
             if (n > 1) {

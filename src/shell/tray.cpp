@@ -51,9 +51,9 @@ int tray::PrivacyBits() {
         if (!IsPrivacy(t) || t.hidden) continue;
         std::wstring s = t.tip; for (auto& c : s) c = towlower(c);
         bool cam = false, mic = false;
-        for (auto w : { L"camera", L"câmera", L"cámara", L"caméra", L"kamera", L"fotocamera", L"камер", L"カメラ", L"카메라", L"摄像", L"相机", L"webcam" })
+        for (auto w : { L"camera", L"câmera", L"cámara", L"caméra", L"kamera", L"fotocamera", L"камер", L"カメラ", L"카메라", L"摄像", L"相机", L"מצלמ", L"webcam" })
             if (s.find(w) != std::wstring::npos) cam = true;
-        for (auto w : { L"micro", L"mikro", L"микрофон", L"マイク", L"마이크", L"麦克风" })
+        for (auto w : { L"micro", L"mikro", L"микрофон", L"マイク", L"마이크", L"麦克风", L"מיקרופון" })
             if (s.find(w) != std::wstring::npos) mic = true;
         if (!cam && !mic) mic = true;
         bits |= (mic ? 1 : 0) | (cam ? 2 : 0);

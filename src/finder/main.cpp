@@ -1969,7 +1969,7 @@ static void Line(ID2D1DeviceContext* dc, ID2D1Brush* b, float x1, float y1, floa
 }
 
 static void DrawGlyph(ID2D1DeviceContext* dc, wchar_t g, D2D1_RECT_F r, ID2D1Brush* b, IDWriteTextFormat* tf = nullptr) {
-    dc->DrawTextW(&g, 1, tf ? tf : g_tfGlyph, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, &g, 1, tf ? tf : g_tfGlyph, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 static bool DrawCloudBrand(ID2D1DeviceContext* dc, nuvem::Provider provider, float cx, float cy) {
@@ -2490,7 +2490,7 @@ static void DrawDocument(ID2D1DeviceContext* dc, D2D1_RECT_F box, const std::wst
         br->SetColor(glyph ? D2D1::ColorF(0.50f, 0.50f, 0.52f) : gc);
         D2D1_RECT_F lr = glyph ? D2D1::RectF(pg.left, pg.top + 0.66f * ph, pg.right, pg.top + 0.86f * ph)
                                : D2D1::RectF(pg.left, pg.top + 0.45f * ph, pg.right, pg.top + 0.75f * ph);
-        dc->DrawTextW(label.c_str(), (UINT32)label.size(), g_tfDocExt, lr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, label.c_str(), (UINT32)label.size(), g_tfDocExt, lr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 }
 
@@ -2577,7 +2577,7 @@ static void DrawSidebar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
                 std::wstring up = s.label;
                 for (auto& ch : up) ch = towupper(ch);
                 br->SetColor(D2D1::ColorF(96 / 255.f, 110 / 255.f, 128 / 255.f, 1));
-                dc->DrawTextW(up.c_str(), (UINT32)up.size(), g_tfSideHdr, D2D1::RectF(21 + dx, y + 8 + SideHeaderGap(k), Lay::SIDEBAR_W - 30, y + SideRowH(k)), br);
+                cjk::Draw(dc, up.c_str(), (UINT32)up.size(), g_tfSideHdr, D2D1::RectF(21 + dx, y + 8 + SideHeaderGap(k), Lay::SIDEBAR_W - 30, y + SideRowH(k)), br);
                 float tcx = 13 + dx, tcy = y + 14 + SideHeaderGap(k);
                 ID2D1Factory* fac = nullptr; dc->GetFactory(&fac);
                 ID2D1PathGeometry* tri = nullptr;
@@ -2595,7 +2595,7 @@ static void DrawSidebar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
                 if (fac) fac->Release();
                 continue;  // Leopard: sem a seta da direita (o triângulo é este)
             } else
-            dc->DrawTextW(s.label.c_str(), (UINT32)s.label.size(), g_tfSideHdr, D2D1::RectF(16 + dx, y + 8 + SideHeaderGap(k), Lay::SIDEBAR_W - 30, y + SideRowH(k)), br);
+            cjk::Draw(dc, s.label.c_str(), (UINT32)s.label.size(), g_tfSideHdr, D2D1::RectF(16 + dx, y + 8 + SideHeaderGap(k), Lay::SIDEBAR_W - 30, y + SideRowH(k)), br);
             if (k == g_hoverSide) {  // seta para recolher/expandir, só ao passar o mouse
                 float cx = Lay::SIDEBAR_W - 20, cy = y + 14 + SideHeaderGap(k);
                 if (s.collapsed) { Line(dc, br, cx - 1.5f, cy - 3.5f, cx + 2, cy, 1.4f); Line(dc, br, cx + 2, cy, cx - 1.5f, cy + 3.5f, 1.4f); }
@@ -2668,7 +2668,7 @@ static void DrawSidebar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
             }
         }
         br->SetColor(g_tahoe && cur ? tahoe::Accent(g_dark) : leoSide && cur ? D2D1::ColorF(1, 1, 1, 1) : pal.text);
-        dc->DrawTextW(s.label.c_str(), (UINT32)s.label.size(), g_tfSide, D2D1::RectF(40 + dx
+        cjk::Draw(dc, s.label.c_str(), (UINT32)s.label.size(), g_tfSide, D2D1::RectF(40 + dx
 , y, Lay::SIDEBAR_W - 12, y + Lay::SIDE_ROW_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
     }
@@ -2800,9 +2800,9 @@ static void DrawToolbar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
         float x0 = (s.width - tw - 20) / 2;
         DrawFolder(dc, D2D1::RectF(x0, 3.5f, x0 + 15, 18.5f), 0, br);
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.5f));
-        dc->DrawTextW(title.c_str(), (UINT32)title.size(), g_tfTitle, D2D1::RectF(x0 + 20, 1, x0 + 20 + tw + 4, 23), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, title.c_str(), (UINT32)title.size(), g_tfTitle, D2D1::RectF(x0 + 20, 1, x0 + 20 + tw + 4, 23), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         br->SetColor(D2D1::ColorF(0, 0, 0, g_winActive ? 0.85f : 0.45f));
-        dc->DrawTextW(title.c_str(), (UINT32)title.size(), g_tfTitle, D2D1::RectF(x0 + 20, 0, x0 + 20 + tw + 4, 22), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, title.c_str(), (UINT32)title.size(), g_tfTitle, D2D1::RectF(x0 + 20, 0, x0 + 20 + tw + 4, 22), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         {   // a pílula oval de mostrar/ocultar a barra de ferramentas no canto direito do título (captura do 10.5)
             D2D1_RECT_F pr = D2D1::RectF(s.width - 31, 6, s.width - 9, 16);
             D2D1_GRADIENT_STOP st[3] = { { 0, D2D1::ColorF(0.99f, 0.99f, 0.99f) }, { 0.5f, D2D1::ColorF(0.86f, 0.86f, 0.86f) }, { 1, D2D1::ColorF(0.97f, 0.97f, 0.97f) } };
@@ -2822,7 +2822,7 @@ static void DrawToolbar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
     std::wstring title = CurrentTitle();
     float titleRight = ToolRect(TB_V_ICONS).left - 12;
     br->SetColor(pal.text);
-    dc->DrawTextW(title.c_str(), (UINT32)title.size(), g_tfTitle, D2D1::RectF(tx + (g_hoverTitle ? 25 : 0), Lay::TOOL_CY - 13, titleRight, Lay::TOOL_CY + 13), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, title.c_str(), (UINT32)title.size(), g_tfTitle, D2D1::RectF(tx + (g_hoverTitle ? 25 : 0), Lay::TOOL_CY - 13, titleRight, Lay::TOOL_CY + 13), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
     if (!SearchExpanded()) return;
@@ -2861,7 +2861,7 @@ static void DrawToolbar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
     DrawToolIcon(dc, TB_SEARCH, D2D1::RectF(sr.left + 3, sr.top, sr.left + 27, sr.bottom), br);
     D2D1_RECT_F tr{ sr.left + 28, sr.top, sr.right - 8, sr.bottom };
     if (g_search.text.empty() && !g_searchFocus) return;
-    if (g_search.text.empty()) dc->DrawTextW(Tr(L"Buscar"), (UINT32)wcslen(Tr(L"Buscar")), g_tfSearch, tr, br);
+    if (g_search.text.empty()) cjk::Draw(dc, Tr(L"Buscar"), (UINT32)wcslen(Tr(L"Buscar")), g_tfSearch, tr, br);
     ID2D1SolidColorBrush *sel = nullptr, *txt = nullptr;
     dc->CreateSolidColorBrush(D2D1::ColorF(pal.accent.r, pal.accent.g, pal.accent.b, 0.30f), &sel);
     dc->CreateSolidColorBrush(pal.text, &txt);
@@ -2998,7 +2998,7 @@ static void DrawTagDots(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float 
 static float TextWidth(const std::wstring& s, IDWriteTextFormat* tf) {
     IDWriteTextLayout* tl = nullptr;
     float w = 0;
-    if (SUCCEEDED(gfx::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 4000, 40, &tl))) {
+    if (SUCCEEDED(cjk::Layout(gfx::dw, s.c_str(), (UINT32)s.size(), tf, 4000, 40, &tl))) {
         DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; tl->Release();
     }
     return w;
@@ -3089,7 +3089,7 @@ static void DrawListHeader(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Soli
             if (!c.show) continue;
             float l = c.id == SORT_NAME ? c.l + 20 : c.l;
             br->SetColor(D2D1::ColorF(0, 0, 0, 0.88f));
-            if (tfH) dc->DrawTextW(c.t, (UINT32)wcslen(c.t), tfH, D2D1::RectF(l, top, c.r - 16, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (tfH) cjk::Draw(dc, c.t, (UINT32)wcslen(c.t), tfH, D2D1::RectF(l, top, c.r - 16, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             if (c.id == g_sortCol) {  // ▲/▼ cheio na ponta direita da coluna
                 float ax = c.r - 12, cy = (top + bottom) / 2;
                 ID2D1Factory* f = nullptr; dc->GetFactory(&f);
@@ -3131,7 +3131,7 @@ static void DrawListHeader(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Soli
         br->SetColor(c.id == SORT_NAME ? pal.text : pal.text2);  // como no Finder: só o título da primeira coluna em destaque
         D2D1_RECT_F r{ c.l, top, c.r, bottom };
         if (c.right) r.right -= 14;  // espaço da seta
-        dc->DrawTextW(c.title, (UINT32)wcslen(c.title), c.right ? g_tfHeaderR : c.id == SORT_NAME ? g_tfHeader : g_tfHeaderL, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, c.title, (UINT32)wcslen(c.title), c.right ? g_tfHeaderR : c.id == SORT_NAME ? g_tfHeader : g_tfHeaderL, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         if (active) {  // seta ˄/˅ do lado direito da coluna
             float ax = c.right ? c.r - 6 : c.r - 12, cy = (top + bottom) / 2;
             br->SetColor(pal.text2);
@@ -3163,7 +3163,7 @@ static void DrawListRows(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
         float top = row.y + dy, bottom = top + row.h;
         if (row.item < 0) {  // título do grupo
             br->SetColor(pal.text2);
-            dc->DrawTextW(row.title.c_str(), (UINT32)row.title.size(), g_tfGroup, D2D1::RectF(k.nameL + 4, top + 14, k.nameR, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, row.title.c_str(), (UINT32)row.title.size(), g_tfGroup, D2D1::RectF(k.nameL + 4, top + 14, k.nameR, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             n = 0;
             continue;
         }
@@ -3194,7 +3194,7 @@ static void DrawListRows(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
             float dots = TagDotsWidth(e.tags);
             if (dots) lr.right -= dots + 8;
             br->SetColor(main);
-            dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), g_tfRow, lr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), g_tfRow, lr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             if (dots)  // etiquetas logo depois do nome
                 DrawTagDots(dc, br, std::min(lr.left + TextWidth(e.label, g_tfRow) + 6, lr.right + 6), (lr.top + lr.bottom) / 2, e.tags,
                             e.sel ? (g_winActive ? pal.accent : pal.inactiveSel) : pal.content);
@@ -3202,19 +3202,19 @@ static void DrawListRows(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
         br->SetColor(second);
         if (k.size) {
             std::wstring sz = SizeText(e);
-            dc->DrawTextW(sz.c_str(), (UINT32)sz.size(), g_tfRowR, D2D1::RectF(k.sizeL, top, k.sizeR - 14, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, sz.c_str(), (UINT32)sz.size(), g_tfRowR, D2D1::RectF(k.sizeL, top, k.sizeR - 14, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (k.kind) {
             std::wstring kn = KindName(e);
-            dc->DrawTextW(kn.c_str(), (UINT32)kn.size(), g_tfRow, D2D1::RectF(k.kindL, top, k.kindR - 8, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, kn.c_str(), (UINT32)kn.size(), g_tfRow, D2D1::RectF(k.kindL, top, k.kindR - 8, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (k.date) {
             std::wstring dt = DateText(e.mtime);
-            dc->DrawTextW(dt.c_str(), (UINT32)dt.size(), g_tfRow, D2D1::RectF(k.dateL, top, k.dateR, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, dt.c_str(), (UINT32)dt.size(), g_tfRow, D2D1::RectF(k.dateL, top, k.dateR, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (k.created) {
             std::wstring dt = DateText(e.ctime);
-            dc->DrawTextW(dt.c_str(), (UINT32)dt.size(), g_tfRow, D2D1::RectF(k.crL, top, k.crR, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, dt.c_str(), (UINT32)dt.size(), g_tfRow, D2D1::RectF(k.crL, top, k.crR, bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
     for (float y = lastBottom + dy; y < c.bottom; y += ListRowH(), n++) {
@@ -3258,7 +3258,7 @@ static void DrawColumn(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCol
         float dots = TagDotsWidth(e.tags);
         if ((int)j != skipLabel) {
             br->SetColor(blue ? D2D1::ColorF(1, 1, 1, 1) : pal.text);
-            dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), g_tfRow, D2D1::RectF(x + (g_colIcons ? 35 : 14), top, x + ColLay::COL_W - 22 - (dots ? dots + 6 : 0), top + ColLay::ROW_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), g_tfRow, D2D1::RectF(x + (g_colIcons ? 35 : 14), top, x + ColLay::COL_W - 22 - (dots ? dots + 6 : 0), top + ColLay::ROW_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (dots) DrawTagDots(dc, br, x + ColLay::COL_W - 24 - dots, cy, e.tags, sel ? (blue ? pal.accent : pal.inactiveSel) : pal.content);
         if (e.dir) {
@@ -3277,12 +3277,12 @@ static void DrawPreview(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
     DrawBigIcon(dc, e, D2D1::RectF(cx - size / 2, top, cx + size / 2, top + size), br);
     float y = top + size + 16;
     br->SetColor(pal.text);
-    dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), g_tfPreviewName, D2D1::RectF(area.left + 16, y, area.right - 16, y + 40), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), g_tfPreviewName, D2D1::RectF(area.left + 16, y, area.right - 16, y + 40), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     std::wstring info = e.dir ? (DriveInfo(e.path).empty() ? KindName(e) : KindName(e) + L" · " + DriveInfo(e.path)) : KindName(e) + L" · " + SizeText(e);  // pasta: sem o "--"
     std::wstring date = Tr(L"Modificado: ") + DateText(e.mtime);
     br->SetColor(pal.text2);
-    dc->DrawTextW(info.c_str(), (UINT32)info.size(), g_tfPreviewInfo, D2D1::RectF(area.left + 12, y + 42, area.right - 12, y + 60), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    dc->DrawTextW(date.c_str(), (UINT32)date.size(), g_tfPreviewInfo, D2D1::RectF(area.left + 12, y + 60, area.right - 12, y + 78), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, info.c_str(), (UINT32)info.size(), g_tfPreviewInfo, D2D1::RectF(area.left + 12, y + 42, area.right - 12, y + 60), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, date.c_str(), (UINT32)date.size(), g_tfPreviewInfo, D2D1::RectF(area.left + 12, y + 60, area.right - 12, y + 78), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 static void DrawColumnsView(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidColorBrush* br) {
@@ -3402,10 +3402,10 @@ static void DrawCoverFlow(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br) {
         static IDWriteTextFormat* tfK = Format(L"Lucida Sans Unicode", 11, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
         float ty = pr.bottom - 52;
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
-        dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), tfN, D2D1::RectF(pr.left + 20, ty, pr.right - 20, ty + 16), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), tfN, D2D1::RectF(pr.left + 20, ty, pr.right - 20, ty + 16), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         std::wstring kind = KindName(e);
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.55f));
-        dc->DrawTextW(kind.c_str(), (UINT32)kind.size(), tfK, D2D1::RectF(pr.left + 20, ty + 15, pr.right - 20, ty + 30), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, kind.c_str(), (UINT32)kind.size(), tfK, D2D1::RectF(pr.left + 20, ty + 15, pr.right - 20, ty + 30), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         // a barra de rolagem escura do Cover Flow (trilho cinza e o polegar claro)
         float bw = std::min(pr.right - pr.left - 80, 420.f), bl = cx - bw / 2, by = pr.bottom - 14;
         br->SetColor(D2D1::ColorF(0.22f, 0.22f, 0.24f, 1));
@@ -3437,7 +3437,7 @@ static void DrawGalleryView(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Sol
         const Entry& e = g_items[f];
         if (f != g_renameIdx) {
             br->SetColor(pal.text);
-            dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), g_tfPreviewName, lr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), g_tfPreviewName, lr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             if (float dots = TagDotsWidth(e.tags)) {  // etiquetas antes do nome centralizado
                 float tw = std::min(TextWidth(e.label, g_tfPreviewName), lr.right - lr.left);
                 DrawTagDots(dc, br, (lr.left + lr.right) / 2 - tw / 2 - dots - 6, lr.top + 10, e.tags, pal.content);
@@ -3446,7 +3446,7 @@ static void DrawGalleryView(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Sol
         std::wstring info = !DriveInfo(e.path).empty() ? DriveInfo(e.path)  // disco: o espaço (issue #60)
                           : (e.dir ? KindName(e) : KindName(e) + L" · " + SizeText(e)) + L" · " + DateText(e.mtime);
         br->SetColor(pal.text2);
-        dc->DrawTextW(info.c_str(), (UINT32)info.size(), g_tfPreviewInfo, D2D1::RectF(lr.left, lr.bottom + 2, lr.right, lr.bottom + 20), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, info.c_str(), (UINT32)info.size(), g_tfPreviewInfo, D2D1::RectF(lr.left, lr.bottom + 2, lr.right, lr.bottom + 20), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     // faixa de miniaturas
     int first = std::max(0, (int)(g_galleryX / GalLay::STEP) - 1);
@@ -3479,7 +3479,7 @@ static void DrawIconGrid(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
 
         auto lr = ToView(LabelDoc(i));
         IDWriteTextLayout* tl = nullptr;
-        if (FAILED(gfx::dw->CreateTextLayout(e.label.c_str(), (UINT32)e.label.size(), g_tfLabel, lr.right - lr.left, lr.bottom - lr.top, &tl))) continue;
+        if (FAILED(cjk::Layout(gfx::dw, e.label.c_str(), (UINT32)e.label.size(), g_tfLabel, lr.right - lr.left, lr.bottom - lr.top, &tl))) continue;
         if (e.sel) {  // nome dentro de uma "pílula" azul
             DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m);
             float h = std::min(m.height, lr.bottom - lr.top);
@@ -3498,12 +3498,13 @@ static void DrawIconGrid(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
                 g_tfLabel->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 br->SetColor(pal.accent);
                 float y = lr.top + m.top + m.height + 1;
-                dc->DrawTextW(info.c_str(), (UINT32)info.size(), g_tfLabel, D2D1::RectF(lr.left, y, lr.right, y + m.height * 2 + 2), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                cjk::Draw(dc, info.c_str(), (UINT32)info.size(), g_tfLabel, D2D1::RectF(lr.left, y, lr.right, y + m.height * 2 + 2), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
         }
         if (float dots = TagDotsWidth(e.tags)) {  // etiquetas antes da primeira linha do nome
             float x0, y0; DWRITE_HIT_TEST_METRICS hm;
             tl->HitTestTextPosition(0, FALSE, &x0, &y0, &hm);
+            if (cjk::TemHebraico(e.label.c_str(), (UINT32)e.label.size())) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); x0 = m.left; }  // da direita para a esquerda, o primeiro caractere fica na ponta direita
             DrawTagDots(dc, br, lr.left + x0 - dots - (e.sel ? 7 : 3), lr.top + hm.top + hm.height / 2, e.tags, pal.content);
         }
         tl->Release();
@@ -3676,7 +3677,7 @@ static void DrawPathBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
     for (auto& seg : segs) {
         IDWriteTextLayout* tl = nullptr;
         seg.w = 60;
-        if (SUCCEEDED(gfx::dw->CreateTextLayout(seg.label.c_str(), (UINT32)seg.label.size(), g_tfPath, 2000, Lay::PATH_H, &tl))) {
+        if (SUCCEEDED(cjk::Layout(gfx::dw, seg.label.c_str(), (UINT32)seg.label.size(), g_tfPath, 2000, Lay::PATH_H, &tl))) {
             DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); seg.w = m.width; tl->Release();
         }
         total += icon + gap + seg.w + sep;
@@ -3704,7 +3705,7 @@ static void DrawPathBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCo
         }
         float tx = ir.right + gap;
         br->SetColor(i + 1 == segs.size() ? pal.text : pal.text2);
-        dc->DrawTextW(seg.label.c_str(), (UINT32)seg.label.size(), g_tfPath, D2D1::RectF(tx, top, tx + seg.w + 2, top + Lay::PATH_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, seg.label.c_str(), (UINT32)seg.label.size(), g_tfPath, D2D1::RectF(tx, top, tx + seg.w + 2, top + Lay::PATH_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         seg.rect = { x - 2, top, tx + seg.w + 2, top + Lay::PATH_H };
         x = tx + seg.w;
         if (i + 1 < segs.size()) {
@@ -3802,7 +3803,7 @@ static void QlTextLines(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, D2D1_R
         g_qlTextShown = true;
         g_qlTextMax = 0;
         std::wstring t = Tr(L"Carregando…");
-        dc->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfMono, D2D1::RectF(page.left + left, page.top + top, page.right - 10, page.top + top + LH), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, t.c_str(), (UINT32)t.size(), g_tfMono, D2D1::RectF(page.left + left, page.top + top, page.right - 10, page.top + top + LH), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         return;
     }
     float vis = page.bottom - page.top;
@@ -4042,15 +4043,15 @@ static void DrawQlControls(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Soli
     }
     const wchar_t* play = media::Paused() ? L"" : L"";
     br->SetColor(fg);
-    dc->DrawTextW(play, 1, g_tfQlGlyph, QlPlayRect(), br);
+    cjk::Draw(dc, play, 1, g_tfQlGlyph, QlPlayRect(), br);
     const wchar_t* vol = media::Muted() ? L"" : L"";
-    dc->DrawTextW(vol, 1, g_tfQlGlyph, QlMuteRect(), br);
+    cjk::Draw(dc, vol, 1, g_tfQlGlyph, QlMuteRect(), br);
     double d = media::Duration(), t = media::Ended() ? d : media::Time();
     auto tr = QlTrackRect();
     std::wstring el = ClockText(t), rem = L"-" + ClockText(d - t);
     br->SetColor(dim);
-    dc->DrawTextW(el.c_str(), (UINT32)el.size(), g_tfQlTime, D2D1::RectF(QlPlayRect().right, b.top, tr.left - 4, b.bottom), br);
-    dc->DrawTextW(rem.c_str(), (UINT32)rem.size(), g_tfQlTime, D2D1::RectF(tr.right + 4, b.top, QlMuteRect().left, b.bottom), br);
+    cjk::Draw(dc, el.c_str(), (UINT32)el.size(), g_tfQlTime, D2D1::RectF(QlPlayRect().right, b.top, tr.left - 4, b.bottom), br);
+    cjk::Draw(dc, rem.c_str(), (UINT32)rem.size(), g_tfQlTime, D2D1::RectF(tr.right + 4, b.top, QlMuteRect().left, b.bottom), br);
     float cy = (b.top + b.bottom) / 2, f = d > 0 ? (float)std::clamp(t / d, 0.0, 1.0) : 0.f;
     float x = tr.left + (tr.right - tr.left) * f;
     br->SetColor(overVideo ? D2D1::ColorF(1, 1, 1, 0.25f) : pal.line);
@@ -4135,7 +4136,7 @@ static void DrawQuickLookLeopard(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* b
     static IDWriteTextFormat* tfT = Format(L"Lucida Sans Unicode", 12, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     static IDWriteTextFormat* tfI = Format(L"Lucida Sans Unicode", 11, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
-    dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), tfT, D2D1::RectF(r.left + 30, r.top, r.right - 30, r.top + QL_TITLE_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), tfT, D2D1::RectF(r.left + 30, r.top, r.right - 30, r.top + QL_TITLE_H), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     auto cr = QlCloseRect();
     float ccx = (cr.left + cr.right) / 2, ccy = (cr.top + cr.bottom) / 2;
     br->SetColor(D2D1::ColorF(0.42f, 0.42f, 0.44f, 1));
@@ -4181,17 +4182,17 @@ static void DrawQuickLookLeopard(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* b
         float y = top + size + 14;
         std::wstring name = audio && !g_qlMediaTitle.empty() ? g_qlMediaTitle : e.label;
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
-        dc->DrawTextW(name.c_str(), (UINT32)name.size(), tfT, D2D1::RectF(body.left + 10, y, body.right - 10, y + 20), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, name.c_str(), (UINT32)name.size(), tfT, D2D1::RectF(body.left + 10, y, body.right - 10, y + 20), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         std::wstring info = audio ? g_qlMediaArtist : KindName(e);
         if (!audio) {
             if (e.dir) { size_t n = ChildItems(e.path).size(); info += L" · " + std::to_wstring(n) + (n == 1 ? Tr(L" item") : Tr(L" itens")); }
             else info += L" · " + SizeText(e);
         }
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.6f));
-        dc->DrawTextW(info.c_str(), (UINT32)info.size(), tfI, D2D1::RectF(body.left, y + 22, body.right, y + 38), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, info.c_str(), (UINT32)info.size(), tfI, D2D1::RectF(body.left, y + 22, body.right, y + 38), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         if (!audio) {
             std::wstring date = Tr(L"Modificado: ") + DateText(e.mtime);
-            dc->DrawTextW(date.c_str(), (UINT32)date.size(), tfI, D2D1::RectF(body.left, y + 38, body.right, y + 54), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, date.c_str(), (UINT32)date.size(), tfI, D2D1::RectF(body.left, y + 38, body.right, y + 54), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
     if ((video && QlControlsVisible()) || audio) {  // os controles: barra escura com ⏵/⏸, tempos, linha do tempo e o som
@@ -4235,8 +4236,8 @@ static void DrawQuickLookLeopard(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* b
         dc->FillEllipse(D2D1::Ellipse({ tr.left + (tr.right - tr.left) * f, ty }, 4.5f, 4.5f), br);
         auto hms = [](double sec) { int x = (int)std::max(0.0, sec); wchar_t b2[16]; swprintf_s(b2, L"%d:%02d", x / 60, x % 60); return std::wstring(b2); };
         std::wstring a = hms(t), z = L"-" + hms(d - t);
-        dc->DrawTextW(a.c_str(), (UINT32)a.size(), tfI, D2D1::RectF(pr.right, tr.top, tr.left - 4, tr.bottom), br);
-        dc->DrawTextW(z.c_str(), (UINT32)z.size(), tfI, D2D1::RectF(tr.right + 4, tr.top, mr.left, tr.bottom), br);
+        cjk::Draw(dc, a.c_str(), (UINT32)a.size(), tfI, D2D1::RectF(pr.right, tr.top, tr.left - 4, tr.bottom), br);
+        cjk::Draw(dc, z.c_str(), (UINT32)z.size(), tfI, D2D1::RectF(tr.right + 4, tr.top, mr.left, tr.bottom), br);
     }
 }
 
@@ -4343,10 +4344,10 @@ static void DrawQuickLook(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Solid
         std::wstring title = g_qlMediaTitle.empty() ? e.label : g_qlMediaTitle;
         float y = art.bottom + 18;
         br->SetColor(pal.text);
-        dc->DrawTextW(title.c_str(), (UINT32)title.size(), g_tfQlTitle, D2D1::RectF(body.left + 24, y, body.right - 24, y + 20), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, title.c_str(), (UINT32)title.size(), g_tfQlTitle, D2D1::RectF(body.left + 24, y, body.right - 24, y + 20), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         if (!g_qlMediaArtist.empty()) {
             br->SetColor(pal.text2);
-            dc->DrawTextW(g_qlMediaArtist.c_str(), (UINT32)g_qlMediaArtist.size(), g_tfQlArtist, D2D1::RectF(body.left + 24, y + 22, body.right - 24, y + 42), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, g_qlMediaArtist.c_str(), (UINT32)g_qlMediaArtist.size(), g_tfQlArtist, D2D1::RectF(body.left + 24, y + 22, body.right - 24, y + 42), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         DrawQlControls(dc, pal, br, false);
     } else if (bmp) {  // foto: ocupa o corpo todo
@@ -4376,14 +4377,14 @@ static void DrawQuickLook(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Solid
         DrawBigIcon(dc, e, D2D1::RectF(cx - size / 2, top, cx + size / 2, top + size), br);
         float y = top + size + 16;
         br->SetColor(pal.text);
-        dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), g_tfPreviewName, D2D1::RectF(body.left + 20, y, body.right - 20, y + 40), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), g_tfPreviewName, D2D1::RectF(body.left + 20, y, body.right - 20, y + 40), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         std::wstring info = KindName(e);
         if (e.dir) { size_t n = ChildItems(e.path).size(); info += L" · " + std::to_wstring(n) + (n == 1 ? Tr(L" item") : Tr(L" itens")); }
         else info += L" · " + SizeText(e);
         std::wstring date = Tr(L"Modificado: ") + DateText(e.mtime);
         br->SetColor(pal.text2);
-        dc->DrawTextW(info.c_str(), (UINT32)info.size(), g_tfPreviewInfo, D2D1::RectF(body.left, y + 42, body.right, y + 60), br);
-        dc->DrawTextW(date.c_str(), (UINT32)date.size(), g_tfPreviewInfo, D2D1::RectF(body.left, y + 60, body.right, y + 78), br);
+        cjk::Draw(dc, info.c_str(), (UINT32)info.size(), g_tfPreviewInfo, D2D1::RectF(body.left, y + 42, body.right, y + 60), br);
+        cjk::Draw(dc, date.c_str(), (UINT32)date.size(), g_tfPreviewInfo, D2D1::RectF(body.left, y + 60, body.right, y + 78), br);
     }
 
     // barra de título (por cima da foto, translúcida, como no Mac)
@@ -4418,15 +4419,15 @@ static void DrawQuickLook(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Solid
     br->SetColor(pal.text);
     if (gg) {  // macOS 27: título em negrito de 15 à esquerda, logo depois do fechar
         static IDWriteTextFormat* tfT = Format(g_uiFamily.c_str(), 15, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
-        dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), tfT, D2D1::RectF(cr.right + 9, bar.top, sr.left - 8, bar.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), tfT, D2D1::RectF(cr.right + 9, bar.top, sr.left - 8, bar.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     } else
-    dc->DrawTextW(e.label.c_str(), (UINT32)e.label.size(), g_tfQlTitle, D2D1::RectF(cr.right + 12, bar.top, sr.left - 8, bar.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, e.label.c_str(), (UINT32)e.label.size(), g_tfQlTitle, D2D1::RectF(cr.right + 12, bar.top, sr.left - 8, bar.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, 0.12f) : D2D1::ColorF(0, 0, 0, 0.07f));
     dc->FillRoundedRectangle(D2D1::RoundedRect(orr, gg ? 13.f : 6.f, gg ? 13.f : 6.f), br);
     std::wstring app = DefaultAppName(e);
     std::wstring openLabel = e.dir ? Tr(L"Abrir") : app.empty() ? Tr(L"Abrir") : Tr(L"Abrir com ") + app;
     br->SetColor(pal.text);
-    dc->DrawTextW(openLabel.c_str(), (UINT32)openLabel.size(), g_tfQlButton, orr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, openLabel.c_str(), (UINT32)openLabel.size(), g_tfQlButton, orr, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     br->SetColor(pal.text2);
     DrawToolIcon(dc, TB_SHARE, sr, br);
 
@@ -4629,7 +4630,7 @@ static void DrawGoTo(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidColor
     if (g_go.text.empty()) {
         br->SetColor(pal.text2);
         std::wstring ph = Tr(L"Digite um caminho");
-        dc->DrawTextW(ph.c_str(), (UINT32)ph.size(), tfField, fr, br);
+        cjk::Draw(dc, ph.c_str(), (UINT32)ph.size(), tfField, fr, br);
     }
     if (txt && sel) g_go.Draw(dc, tfField, fr, txt, sel, txt, g_caretOn, false);
     if (sel) sel->Release();
@@ -4645,7 +4646,7 @@ static void DrawGoTo(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidColor
     if (g_goSugg.empty()) return;
     br->SetColor(pal.text2);
     std::wstring head = Tr(L"Ir para:");
-    dc->DrawTextW(head.c_str(), (UINT32)head.size(), tfHead, D2D1::RectF(r.left + 18, r.top + 46, r.right - 18, r.top + 66), br);
+    cjk::Draw(dc, head.c_str(), (UINT32)head.size(), tfHead, D2D1::RectF(r.left + 18, r.top + 46, r.right - 18, r.top + 66), br);
     std::wstring typed = GoExpand(g_go.text);
     size_t cut = typed.find_last_of(L'\\');
     size_t preLen = cut == std::wstring::npos ? 0 : typed.size() - cut - 1;
@@ -4666,7 +4667,7 @@ static void DrawGoTo(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidColor
             bool last = k + 1 == parts.size();
             auto draw = [&](const std::wstring& s, IDWriteTextFormat* tf) {
                 IDWriteTextLayout* lay = nullptr;
-                if (FAILED(gfx::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 1000, 22, &lay))) return;
+                if (FAILED(cjk::Layout(gfx::dw, s.c_str(), (UINT32)s.size(), tf, 1000, 22, &lay))) return;
                 DWRITE_TEXT_METRICS m{}; lay->GetMetrics(&m);
                 br->SetColor(col);
                 dc->DrawTextLayout({ x, y }, lay, br);
@@ -4801,7 +4802,7 @@ static void Render() {
     else {
         std::wstring st = StatusText();
         br->SetColor(pal.text2);
-        dc->DrawTextW(st.c_str(), (UINT32)st.size(), g_tfStatus, D2D1::RectF(Lay::SIDEBAR_W, s.height - Lay::STATUS_H, s.width, s.height), br);
+        cjk::Draw(dc, st.c_str(), (UINT32)st.size(), g_tfStatus, D2D1::RectF(Lay::SIDEBAR_W, s.height - Lay::STATUS_H, s.width, s.height), br);
     }
     DrawPathBar(dc, pal, br);
     if (g_view == View::Icons && !g_pick.on) DrawSlider(dc, pal, br);  // só nessa visão; no Abrir/Salvar o rodapé é dos botões
@@ -5664,7 +5665,7 @@ static void DrawViewOptions(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Sol
     float x0 = r.left + 16, x1 = r.right - 16, y = r.top + 10;
     auto label = [&](const std::wstring& t, float left = 0) {
         br->SetColor(pal.text);
-        dc->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfRow, D2D1::RectF(x0 + left, y, x1, y + rowH), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, t.c_str(), (UINT32)t.size(), g_tfRow, D2D1::RectF(x0 + left, y, x1, y + rowH), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     };
     auto dropdown = [&](int id, const std::wstring& title, const std::wstring& value) {
         label(title);
@@ -5672,7 +5673,7 @@ static void DrawViewOptions(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Sol
         br->SetColor(pal.field);
         dc->FillRoundedRectangle(D2D1::RoundedRect(b, 5, 5), br);
         br->SetColor(pal.text);
-        dc->DrawTextW(value.c_str(), (UINT32)value.size(), g_tfRow, D2D1::RectF(b.left + 8, b.top, b.right - 20, b.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, value.c_str(), (UINT32)value.size(), g_tfRow, D2D1::RectF(b.left + 8, b.top, b.right - 20, b.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         float cx = b.right - 11, cy = (b.top + b.bottom) / 2;
         br->SetColor(pal.text2);
         Line(dc, br, cx - 3, cy - 1.5f, cx, cy + 1.5f, 1.3f); Line(dc, br, cx, cy + 1.5f, cx + 3, cy - 1.5f, 1.3f);
@@ -5700,14 +5701,14 @@ static void DrawViewOptions(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Sol
         if (on) { br->SetColor(D2D1::ColorF(1, 1, 1)); dc->FillEllipse(D2D1::Ellipse({ cx, cy }, 2.6f, 2.6f), br); }
         else { br->SetColor(pal.text2); dc->DrawEllipse(D2D1::Ellipse({ cx, cy }, 7, 7), br, 1); }
         br->SetColor(pal.text);
-        dc->DrawTextW(title.c_str(), (UINT32)title.size(), g_tfRow, D2D1::RectF(cx + 12, y, cx + 120, y + rowH), br);
+        cjk::Draw(dc, title.c_str(), (UINT32)title.size(), g_tfRow, D2D1::RectF(cx + 12, y, cx + 120, y + rowH), br);
         g_optCtls.push_back({ D2D1::RectF(cx - 8, y, cx + 100, y + rowH), id });
     };
 
     // título + fechar
     br->SetColor(pal.text);
     const wchar_t* title = Tr(L"Opções de Visualização");
-    dc->DrawTextW(title, (UINT32)wcslen(title), g_tfQlTitle, D2D1::RectF(r.left, y, r.right, y + rowH), br);
+    cjk::Draw(dc, title, (UINT32)wcslen(title), g_tfQlTitle, D2D1::RectF(r.left, y, r.right, y + rowH), br);
     D2D1_RECT_F close{ r.left + 10, y + 6, r.left + 28, y + 24 };
     br->SetColor(pal.text2);
     float ccx = (close.left + close.right) / 2, ccy = (close.top + close.bottom) / 2;
@@ -5717,7 +5718,7 @@ static void DrawViewOptions(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Sol
     y += rowH;
     std::wstring viewName = g_view == View::Icons ? Tr(L"Ícones") : g_view == View::List ? Tr(L"Lista") : g_view == View::Columns ? Tr(L"Colunas") : Tr(L"Galeria");
     br->SetColor(pal.text2);
-    dc->DrawTextW(viewName.c_str(), (UINT32)viewName.size(), g_tfStatus, D2D1::RectF(r.left, y - 8, r.right, y + 8), br);
+    cjk::Draw(dc, viewName.c_str(), (UINT32)viewName.size(), g_tfStatus, D2D1::RectF(r.left, y - 8, r.right, y + 8), br);
     y += 6;
 
     dropdown(OPT_GROUP, Tr(L"Agrupar por:"), GroupName(g_groupBy));
@@ -5759,7 +5760,7 @@ static void DrawViewOptions(ID2D1DeviceContext* dc, const Palette& pal, ID2D1Sol
     dc->FillRoundedRectangle(D2D1::RoundedRect(def, 6, 6), br);
     br->SetColor(pal.text);
     const wchar_t* defLabel = Tr(L"Usar como Padrão");
-    dc->DrawTextW(defLabel, (UINT32)wcslen(defLabel), g_tfQlButton, def, br);
+    cjk::Draw(dc, defLabel, (UINT32)wcslen(defLabel), g_tfQlButton, def, br);
     g_optCtls.push_back({ def, OPT_DEFAULT_VIEW });
     g_optCtls.push_back({ r, 0 });  // o resto do painel (consome o clique)
 }
@@ -5922,7 +5923,7 @@ static void DrawTabBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCol
         }
         std::wstring title = TabTitle(i);
         br->SetColor(cur ? pal.text : pal.text2);
-        dc->DrawTextW(title.c_str(), (UINT32)title.size(), g_tfQlButton, D2D1::RectF(r.left + 28, r.top, r.right - 28, r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, title.c_str(), (UINT32)title.size(), g_tfQlButton, D2D1::RectF(r.left + 28, r.top, r.right - 28, r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         if (i == g_hoverTab) {  // ✕ ao passar o mouse
             auto c = TabCloseRect(i);
             float cx = (c.left + c.right) / 2, cy = (c.top + c.bottom) / 2;
@@ -5978,13 +5979,13 @@ static void DrawTrashBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
     br->SetColor(g_dark ? D2D1::ColorF(0, 0, 0, 0.6f) : D2D1::ColorF(0, 0, 0, 0.12f));
     dc->DrawLine({ Lay::SIDEBAR_W, y + TRASH_BAR_H - 0.5f }, { s.width, y + TRASH_BAR_H - 0.5f }, br, 1);
     br->SetColor(pal.text);
-    dc->DrawTextW(Tr(L"Lixeira"), (UINT32)wcslen(Tr(L"Lixeira")), g_tfSide, D2D1::RectF(Lay::SIDEBAR_W + 16, y, Lay::SIDEBAR_W + 200, y + TRASH_BAR_H), br);  // à esquerda, como no Mac
+    cjk::Draw(dc, Tr(L"Lixeira"), (UINT32)wcslen(Tr(L"Lixeira")), g_tfSide, D2D1::RectF(Lay::SIDEBAR_W + 16, y, Lay::SIDEBAR_W + 200, y + TRASH_BAR_H), br);  // à esquerda, como no Mac
     auto r = TrashEmptyRect();
     bool any = !g_all.empty();
     br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, g_trashPress ? 0.26f : 0.16f) : D2D1::ColorF(0, 0, 0, g_trashPress ? 0.14f : 0.07f));
     dc->FillRoundedRectangle(D2D1::RoundedRect(r, 6, 6), br);
     br->SetColor(any ? pal.text : pal.text2);
-    dc->DrawTextW(Tr(L"Esvaziar"), (UINT32)wcslen(Tr(L"Esvaziar")), g_tfQlButton, r, br);
+    cjk::Draw(dc, Tr(L"Esvaziar"), (UINT32)wcslen(Tr(L"Esvaziar")), g_tfQlButton, r, br);
 }
 
 static void DrawScopeBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidColorBrush* br) {
@@ -5995,7 +5996,7 @@ static void DrawScopeBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
     br->SetColor(pal.bar);
     dc->FillRectangle(bar, br);
     br->SetColor(pal.text2);
-    dc->DrawTextW(Tr(L"Buscar:"), (UINT32)wcslen(Tr(L"Buscar:")), g_tfQlButton, D2D1::RectF(Lay::SIDEBAR_W + 14, y, Lay::SIDEBAR_W + 62, y + SCOPE_H), br);
+    cjk::Draw(dc, Tr(L"Buscar:"), (UINT32)wcslen(Tr(L"Buscar:")), g_tfQlButton, D2D1::RectF(Lay::SIDEBAR_W + 14, y, Lay::SIDEBAR_W + 62, y + SCOPE_H), br);
     std::wstring labels[2] = { Tr(L"Este Computador"), L"“" + DisplayName(g_searchHome) + L"”" };
     for (int k = 0; k < 2; k++) {
         auto r = ScopeBtnRect(k);
@@ -6005,7 +6006,7 @@ static void DrawScopeBar(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidC
             dc->FillRoundedRectangle(D2D1::RoundedRect(r, 5, 5), br);
         }
         br->SetColor(on ? pal.text : pal.text2);
-        dc->DrawTextW(labels[k].c_str(), (UINT32)labels[k].size(), g_tfQlButton, D2D1::RectF(r.left + 10, r.top, r.right - 8, r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, labels[k].c_str(), (UINT32)labels[k].size(), g_tfQlButton, D2D1::RectF(r.left + 10, r.top, r.right - 8, r.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     br->SetColor(g_dark ? D2D1::ColorF(0, 0, 0, 0.6f) : D2D1::ColorF(0, 0, 0, 0.12f));
     dc->DrawLine({ Lay::SIDEBAR_W, bar.bottom - 0.5f }, { s.width, bar.bottom - 0.5f }, br, 1);
@@ -6065,7 +6066,7 @@ static void PickButtonTahoe(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, co
         }
     }
     br->SetColor(primary ? D2D1::ColorF(1, 1, 1) : pal.text);
-    dc->DrawTextW(label.c_str(), (UINT32)label.size(), g_tfQlButton, r, br);
+    cjk::Draw(dc, label.c_str(), (UINT32)label.size(), g_tfQlButton, r, br);
 }
 
 static void PickButton(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const Palette& pal, D2D1_RECT_F r, const std::wstring& label, bool primary) {
@@ -6073,14 +6074,14 @@ static void PickButton(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const P
     br->SetColor(primary ? pal.accent : (g_dark ? D2D1::ColorF(1, 1, 1, 0.14f) : D2D1::ColorF(0, 0, 0, 0.07f)));
     dc->FillRoundedRectangle(D2D1::RoundedRect(r, 6, 6), br);
     br->SetColor(primary ? D2D1::ColorF(1, 1, 1) : pal.text);
-    dc->DrawTextW(label.c_str(), (UINT32)label.size(), g_tfQlButton, r, br);
+    cjk::Draw(dc, label.c_str(), (UINT32)label.size(), g_tfQlButton, r, br);
 }
 
 static void DrawPicker(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidColorBrush* br) {
     if (g_pick.mode == 1) {  // Salvar como: [nome]
         auto s = ClientDip(); float y = s.height - Lay::STATUS_H / 2;
         br->SetColor(pal.text2);
-        dc->DrawTextW(Tr(L"Salvar como:"), (UINT32)wcslen(Tr(L"Salvar como:")), g_tfStatus, D2D1::RectF(Lay::SIDEBAR_W + 12, y - 13, Lay::SIDEBAR_W + 96, y + 13), br);
+        cjk::Draw(dc, Tr(L"Salvar como:"), (UINT32)wcslen(Tr(L"Salvar como:")), g_tfStatus, D2D1::RectF(Lay::SIDEBAR_W + 12, y - 13, Lay::SIDEBAR_W + 96, y + 13), br);
         auto nr = PickNameRect();
         float fr = tahoe::On() ? (nr.bottom - nr.top) / 2 : 6;  // Tahoe: campo em cápsula
         br->SetColor(pal.field);
@@ -6107,7 +6108,7 @@ static void DrawPicker(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCol
             br->SetColor(pal.text);
             auto al = g_tfStatus->GetTextAlignment();
             g_tfStatus->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-            dc->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfStatus, D2D1::RectF(tr.left + 14, tr.top, tr.right - 28, tr.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, t.c_str(), (UINT32)t.size(), g_tfStatus, D2D1::RectF(tr.left + 14, tr.top, tr.right - 28, tr.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             g_tfStatus->SetTextAlignment(al);
             Line(dc, br, cx - 3, cy - 2, cx, cy - 5, 1.3f);  // ⌃
             Line(dc, br, cx, cy - 5, cx + 3, cy - 2, 1.3f);
@@ -6117,7 +6118,7 @@ static void DrawPicker(ID2D1DeviceContext* dc, const Palette& pal, ID2D1SolidCol
             br->SetColor(g_dark ? D2D1::ColorF(1, 1, 1, 0.10f) : D2D1::ColorF(0, 0, 0, 0.06f));
             dc->FillRoundedRectangle(D2D1::RoundedRect(tr, 6, 6), br);
             br->SetColor(pal.text);
-            dc->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfStatus, D2D1::RectF(tr.left + 10, tr.top, tr.right - 22, tr.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, t.c_str(), (UINT32)t.size(), g_tfStatus, D2D1::RectF(tr.left + 10, tr.top, tr.right - 22, tr.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             cx = tr.right - 12;
             Line(dc, br, cx - 3.5f, cy - 1.5f, cx, cy + 2, 1.3f);
             Line(dc, br, cx, cy + 2, cx + 3.5f, cy - 1.5f, 1.3f);
@@ -6258,7 +6259,7 @@ static void PickerAccept(int clicked) {
         std::wstring path = Join(g_folder, name);
         if (g_pick.overwrite && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
             std::wstring q = L"“" + name + Tr(L"” já existe. Deseja substituí-lo?");
-            if (MessageBoxW(g_hwnd, q.c_str(), Tr(L"Salvar"), MB_YESNO | MB_ICONWARNING) != IDYES) return;
+            if (idioma::Box(g_hwnd, q.c_str(), Tr(L"Salvar"), MB_YESNO | MB_ICONWARNING) != IDYES) return;
         }
         out.push_back(path);
     } else {
@@ -6473,7 +6474,7 @@ static bool OverTitle(D2D1_POINT_2F p) {
     float tx = ToolRect(TB_FWD).right + 12, w = 120;
     std::wstring t = CurrentTitle();
     IDWriteTextLayout* tl = nullptr;
-    if (SUCCEEDED(gfx::dw->CreateTextLayout(t.c_str(), (UINT32)t.size(), g_tfTitle, 2000, Lay::TOOLBAR_H, &tl))) {
+    if (SUCCEEDED(cjk::Layout(gfx::dw, t.c_str(), (UINT32)t.size(), g_tfTitle, 2000, Lay::TOOLBAR_H, &tl))) {
         DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.width; tl->Release();
     }
     return p.x >= tx - 4 && p.x <= tx + 25 + w + 4;
@@ -7435,7 +7436,7 @@ static void BuildSidebar() {
         for (auto& e : g_side) {
             if (e.header || e.label.empty()) continue;
             IDWriteTextLayout* tl = nullptr;
-            if (SUCCEEDED(gfx::dw->CreateTextLayout(e.label.c_str(), (UINT32)e.label.size(), g_tfSide, 1000, 40, &tl))) {
+            if (SUCCEEDED(cjk::Layout(gfx::dw, e.label.c_str(), (UINT32)e.label.size(), g_tfSide, 1000, 40, &tl))) {
                 DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); tl->Release();
                 need = std::max(need, std::ceil(40 + m.width + 16));  // texto começa em 40; 16 de folga à direita
             }
@@ -7983,7 +7984,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
             bool ok = m == L"on" ? padrao::Enable(g_log) : m == L"off" ? padrao::Disable(g_log) : true;
             const wchar_t* st = padrao::Enabled() ? Tr(L"O Finder é o padrão para abrir pastas.") : Tr(L"O Explorador do Windows abre as pastas.");
             Log(L"padrao %ls: %ls", m.c_str(), st);
-            if (!AttachConsole(ATTACH_PARENT_PROCESS) && !wcsstr(GetCommandLineW(), L"--quieto")) MessageBoxW(nullptr, st, L"Finder", MB_ICONINFORMATION);
+            if (!AttachConsole(ATTACH_PARENT_PROCESS) && !wcsstr(GetCommandLineW(), L"--quieto")) idioma::Box(nullptr, st, L"Finder", MB_ICONINFORMATION);
             if (g_log) fclose(g_log);
             return ok ? 0 : 1;
         }
@@ -8019,7 +8020,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 
     if (!gfx::Init(g_hwnd)) {
-        MessageBoxW(nullptr, Tr(L"Não foi possível iniciar o Direct2D/DirectComposition. Veja arquivos.log."), Tr(L"Finder"), MB_ICONERROR);
+        idioma::Box(nullptr, Tr(L"Não foi possível iniciar o Direct2D/DirectComposition. Veja arquivos.log."), Tr(L"Finder"), MB_ICONERROR);
         return 1;
     }
     CreateFormats();

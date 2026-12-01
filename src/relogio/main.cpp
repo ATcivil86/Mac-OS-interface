@@ -442,7 +442,7 @@ void Paint() {
             }
             Button(D2D1::RectF(cx - 90, y + 50, cx - 50, y + 84), L"−", dark ? Rgb(58, 58, 60) : Rgb(229, 229, 234), text, H_TM_MINUS);
             Button(D2D1::RectF(cx + 50, y + 50, cx + 90, y + 84), L"+", dark ? Rgb(58, 58, 60) : Rgb(229, 229, 234), text, H_TM_PLUS);
-            wchar_t m[16]; swprintf_s(m, L"%d min", g_tmMin);
+            wchar_t m[16]; swprintf_s(m, Tr(L"%d min"), g_tmMin);
             Text(m, g_tfRow, D2D1::RectF(cx - 50, y + 50, cx + 50, y + 84), text);
             y += 110;
         }
@@ -472,7 +472,7 @@ void CheckAlarms() {
         FLASHWINFO fw{ sizeof(fw), wnd, FLASHW_ALL | FLASHW_TIMERNOFG, 6, 0 }; FlashWindowEx(&fw);
         wchar_t msg[160]; swprintf_s(msg, L"%ls\n%d:%02d", a.label.empty() ? Tr(L"Alarme") : a.label.c_str(), a.hh, a.mm);
         if (changed) Save();
-        MessageBoxW(wnd, msg, Tr(L"Relógio"), MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+        idioma::Box(wnd, msg, Tr(L"Relógio"), MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
     }
     if (changed) { Save(); InvalidateRect(wnd, nullptr, FALSE); }
 }
@@ -484,7 +484,7 @@ void Tick() {
         PlaySoundW(L"SystemExclamation", nullptr, SND_ALIAS | SND_ASYNC);
         FLASHWINFO fw{ sizeof(fw), wnd, FLASHW_ALL | FLASHW_TIMERNOFG, 6, 0 }; FlashWindowEx(&fw);
         ShowWindow(wnd, SW_RESTORE); SetForegroundWindow(wnd);
-        MessageBoxW(wnd, Tr(L"O timer terminou."), Tr(L"Relógio"), MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+        idioma::Box(wnd, Tr(L"O timer terminou."), Tr(L"Relógio"), MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
     }
     static int n;
     if (g_swRun || (g_tmRun && !g_tmPaused) || ++n % 20 == 0) InvalidateRect(wnd, nullptr, FALSE);
@@ -541,7 +541,7 @@ void FindCity(const std::wstring& q) {
 }
 void CityFound(Custom* c) {
     std::wstring tz = c->tz.empty() ? L"" : WindowsTz(c->tz);
-    if (c->name.empty() || tz.empty()) MessageBoxW(wnd, Tr(L"Cidade não encontrada."), Tr(L"Relógio"), MB_OK | MB_ICONINFORMATION);
+    if (c->name.empty() || tz.empty()) idioma::Box(wnd, Tr(L"Cidade não encontrada."), Tr(L"Relógio"), MB_OK | MB_ICONINFORMATION);
     else {
         int idx = -1;
         for (int k = 0; k < (int)g_custom.size(); k++) if (g_custom[k].name == c->name && g_custom[k].tz == tz) idx = k;

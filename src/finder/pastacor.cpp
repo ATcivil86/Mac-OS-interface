@@ -155,7 +155,7 @@ bool WriteIco(const std::wstring& ico, bool tahoe, const Info& in) {
             D2D1_RECT_F eb = EmojiBox(D2D1::RectF(0, 0, (float)S, (float)S));
             if (IDWriteTextFormat* tf = EmojiFormat(DW(), S * 0.30f)) {
                 ID2D1SolidColorBrush* br = nullptr; rt->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), &br);
-                rt->DrawTextW(in.emoji.c_str(), (UINT32)in.emoji.size(), tf, eb, br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+                cjk::Draw(rt, in.emoji.c_str(), (UINT32)in.emoji.size(), tf, eb, br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
                 if (br) br->Release(); tf->Release();
             }
         }
@@ -258,7 +258,7 @@ bool DrawInfo(ID2D1DeviceContext* dc, const Info& in, D2D1_RECT_F box, bool taho
         if (!tf) tf = EmojiFormat(DW(), (float)sz);
         if (tf) {
             ID2D1SolidColorBrush* br = nullptr; dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), &br);
-            dc->DrawTextW(in.emoji.c_str(), (UINT32)in.emoji.size(), tf, EmojiBox(box), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+            cjk::Draw(dc, in.emoji.c_str(), (UINT32)in.emoji.size(), tf, EmojiBox(box), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
             if (br) br->Release();
         }
     }

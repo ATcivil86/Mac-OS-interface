@@ -375,7 +375,7 @@ float ValueH(const std::wstring& v) {
     if (!tf) return ROW;
     tf->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
     IDWriteTextLayout* lay = nullptr; float h = ROW;
-    if (SUCCEEDED(gfx::dw->CreateTextLayout(v.c_str(), (UINT32)v.size(), tf, W - PAD - LABEL_X, 400, &lay))) {
+    if (SUCCEEDED(cjk::Layout(gfx::dw, v.c_str(), (UINT32)v.size(), tf, W - PAD - LABEL_X, 400, &lay))) {
         DWRITE_TEXT_METRICS m{}; lay->GetMetrics(&m); h = std::max(ROW, m.height + 3); lay->Release();
     }
     tf->Release();
@@ -410,7 +410,7 @@ float ContentHeight(const Info& in) {
 void Text(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, const std::wstring& s, IDWriteTextFormat* tf, D2D1_RECT_F r, D2D1_COLOR_F c) {
     if (!tf || s.empty()) return;
     br->SetColor(c);
-    rt->DrawTextW(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(rt, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 void Chevron(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, float cx, float cy, bool open) {
@@ -474,7 +474,7 @@ void Paint(Info& in) {
         float maxW = W - 80 - 10 - 2;  // das bolinhas até a borda (2 de folga para o arredondamento)
         auto width = [&](const std::wstring& x) {
             IDWriteTextLayout* tl = nullptr; float w2 = 0;
-            if (tTitle && SUCCEEDED(gfx::dw->CreateTextLayout(x.c_str(), (UINT32)x.size(), tTitle, 2000, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w2 = m.width; tl->Release(); }
+            if (tTitle && SUCCEEDED(cjk::Layout(gfx::dw, x.c_str(), (UINT32)x.size(), tTitle, 2000, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w2 = m.width; tl->Release(); }
             return w2;
         };
         if (width(t) > maxW) {
@@ -532,7 +532,7 @@ void Paint(Info& in) {
         rt->FillEllipse(D2D1::Ellipse({ tx + 5, y + 11 }, 5, 5), br);
         IDWriteTextLayout* lay = nullptr; float lw = 30;
         std::wstring nm = Tr(tags::names[t]);
-        if (tSmall && SUCCEEDED(gfx::dw->CreateTextLayout(nm.c_str(), (UINT32)nm.size(), tSmall, 200, 20, &lay))) { DWRITE_TEXT_METRICS m{}; lay->GetMetrics(&m); lw = m.width; lay->Release(); }
+        if (tSmall && SUCCEEDED(cjk::Layout(gfx::dw, nm.c_str(), (UINT32)nm.size(), tSmall, 200, 20, &lay))) { DWRITE_TEXT_METRICS m{}; lay->GetMetrics(&m); lw = m.width; lay->Release(); }
         Text(rt, br, nm, tSmall, D2D1::RectF(tx + 13, y + 4, tagField.right - 4, y + 20), text);
         tx += 13 + lw + 10;
     }

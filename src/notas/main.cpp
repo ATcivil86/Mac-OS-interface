@@ -568,11 +568,11 @@ void Line(ID2D1DeviceContext* dc, ID2D1Brush* b, float x1, float y1, float x2, f
 void Text(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& s, IDWriteTextFormat* tf, D2D1_RECT_F r, D2D1_COLOR_F c) {
     if (!tf || s.empty()) return;
     br->SetColor(c);
-    dc->DrawTextW(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
+    cjk::Draw(dc, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 }
 float TextW(IDWriteTextFormat* tf, const std::wstring& s) {
     IDWriteTextLayout* l = nullptr; float w = 0;
-    if (tf && SUCCEEDED(gfx::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 4000, 100, &l))) { DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release(); }
+    if (tf && SUCCEEDED(cjk::Layout(gfx::dw, s.c_str(), (UINT32)s.size(), tf, 4000, 100, &l))) { DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release(); }
     return w;
 }
 void Glyph(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const wchar_t* name, float cx, float cy, float w, float h, D2D1_COLOR_F c) {
@@ -956,7 +956,7 @@ void DrawSheet(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const Pal& pal)
     dc->FillRectangle(D2D1::RectF(0, 0, c.width, c.height), br);
     float W = 280, x = (c.width - W) / 2, y = TOOLBAR_H + 10;
     IDWriteTextLayout* ml = nullptr;
-    gfx::dw->CreateTextLayout(g_sheet.msg.c_str(), (UINT32)g_sheet.msg.size(), g_f11, W - 40, 400, &ml);
+    cjk::Layout(gfx::dw, g_sheet.msg.c_str(), (UINT32)g_sheet.msg.size(), g_f11, W - 40, 400, &ml);
     float mh = 0;
     if (ml) { ml->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); DWRITE_TEXT_METRICS m{}; ml->GetMetrics(&m); mh = m.height; }
     if (g_sheet.campo) W = 360, x = (c.width - W) / 2;
@@ -2591,7 +2591,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     int backdrop = 3;  // DWMSBT_TRANSIENTWINDOW: acrílico (a barra lateral é transparente)
     DwmSetWindowAttribute(g_hwnd, 38, &backdrop, sizeof(backdrop));
     SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    if (!gfx::Init(g_hwnd)) { MessageBoxW(nullptr, Tr(L"Não foi possível iniciar o Direct2D. Veja notas.log."), Tr(L"Notas"), MB_ICONERROR); return 1; }
+    if (!gfx::Init(g_hwnd)) { idioma::Box(nullptr, Tr(L"Não foi possível iniciar o Direct2D. Veja notas.log."), Tr(L"Notas"), MB_ICONERROR); return 1; }
     CreateFormats();
     shadow::Create(g_hwnd);
 

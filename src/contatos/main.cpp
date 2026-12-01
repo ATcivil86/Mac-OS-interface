@@ -151,7 +151,7 @@ void PaintGolden() {
             D2D1_RECT_F vr = D2D1::RectF(L + 12, y + 24, R - 12, y + h - 6);
             ID2D1SolidColorBrush* b = br; b->SetColor(c->f[F_NOTES].empty() ? Rgb(255, 255, 255, 0.45f) : white);
             std::wstring nt = c->f[F_NOTES].empty() ? std::wstring(Tr(L"adicionar")) : c->f[F_NOTES];
-            rt->DrawTextW(nt.c_str(), (UINT32)nt.size(), g_tfWrap, vr, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(rt, nt.c_str(), (UINT32)nt.size(), g_tfWrap, vr, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             g_hits.push_back({ 2, F_NOTES, D2D1::RectF(vr.left, vr.top, vr.right, vr.top + 22) });
             y += h + 7;
         }
@@ -242,7 +242,7 @@ void Paint() {
     if (g_c.empty()) Text(Tr(L"Nenhum Contato"), g_tfCenter, D2D1::RectF(0, SEARCH, SB, sz.height * 0.6f), gray);
     // cartão
     Contact* c = Find(g_sel);
-    if (!c) { Text(Tr(L"Nenhum Cartão Selecionado"), g_tfValue, D2D1::RectF(SB, 0, sz.width, sz.height), gray); EndPaint(); return; }
+    if (!c) { Text(Tr(L"Nenhum Cartão Selecionado"), g_tfCenter, D2D1::RectF(SB, 0, sz.width, sz.height), gray); EndPaint(); return; }
     float X = SB + 40, W = sz.width - 40;
     D2D1_POINT_2F av{ X + 44, 70 };
     Circle(av, 44, AvatarColor(c->f[F_NAME]), true);
@@ -327,7 +327,7 @@ void ImportVcf() {
     }
     Save();
     wchar_t b[96]; swprintf_s(b, Tr(L"%d contatos importados."), n);
-    MessageBoxW(wnd, b, Tr(L"Contatos"), MB_OK | MB_ICONINFORMATION);
+    idioma::Box(wnd, b, Tr(L"Contatos"), MB_OK | MB_ICONINFORMATION);
 }
 void ExportVcf(int only = -1) {
     std::wstring path = PickFile(true);
@@ -398,7 +398,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (ht.kind == 5) { EditField(F_NAME); return 0; }
             else if (ht.kind == 6) { ExportVcf(g_sel); return 0; }
             else if (ht.kind == 7) {
-                if (MessageBoxW(h, Tr(L"Apagar este cartão?"), Tr(L"Contatos"), MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
+                if (idioma::Box(h, Tr(L"Apagar este cartão?"), Tr(L"Contatos"), MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
                     int id = g_sel; g_c.erase(std::remove_if(g_c.begin(), g_c.end(), [id](const Contact& c) { return c.id == id; }), g_c.end()); g_sel = -1; Save();
                 }
             }
@@ -420,7 +420,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             i = std::clamp(i + (w == VK_UP ? -1 : 1), 0, (int)v.size() - 1);
             if (!v.empty()) { g_sel = v[i]->id; InvalidateRect(h, nullptr, FALSE); }
         } else if ((w == VK_DELETE) && g_sel >= 0) {
-            if (MessageBoxW(h, Tr(L"Apagar este cartão?"), Tr(L"Contatos"), MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
+            if (idioma::Box(h, Tr(L"Apagar este cartão?"), Tr(L"Contatos"), MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
                 int id = g_sel; g_c.erase(std::remove_if(g_c.begin(), g_c.end(), [id](const Contact& c) { return c.id == id; }), g_c.end()); g_sel = -1; Save(); InvalidateRect(h, nullptr, FALSE);
             }
         }

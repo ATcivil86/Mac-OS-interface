@@ -78,7 +78,7 @@ inline void Mostra() {
     IDWriteFactory* dw = nullptr;
     if (SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), (IUnknown**)&dw)) && dw) {
         IDWriteTextLayout* lay = nullptr;
-        if (SUCCEEDED(dw->CreateTextLayout(s.quer.c_str(), (UINT32)s.quer.size(), tf, 2000, 40, &lay)) && lay) {
+        if (SUCCEEDED(cjk::Layout(dw, s.quer.c_str(), (UINT32)s.quer.size(), tf, 2000, 40, &lay)) && lay) {
             DWRITE_TEXT_METRICS tm{}; lay->GetMetrics(&tm); tw = tm.widthIncludingTrailingWhitespace; lay->Release();
         }
         dw->Release();
@@ -111,7 +111,7 @@ inline void Mostra() {
             b->SetColor(s.escuro ? D2D1::ColorF(1, 1, 1, 0.16f) : D2D1::ColorF(0, 0, 0, 0.14f));
             rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left + 0.25f, r.top + 0.25f, r.right - 0.25f, r.bottom - 0.25f), 4.75f, 4.75f), b, 0.5f);
             b->SetColor(s.escuro ? D2D1::ColorF(1, 1, 1, 0.92f) : D2D1::ColorF(0, 0, 0, 0.86f));
-            rt->DrawTextW(s.quer.c_str(), (UINT32)s.quer.size(), tf, D2D1::RectF(r.left + 7, r.top, r.right, r.bottom), b);
+            cjk::Draw(rt, s.quer.c_str(), (UINT32)s.quer.size(), tf, D2D1::RectF(r.left + 7, r.top, r.right, r.bottom), b);
             b->Release();
         }
         rt->EndDraw(); rt->Release();

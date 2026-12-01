@@ -434,7 +434,8 @@ std::wstring When(long long ft) {
     long long n = ((long long)now.dwHighDateTime << 32) | now.dwLowDateTime;
     long long mins = (n - ft) / 600000000LL;
     if (mins < 1) return Tr(L"agora");
-    if (mins < 60) return std::to_wstring(mins) + Tr(L" min atrás");
+    const std::wstring antes = idioma::Current() == idioma::HE ? L"לפני " : L"";  // em hebraico o "atrás" vem antes do número
+    if (mins < 60) return antes + std::to_wstring(mins) + Tr(L" min atrás");
     FILETIME f{ (DWORD)ft, (DWORD)(ft >> 32) }, lf, ln;
     SYSTEMTIME t, tn;
     FileTimeToLocalFileTime(&f, &lf); FileTimeToSystemTime(&lf, &t);
@@ -444,7 +445,7 @@ std::wstring When(long long ft) {
     long long days = day(tn) - day(t);
     if (days <= 0) return Hm(t);
     if (days == 1) return Tr(L"Ontem, ") + Hm(t);
-    if (days < 7) return std::to_wstring(days) + Tr(L" dias atrás");
+    if (days < 7) return antes + std::to_wstring(days) + Tr(L" dias atrás");
     wchar_t b[16]; swprintf_s(b, L"%02d/%02d", t.wDay, t.wMonth); return b;
 }
 
@@ -501,11 +502,11 @@ void Text(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& 
     if (shadow) {  // texto branco sobre o papel de parede (nome do app no grupo aberto)
         for (auto [dx, dy, a] : { std::tuple{ 0.f, 1.f, 0.22f }, std::tuple{ 0.f, 0.f, 0.10f } }) {
             br->SetColor(D2D1::ColorF(0, 0, 0, a * c.a));
-            dc->DrawTextW(s.c_str(), (UINT32)s.size(), tf, D2D1::RectF(r.left + dx, r.top + dy, r.right + dx, r.bottom + dy), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, s.c_str(), (UINT32)s.size(), tf, D2D1::RectF(r.left + dx, r.top + dy, r.right + dx, r.bottom + dy), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
     br->SetColor(c);
-    dc->DrawTextW(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(dc, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 float TextW(IDWriteTextFormat* tf, const std::wstring& s) { return tf ? ui::TextWidth(tf, s) : 0; }
@@ -519,7 +520,7 @@ std::pair<IDWriteTextLayout*, int>& Body(const Note& n) {
     if (n.body.empty() || !g_tfBody) return e;
     float w = CARD_W - TEXT_X - PAD_R;
     IDWriteTextLayout* lay = nullptr;
-    if (FAILED(ui::dw->CreateTextLayout(n.body.c_str(), (UINT32)n.body.size(), g_tfBody, w, 10000, &lay))) return e;
+    if (FAILED(cjk::Layout(ui::dw, n.body.c_str(), (UINT32)n.body.size(), g_tfBody, w, 10000, &lay))) return e;
     DWRITE_TEXT_METRICS m{};
     lay->GetMetrics(&m);
     int lines = std::clamp((int)m.lineCount, 1, (int)MAX_LINES);

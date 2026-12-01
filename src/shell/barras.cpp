@@ -330,7 +330,7 @@ void Pintar(Info& in) {
         // título centralizado
         if (g_tf && !in.titulo.empty() && W > 180 && !in.propria) {
             b->SetColor(escura ? D2D1::ColorF(1, 1, 1, in.ativa ? 0.86f : 0.42f) : D2D1::ColorF(0, 0, 0, in.ativa ? 0.85f : 0.40f));
-            rt->DrawTextW(in.titulo.c_str(), (UINT32)in.titulo.size(), g_tf, D2D1::RectF(80, 0, W - 80, H), b);
+            cjk::Draw(rt, in.titulo.c_str(), (UINT32)in.titulo.size(), g_tf, D2D1::RectF(80, 0, W - 80, H), b);
         }
         b->Release();
         rt->EndDraw();

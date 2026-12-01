@@ -103,7 +103,7 @@ bool LoadFile(const std::wstring& p) {
 bool SaveAs();
 bool SaveTo(const std::wstring& p) {
     HANDLE f = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) { MessageBoxW(wnd, Tr(L"Não foi possível salvar o documento."), L"TextEdit", MB_OK | MB_ICONERROR); return false; }
+    if (f == INVALID_HANDLE_VALUE) { idioma::Box(wnd, Tr(L"Não foi possível salvar o documento."), L"TextEdit", MB_OK | MB_ICONERROR); return false; }
     bool rtf = !_wcsicmp(PathFindExtensionW(p.c_str()), L".rtf");
     if (!rtf) { BYTE bom[3] = { 0xEF, 0xBB, 0xBF }; DWORD w; WriteFile(f, bom, 3, &w, nullptr); }
     EDITSTREAM es{ (DWORD_PTR)f, 0, WriteCb };
@@ -154,7 +154,7 @@ bool CanClose() {
     if (!SendMessageW(g_edit, EM_GETMODIFY, 0, 0)) return true;
     std::wstring n = g_path.empty() ? Tr(L"Sem Título") : PathFindFileNameW(g_path.c_str());
     wchar_t q[600]; swprintf_s(q, Tr(L"Deseja salvar as alterações feitas no documento “%ls”?\n\nSuas alterações serão perdidas se você não as salvar."), n.c_str());
-    int r = MessageBoxW(wnd, q, L"TextEdit", MB_YESNOCANCEL | MB_ICONWARNING);
+    int r = idioma::Box(wnd, q, L"TextEdit", MB_YESNOCANCEL | MB_ICONWARNING);
     if (r == IDCANCEL) return false;
     if (r == IDYES) return Save();
     return true;
@@ -162,7 +162,7 @@ bool CanClose() {
 
 void TogglePlain() {
     if (!g_plain) {
-        if (MessageBoxW(wnd, Tr(L"Converter este documento em texto simples? Toda a formatação será perdida."), L"TextEdit", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
+        if (idioma::Box(wnd, Tr(L"Converter este documento em texto simples? Toda a formatação será perdida."), L"TextEdit", MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
         int n = GetWindowTextLengthW(g_edit);
         std::wstring t(n, L'\0'); GetWindowTextW(g_edit, t.data(), n + 1);
         SetWindowTextW(g_edit, L"");
@@ -579,7 +579,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     SendMessageW(g_edit, EM_SETMODIFY, FALSE, 0);  // o formato inicial não conta como alteração
     DragAcceptFiles(g_edit, FALSE);
     int argc = 0; LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argc > 1 && argv[1][0] && wcscmp(argv[1], L"--foto")) { if (!LoadFile(argv[1])) MessageBoxW(wnd, Tr(L"Não foi possível abrir o documento."), L"TextEdit", MB_OK | MB_ICONERROR); }
+    if (argc > 1 && argv[1][0] && wcscmp(argv[1], L"--foto")) { if (!LoadFile(argv[1])) idioma::Box(wnd, Tr(L"Não foi possível abrir o documento."), L"TextEdit", MB_OK | MB_ICONERROR); }
     if (argv) LocalFree(argv);
     Layout(); SetTitle();
     ShowWindow(wnd, show);

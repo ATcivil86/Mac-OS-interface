@@ -418,7 +418,7 @@ int HitTest(D2D1_POINT_2F p) {
 }
 
 void DrawText(ID2D1DeviceContext* dc, const std::wstring& s, IDWriteTextFormat* tf, D2D1_RECT_F r, ID2D1Brush* br) {
-    if (tf) dc->DrawTextW(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    if (tf) cjk::Draw(dc, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 IDWriteTextFormat* Trimmed(float size, DWRITE_FONT_WEIGHT w, DWRITE_TEXT_ALIGNMENT a = DWRITE_TEXT_ALIGNMENT_LEADING) {

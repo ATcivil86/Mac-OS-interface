@@ -403,7 +403,7 @@ void Paint() {
         ID2D1Layer* la = nullptr; dc->CreateLayer(nullptr, &la);
         dc->PushLayer(lpa, la);
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
-        if (!g_appId.empty()) dc->DrawTextW(g_appName.c_str(), (UINT32)g_appName.size(), g_tfDesk, D2D1::RectF(0, 18, Wd, 50), br);
+        if (!g_appId.empty()) cjk::Draw(dc, g_appName.c_str(), (UINT32)g_appName.size(), g_tfDesk, D2D1::RectF(0, 18, Wd, 50), br);
         dc->PopLayer(); la->Release();
         goto windows;
     }
@@ -423,7 +423,7 @@ void Paint() {
             D2D1_RECT_F r = DeskLabelRect(i, sc);
             if (i == g_cur) { br->SetColor(D2D1::ColorF(1, 1, 1, 0.16f * a)); dc->FillRoundedRectangle(D2D1::RoundedRect(r, 7, 7), br); }
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f * a));
-            dc->DrawTextW(g_desks[i].name.c_str(), (UINT32)g_desks[i].name.size(), g_tfDesk, r, br);
+            cjk::Draw(dc, g_desks[i].name.c_str(), (UINT32)g_desks[i].name.size(), g_tfDesk, r, br);
         }
     } else {
         float a = bar * 2 - 1;
@@ -453,7 +453,7 @@ void Paint() {
                 dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left - 2.5f, r.top - 2.5f, r.right + 2.5f, r.bottom + 2.5f), 8, 8), br, 3);
             }
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f * a));
-            dc->DrawTextW(g_desks[i].name.c_str(), (UINT32)g_desks[i].name.size(), g_tfDesk, D2D1::RectF(r.left - 20, r.bottom + 6, r.right + 20, r.bottom + 30), br);
+            cjk::Draw(dc, g_desks[i].name.c_str(), (UINT32)g_desks[i].name.size(), g_tfDesk, D2D1::RectF(r.left - 20, r.bottom + 6, r.right + 20, r.bottom + 30), br);
         }
         // X da Mesa sob o mouse (só com mais de uma): círculo escuro com borda clara
         if (g_hoverDesk >= 0 && g_hoverDesk < (int)g_desks.size() && g_desks.size() > 1 && !g_closing) {
@@ -497,7 +497,7 @@ windows:
             title = { r.left + 10, (r.top + r.bottom) / 2 - 10, r.right - 10, (r.top + r.bottom) / 2 + 10 };
             br->SetColor(D2D1::ColorF(dark ? 0xFFFFFF : 0x1A1D20));
         } else br->SetColor(D2D1::ColorF(1, 1, 1, 0.90f));
-        dc->DrawTextW(w.title.c_str(), (UINT32)w.title.size(), g_tfTitle, title, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(dc, w.title.c_str(), (UINT32)w.title.size(), g_tfTitle, title, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
     // janela sob o mouse: contorno azul e o título embaixo
@@ -518,7 +518,7 @@ windows:
             br->SetColor(D2D1::ColorF(0, 0, 0, 0.70f));
             dc->FillRoundedRectangle(D2D1::RoundedRect(tr, 13, 13), br);
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
-            dc->DrawTextW(t2.c_str(), (UINT32)t2.size(), g_tfTitle, D2D1::RectF(tr.left + 15, tr.top, tr.right - 15, tr.bottom), br);
+            cjk::Draw(dc, t2.c_str(), (UINT32)t2.size(), g_tfTitle, D2D1::RectF(tr.left + 15, tr.top, tr.right - 15, tr.bottom), br);
             goto hoverDone;
         }
         br->SetColor(D2D1::ColorF(0.04f, 0.52f, 1, 1));
@@ -531,7 +531,7 @@ windows:
         br->SetColor(D2D1::ColorF(0.12f, 0.12f, 0.13f, 0.82f));
         dc->FillRoundedRectangle(D2D1::RoundedRect(tr, 8, 8), br);
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
-        dc->DrawTextW(t2.c_str(), (UINT32)t2.size(), g_tfTitle, D2D1::RectF(tr.left + 12, tr.top, tr.right - 12, tr.bottom), br);
+        cjk::Draw(dc, t2.c_str(), (UINT32)t2.size(), g_tfTitle, D2D1::RectF(tr.left + 12, tr.top, tr.right - 12, tr.bottom), br);
     }
 hoverDone:
     br->Release();

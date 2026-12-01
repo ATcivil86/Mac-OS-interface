@@ -1593,7 +1593,7 @@ void Render() {
     if (float w = ui::TextWidth(tfB, g_appName) + 20; x + w <= limE) {
         add(D2D1::RectF(x, 0, x + w, H), K_APP, 0);
         br->SetColor(litNow ? D2D1::ColorF(1, 1, 1) : fgc);
-        rt->DrawTextW(g_appName.c_str(), (UINT32)g_appName.size(), tfB, D2D1::RectF(x + 10, 0, x + w, H), br);
+        cjk::Draw(rt, g_appName.c_str(), (UINT32)g_appName.size(), tfB, D2D1::RectF(x + 10, 0, x + w, H), br);
         x += w;
     }
     float leftEnd = x;
@@ -1619,7 +1619,7 @@ void Render() {
     // (a Central de Controle continua, à esquerda do relógio: o usuário quer o acesso a ela)
     if (leo && shell::Setting(L"barra_spotlight", L"1") == L"1") {
         auto bx = slot(15, K_SPOT, 0);
-        if (!sym(L"magnifyingglass", bx, 15)) rt->DrawTextW(L"", 1, g_tfIcon, bx, br);
+        if (!sym(L"magnifyingglass", bx, 15)) cjk::Draw(rt, L"", 1, g_tfIcon, bx, br);
     }
     {
         std::wstring t = ClockText();
@@ -1630,7 +1630,7 @@ void Render() {
         }
         add(D2D1::RectF(r - w, 0, r, H), K_CLOCK, 0);
         br->SetColor(litNow ? D2D1::ColorF(1, 1, 1) : fgc);
-        rt->DrawTextW(t.c_str(), (UINT32)t.size(), tfN, D2D1::RectF(r - w + PAD, 0, r, H), br);
+        cjk::Draw(rt, t.c_str(), (UINT32)t.size(), tfN, D2D1::RectF(r - w + PAD, 0, r, H), br);
         r -= w;
     }
     // #342: a letra da música aqui em cima, à esquerda do relógio (a linha que está tocando, cortada se for longa).
@@ -1648,7 +1648,7 @@ void Render() {
             if (r - w > limD) {
                 add(D2D1::RectF(r - w, 0, r, H), K_LETRA, 0);
                 br->SetColor(litNow ? D2D1::ColorF(1, 1, 1) : fgc);
-                rt->DrawTextW(t.c_str(), (UINT32)t.size(), tfN, D2D1::RectF(r - w + PAD, 0, r - PAD, H), br);
+                cjk::Draw(rt, t.c_str(), (UINT32)t.size(), tfN, D2D1::RectF(r - w + PAD, 0, r - PAD, H), br);
                 r -= w;
             }
         }
@@ -1671,7 +1671,7 @@ void Render() {
     { auto bx = slot(18, K_CC, 0); if (!sym(L"switch.2", bx, 14)) DrawCC(rt, br, (bx.left + bx.right) / 2, H / 2); }
     if (!leo && shell::Setting(L"barra_spotlight", L"1") == L"1") {
         auto bx = slot(15, K_SPOT, 0);
-        if (!sym(L"magnifyingglass", bx, 15)) rt->DrawTextW(L"", 1, g_tfIcon, bx, br);
+        if (!sym(L"magnifyingglass", bx, 15)) cjk::Draw(rt, L"", 1, g_tfIcon, bx, br);
     }
     if (shell::Setting(L"barra_teclado", L"1") == L"1") {  // fonte de entrada: a sigla num quadradinho (como o "A" do ABC)
         std::wstring t = InputBadge(g_st.hkl);
@@ -1680,7 +1680,7 @@ void Render() {
         D2D1_RECT_F k = D2D1::RectF(bx.left, H / 2 - 7.5f, bx.right, H / 2 + 7.5f);
         rt->FillRoundedRectangle(D2D1::RoundedRect(k, 3.5f, 3.5f), br);
         br->SetColor(dark ? D2D1::ColorF(0.13f, 0.13f, 0.14f) : D2D1::ColorF(0.96f, 0.96f, 0.96f));
-        rt->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfBadge, D2D1::RectF(k.left, k.top - 0.5f, k.right, k.bottom - 0.5f), br);
+        cjk::Draw(rt, t.c_str(), (UINT32)t.size(), g_tfBadge, D2D1::RectF(k.left, k.top - 0.5f, k.right, k.bottom - 0.5f), br);
     }
     const bool showBluetooth = g_st.bt && shell::Setting(L"barra_bluetooth", L"0") == L"1";
     struct BatteryIndicator {
@@ -1749,9 +1749,9 @@ void Render() {
         }
         for (const auto& device : batteries) {
             auto icon = D2D1::RectF(cursor, 0, cursor + iconWidth, H);
-            if (!device.symbol || !sym(device.symbol, icon, 12)) rt->DrawTextW(device.fallback, 1, g_tfIcon, icon, br);
+            if (!device.symbol || !sym(device.symbol, icon, 12)) cjk::Draw(rt, device.fallback, 1, g_tfIcon, icon, br);
             auto text = D2D1::RectF(icon.right + iconGap, 0, cursor + device.width, H);
-            rt->DrawTextW(device.percent.c_str(), (UINT32)device.percent.size(), tfN, text, br);
+            cjk::Draw(rt, device.percent.c_str(), (UINT32)device.percent.size(), tfN, text, br);
             cursor += device.width + deviceGap;
         }
     };
@@ -1759,7 +1759,7 @@ void Render() {
     // como no Mac: só quem tem Wi-Fi; no cabo, o Wi-Fi desconectado não aparece
     if (g_st.wlan && (g_st.wifiOn || !g_st.wired) && shell::Setting(L"barra_wifi", L"1") == L"1") {
         auto bx = slot(18, K_NET, 0);
-        if (!sym(g_st.wifiOn ? L"wifi" : L"wifi.slash", bx, 14)) rt->DrawTextW(L"", 1, g_tfIcon, bx, br);
+        if (!sym(g_st.wifiOn ? L"wifi" : L"wifi.slash", bx, 14)) cjk::Draw(rt, L"", 1, g_tfIcon, bx, br);
     }
     if (g_st.batt && shell::Setting(L"barra_bateria", L"1") == L"1") {
         const wchar_t* name = g_st.charging ? L"battery.100percent.bolt" : g_st.pct > 87 ? L"battery.100percent" : g_st.pct > 62 ? L"battery.75percent"
@@ -1776,7 +1776,7 @@ void Render() {
             wchar_t num[8]; swprintf_s(num, L"%d", std::clamp(g_st.pct, 0, 100));
             br->SetColor(dark ? D2D1::ColorF(0.15f, 0.13f, 0.12f, 0.92f) : D2D1::ColorF(1, 1, 1, 0.95f));
             D2D1_RECT_F tr = D2D1::RectF(body.left, body.top - 0.5f, body.right - (g_st.charging ? 6.f : 0.f), body.bottom - 0.5f);
-            if (tfB) { tfB->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); rt->DrawTextW(num, (UINT32)wcslen(num), tfB, tr, br); }
+            if (tfB) { tfB->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); cjk::Draw(rt, num, (UINT32)wcslen(num), tfB, tr, br); }
             if (g_st.charging) {  // raio
                 float bx0 = body.right - 6.5f;
                 ID2D1PathGeometry* g = nullptr;
@@ -1822,8 +1822,8 @@ void Render() {
                 wchar_t val[8];
                 if (u.v < 0) wcscpy_s(val, L"–"); else swprintf_s(val, L"%d%%", u.v);
                 std::wstring nome = Tr(u.nome);
-                if (tfNome) rt->DrawTextW(nome.c_str(), (UINT32)nome.size(), tfNome, D2D1::RectF(x - 4, cy - 10.5f, x + cw + 4, cy), br);
-                if (tfValor) rt->DrawTextW(val, (UINT32)wcslen(val), tfValor, D2D1::RectF(x - 4, cy - 2.5f, x + cw + 4, cy + 11), br);
+                if (tfNome) cjk::Draw(rt, nome.c_str(), (UINT32)nome.size(), tfNome, D2D1::RectF(x - 4, cy - 10.5f, x + cw + 4, cy), br);
+                if (tfValor) cjk::Draw(rt, val, (UINT32)wcslen(val), tfValor, D2D1::RectF(x - 4, cy - 2.5f, x + cw + 4, cy + 11), br);
                 x += cw + gap;
             }
         }
@@ -1883,7 +1883,7 @@ void Render() {
         if (x + w > std::min(r - 8, limE)) break;
         add(D2D1::RectF(x, 0, x + w, H), K_MENU, i);
         br->SetColor(litNow ? D2D1::ColorF(1, 1, 1) : fgc);
-        rt->DrawTextW(g_titles[i].c_str(), (UINT32)g_titles[i].size(), tfN, D2D1::RectF(x + 10, 0, x + w, H), br);
+        cjk::Draw(rt, g_titles[i].c_str(), (UINT32)g_titles[i].size(), tfN, D2D1::RectF(x + 10, 0, x + w, H), br);
         x += w;
     }
     br->Release();

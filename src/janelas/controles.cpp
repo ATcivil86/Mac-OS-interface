@@ -172,7 +172,7 @@ struct Canvas {
         if (FAILED(cjk::Format(g_dw, g_face.c_str(), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf))) return;
         if (!wrap) {  // a SF Pro é mais larga que a fonte do Windows: encolhe até 85% para caber no controle
             IDWriteTextLayout* lay = nullptr;
-            if (SUCCEEDED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 10000, 1000, &lay))) {
+            if (SUCCEEDED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), tf, 10000, 1000, &lay))) {
                 DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); lay->Release();
                 float avail = r.right - r.left;
                 if (m.widthIncludingTrailingWhitespace > avail && avail > 0) {
@@ -188,7 +188,7 @@ struct Canvas {
         DWRITE_TRIMMING tr{ DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 };
         tf->SetTrimming(&tr, nullptr);
         br->SetColor(c);
-        rt->DrawTextW(s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(rt, s.c_str(), (UINT32)s.size(), tf, r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         tf->Release();
     }
 };
@@ -371,7 +371,7 @@ void PaintTab(HWND h, HDC dc) {
         // largura aproximada pelo DirectWrite
         IDWriteTextFormat* tf = nullptr; IDWriteTextLayout* lay = nullptr; float w = 40 * s;
         if (g_dw && SUCCEEDED(cjk::Format(g_dw, g_face.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, fs, L"pt-br", &tf))) {
-            if (SUCCEEDED(g_dw->CreateTextLayout(t.c_str(), (UINT32)t.size(), tf, 2000, 100, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; lay->Release(); }
+            if (SUCCEEDED(cjk::Layout(g_dw, t.c_str(), (UINT32)t.size(), tf, 2000, 100, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; lay->Release(); }
             tf->Release();
         }
         widths[i] = w + 24 * s;
@@ -538,7 +538,7 @@ void PaintGroups(HWND dlg, HDC dc) {
             float tw = 0;
             IDWriteTextFormat* tf = nullptr; IDWriteTextLayout* lay = nullptr;
             if (g_dw && SUCCEEDED(cjk::Format(g_dw, g_face.c_str(), nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, fs * 0.92f, L"pt-br", &tf))) {
-                if (SUCCEEDED(g_dw->CreateTextLayout(t.c_str(), (UINT32)t.size(), tf, 2000, 100, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); tw = m.width; lay->Release(); }
+                if (SUCCEEDED(cjk::Layout(g_dw, t.c_str(), (UINT32)t.size(), tf, 2000, 100, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); tw = m.width; lay->Release(); }
                 tf->Release();
             }
             D2D1_RECT_F tr = D2D1::RectF(g.left + 8 * s, (float)wr.top, g.left + 8 * s + tw + 10 * s, (float)g.top + fs * 0.75f);
@@ -603,7 +603,7 @@ float TextWidthD(const std::wstring& s, float size) {
     if (s.empty() || !g_dw) return 0;
     IDWriteTextFormat* tf = nullptr; IDWriteTextLayout* lay = nullptr; float w = 0;
     if (SUCCEEDED(cjk::Format(g_dw, g_face.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf))) {
-        if (SUCCEEDED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 4000, 400, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; lay->Release(); }
+        if (SUCCEEDED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), tf, 4000, 400, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; lay->Release(); }
         tf->Release();
     }
     return w;
@@ -631,7 +631,7 @@ float TextHeight(const std::wstring& s, float size, DWRITE_FONT_WEIGHT w, float 
     IDWriteTextFormat* tf = nullptr; IDWriteTextLayout* lay = nullptr; float h = 0;
     if (SUCCEEDED(cjk::Format(g_dw, g_face.c_str(), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf))) {
         tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        if (SUCCEEDED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, width, 4000, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); h = m.height; lay->Release(); }
+        if (SUCCEEDED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), tf, width, 4000, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); h = m.height; lay->Release(); }
         tf->Release();
     }
     return h;

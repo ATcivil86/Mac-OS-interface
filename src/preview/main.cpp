@@ -434,7 +434,7 @@ void DrawAnn(ID2D1RenderTarget* rt, const Ann& a, D2D1_RECT_F r, float z) {
         IDWriteTextFormat* f = nullptr;
         cjk::Format(g_dw, L"Helvetica", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, std::max(1.f, 18 * z), L"", &f);
         if (!f) cjk::Format(g_dw, L"Arial", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, std::max(1.f, 18 * z), L"", &f);
-        if (f) { D2D1_POINT_2F p = P(a.pts[0]); rt->DrawTextW(a.text.c_str(), (UINT32)a.text.size(), f, D2D1::RectF(p.x, p.y, p.x + 4000, p.y + 400), b); f->Release(); }
+        if (f) { D2D1_POINT_2F p = P(a.pts[0]); cjk::Draw(rt, a.text.c_str(), (UINT32)a.text.size(), f, D2D1::RectF(p.x, p.y, p.x + 4000, p.y + 400), b); f->Release(); }
     }
     if (round) round->Release();
     b->Release();
@@ -545,7 +545,7 @@ void Export() {
     Page& pg = g_pages[page];
     const std::vector<BYTE>& src = g_pdf ? pg.px : g_imgPx;
     UINT W = g_pdf ? pg.pw : g_imgW, H = g_pdf ? pg.ph : g_imgH;
-    if (src.empty() || !W || !H) { MessageBoxW(g_wnd, Tr(L"A página ainda está carregando."), Tr(L"Pré-Visualização"), MB_OK); return; }
+    if (src.empty() || !W || !H) { idioma::Box(g_wnd, Tr(L"A página ainda está carregando."), Tr(L"Pré-Visualização"), MB_OK); return; }
     if (!g_pdf && g_rot) BakeRotation();
     IFileSaveDialog* d = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return;
@@ -589,7 +589,7 @@ void Export() {
     }
     if (wb) wb->Release();
     if (ok) g_dirty = false;
-    else MessageBoxW(g_wnd, Tr(L"Não foi possível exportar."), Tr(L"Pré-Visualização"), MB_OK | MB_ICONERROR);
+    else idioma::Box(g_wnd, Tr(L"Não foi possível exportar."), Tr(L"Pré-Visualização"), MB_OK | MB_ICONERROR);
 }
 
 void SetMarkup(bool on) {
@@ -617,7 +617,7 @@ void PaintMarkupBar(bool dark, float W) {
         if (g_tool == t.tool) { g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.18f) : D2D1::ColorF(0, 0, 0, 0.10f)); g_rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6, 6), g_br); }
         g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.85f) : D2D1::ColorF(0, 0, 0, 0.75f));
         wchar_t g[2] = { t.g, 0 };
-        g_rt->DrawTextW(g, 1, g_tfIcon, r, g_br);
+        cjk::Draw(g_rt, g, 1, g_tfIcon, r, g_br);
         g_mbtns.push_back({ 0, t.tool, r });
         x += 36;
     }
@@ -633,16 +633,16 @@ void PaintMarkupBar(bool dark, float W) {
     x += 14;
     D2D1_RECT_F u = D2D1::RectF(x, cy - 14, x + 32, cy + 14);
     g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, g_anns.empty() ? 0.3f : 0.85f) : D2D1::ColorF(0, 0, 0, g_anns.empty() ? 0.25f : 0.75f));
-    wchar_t ug[2] = { 0xE7A7, 0 }; g_rt->DrawTextW(ug, 1, g_tfIcon, u, g_br);
+    wchar_t ug[2] = { 0xE7A7, 0 }; cjk::Draw(g_rt, ug, 1, g_tfIcon, u, g_br);
     g_mbtns.push_back({ 2, 0, u });
     if (g_tool == T_SIGN) {
         const wchar_t* tip = g_sign.empty() || g_signCapture ? Tr(L"Desenhe a assinatura na página; ela fica guardada.") : Tr(L"Clique na página para pôr a assinatura. Botão direito: desenhar outra.");
         g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.55f) : D2D1::ColorF(0, 0, 0, 0.55f));
-        g_rt->DrawTextW(tip, (UINT32)wcslen(tip), g_tfSub, D2D1::RectF(u.right + 16, TOOLH, W - 100, TOOLH + MB), g_br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(g_rt, tip, (UINT32)wcslen(tip), g_tfSub, D2D1::RectF(u.right + 16, TOOLH, W - 100, TOOLH + MB), g_br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     D2D1_RECT_F ok = D2D1::RectF(W - 84, cy - 13, W - 14, cy + 13);
     g_br->SetColor(D2D1::ColorF(0.04f, 0.52f, 1, 1)); g_rt->FillRoundedRectangle(D2D1::RoundedRect(ok, 6, 6), g_br);
-    g_br->SetColor(D2D1::ColorF(1, 1, 1, 1)); g_rt->DrawTextW(L"OK", 2, g_tfEmpty, ok, g_br);
+    g_br->SetColor(D2D1::ColorF(1, 1, 1, 1)); cjk::Draw(g_rt, L"OK", 2, g_tfEmpty, ok, g_br);
     g_mbtns.push_back({ 3, 0, ok });
 }
 
@@ -710,7 +710,7 @@ void Paint() {
                 else if (!pg.pending && pg.renderedW == 0) { pg.pending = true; Request(i, (int)std::lround(tw2 * 2 * sc)); }  // a miniatura também serve de primeira imagem
                 wchar_t nb[16]; swprintf_s(nb, L"%d", i + 1);
                 g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.75f) : D2D1::ColorF(0, 0, 0, 0.7f));
-                g_rt->DrawTextW(nb, (UINT32)wcslen(nb), g_tfThumbNum ? g_tfThumbNum : g_tfSub, D2D1::RectF(cell.left, pr.bottom + 8, cell.right, pr.bottom + 24), g_br);
+                cjk::Draw(g_rt, nb, (UINT32)wcslen(nb), g_tfThumbNum ? g_tfThumbNum : g_tfSub, D2D1::RectF(cell.left, pr.bottom + 8, cell.right, pr.bottom + 24), g_br);
             }
             g_thumbHits.push_back({ i, cell });
             y = pr.bottom + 34;
@@ -721,7 +721,7 @@ void Paint() {
     if (g_pages.empty()) {
         const wchar_t* t = !g_error.empty() ? g_error.c_str() : g_path.empty() ? Tr(L"Abra uma imagem ou um PDF (Ctrl+O) ou solte um arquivo aqui.") : Tr(L"Abrindo…");
         g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.5f) : D2D1::ColorF(0, 0, 0, 0.5f));
-        g_rt->DrawTextW(t, (UINT32)wcslen(t), g_tfEmpty, D2D1::RectF(20, TB, W - 20, TB + v.height), g_br);
+        cjk::Draw(g_rt, t, (UINT32)wcslen(t), g_tfEmpty, D2D1::RectF(20, TB, W - 20, TB + v.height), g_br);
     }
     // barra de ferramentas (a janela toda; com a coluna, ela fica atrás só do conteúdo)
     W = v.width + XS;
@@ -776,7 +776,7 @@ void Paint() {
                 continue;
             }
             wchar_t g[2] = { bt.glyph, 0 };
-            g_rt->DrawTextW(g, 1, g_tfIcon, bt.r, g_br);
+            cjk::Draw(g_rt, g, 1, g_tfIcon, bt.r, g_br);
         }
     } else
     for (int i = (int)g_btns.size() - 1; i >= 0; i--) {
@@ -790,13 +790,13 @@ void Paint() {
         bool off = (bt.id == B_ROT && g_pdf) || g_pages.empty();
         g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, off ? 0.3f : 0.82f) : D2D1::ColorF(0, 0, 0, off ? 0.25f : 0.72f));
         wchar_t g[2] = { bt.glyph, 0 };
-        g_rt->DrawTextW(g, 1, g_tfIcon, bt.r, g_br);
+        cjk::Draw(g_rt, g, 1, g_tfIcon, bt.r, g_br);
     }
     g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.92f) : D2D1::ColorF(0, 0, 0, 0.88f));
     float tx = g_unified ? (XS > 0 ? XS + 12.f : g_pdf && g_pages.size() > 1 ? 146.f : 96.f) : 16.f;  // macOS 27: depois dos três botões (ou da coluna)
-    g_rt->DrawTextW(name.c_str(), (UINT32)name.size(), g_tfTitle, D2D1::RectF(tx, 8, bx - 10, 28), g_br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(g_rt, name.c_str(), (UINT32)name.size(), g_tfTitle, D2D1::RectF(tx, 8, bx - 10, 28), g_br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     g_br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.5f) : D2D1::ColorF(0, 0, 0, 0.5f));
-    g_rt->DrawTextW(sub.c_str(), (UINT32)sub.size(), g_tfSub, D2D1::RectF(tx, 28, bx - 10, 46), g_br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(g_rt, sub.c_str(), (UINT32)sub.size(), g_tfSub, D2D1::RectF(tx, 28, bx - 10, 46), g_br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     PaintMarkupBar(dark, W);
     if (g_rt->EndDraw() == D2DERR_RECREATE_TARGET) DropRes();
 }
@@ -1028,7 +1028,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_CLOSE:
         if (g_dirty && !g_anns.empty()) {
-            int r = MessageBoxW(h, Tr(L"Exportar a marcação antes de fechar?"), Tr(L"Pré-Visualização"), MB_YESNOCANCEL | MB_ICONWARNING);
+            int r = idioma::Box(h, Tr(L"Exportar a marcação antes de fechar?"), Tr(L"Pré-Visualização"), MB_YESNOCANCEL | MB_ICONWARNING);
             if (r == IDCANCEL) return 0;
             if (r == IDYES) { Export(); if (g_dirty) return 0; }
         }

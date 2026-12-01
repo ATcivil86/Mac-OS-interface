@@ -497,7 +497,7 @@ void EditOpen(const std::wstring& p) {
     std::wstring x = PathFindExtensionW(p.c_str()); for (auto& c : x) c = towlower(c);
     if (!IsImg(x)) return;
     g_ed = Edit{}; g_ed.path = p;
-    if (!LoadFull(p)) { MessageBoxW(wnd, Tr(L"Não foi possível abrir a foto para editar."), Tr(L"Fotos"), MB_OK); return; }
+    if (!LoadFull(p)) { idioma::Box(wnd, Tr(L"Não foi possível abrir a foto para editar."), Tr(L"Fotos"), MB_OK); return; }
     MakePreview();
     g_ed.on = true;
     Refresh();
@@ -526,7 +526,7 @@ void EditSave() {
     ok = ok && SUCCEEDED(fe->SetPixelFormat(&fmt)) && SUCCEEDED(f->CreateFormatConverter(&cv)) && SUCCEEDED(cv->Initialize(wb, fmt, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
          SUCCEEDED(fe->WriteSource(cv, nullptr)) && SUCCEEDED(fe->Commit()) && SUCCEEDED(enc->Commit());
     if (cv) cv->Release(); if (fe) fe->Release(); if (enc) enc->Release(); if (st) st->Release(); if (wb) wb->Release();
-    if (!ok) { MessageBoxW(wnd, Tr(L"Não foi possível salvar a foto."), Tr(L"Fotos"), MB_OK | MB_ICONERROR); return; }
+    if (!ok) { idioma::Box(wnd, Tr(L"Não foi possível salvar a foto."), Tr(L"Fotos"), MB_OK | MB_ICONERROR); return; }
     WIN32_FILE_ATTRIBUTE_DATA fa{}; GetFileAttributesExW(out.c_str(), GetFileExInfoStandard, &fa);
     { std::lock_guard<std::mutex> l(g_mx); g_all.push_back({ out, fa.ftLastWriteTime, false, false }); }
     Filter();
@@ -585,7 +585,7 @@ void PaintEditor(D2D1_SIZE_F sz, bool dark) {
     y += 4 * 36 + 14;
     D2D1_RECT_F rot = D2D1::RectF(px, y, px + 112, y + 32), crop = D2D1::RectF(px + 120, y, px + 232, y + 32), reset = D2D1::RectF(px, y + 40, px + 232, y + 72);
     Fill(rot, Rgb(58, 58, 60), 7); Text(Tr(L"Girar"), g_tfSide2, rot, text); g_ehits.push_back({ 3, 0, rot });
-    Fill(crop, g_ed.cropMode ? yellow : Rgb(58, 58, 60), 7); Text(Tr(L"Recortar"), g_tfSide2, crop, g_ed.cropMode ? Rgb(0, 0, 0) : text); g_ehits.push_back({ 4, 0, crop });
+    Fill(crop, g_ed.cropMode ? yellow : Rgb(58, 58, 60), 7); Text(TrPick(L"Recortar", L"Crop"), g_tfSide2, crop, g_ed.cropMode ? Rgb(0, 0, 0) : text); g_ehits.push_back({ 4, 0, crop });
     Fill(reset, Rgb(58, 58, 60), 7); Text(Tr(L"Restaurar Original"), g_tfSide2, reset, text); g_ehits.push_back({ 5, 0, reset });
     if (g_ed.cropMode) Text(Tr(L"Arraste sobre a foto para escolher o recorte."), g_tfSmall, D2D1::RectF(px, y + 80, sz.width - 10, y + 100), gray);
     (void)dark;

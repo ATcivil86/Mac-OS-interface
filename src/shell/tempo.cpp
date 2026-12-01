@@ -205,13 +205,13 @@ void DrawWindow(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const Snap& s,
     static IDWriteTextFormat *ft = F(13, false, DWRITE_TEXT_ALIGNMENT_CENTER), *fr = F(12, false), *fh = F(11, false);
     std::wstring title = g_folder.substr(g_folder.find_last_of(L'\\') + 1);
     br->SetColor(D2D1::ColorF(0, 0, 0, 0.85f));
-    if (ft) dc->DrawTextW(title.c_str(), (UINT32)title.size(), ft, D2D1::RectF(80, 0, W - 80, 22), br);
+    if (ft) cjk::Draw(dc, title.c_str(), (UINT32)title.size(), ft, D2D1::RectF(80, 0, W - 80, 22), br);
     // cabeçalho da lista e as linhas (listras azul-claras do 10.5)
     Grad(dc, D2D1::RectF(0, 22, W, HEAD), 0, { { 0, D2D1::ColorF(1, 1, 1) }, { 1, D2D1::ColorF(0.90f, 0.90f, 0.90f) } });
     br->SetColor(D2D1::ColorF(0.62f, 0.62f, 0.62f)); dc->DrawLine({ 0, HEAD - 0.5f }, { W, HEAD - 0.5f }, br, 1);
     br->SetColor(D2D1::ColorF(0, 0, 0, 0.85f));
     std::wstring hn = Tr(L"Nome"), hd = Tr(L"Data de Modificação");
-    if (fh) { dc->DrawTextW(hn.c_str(), (UINT32)hn.size(), fh, D2D1::RectF(30, 22, W * 0.6f, HEAD), br); dc->DrawTextW(hd.c_str(), (UINT32)hd.size(), fh, D2D1::RectF(W * 0.62f, 22, W - 10, HEAD), br); }
+    if (fh) { cjk::Draw(dc, hn.c_str(), (UINT32)hn.size(), fh, D2D1::RectF(30, 22, W * 0.6f, HEAD), br); cjk::Draw(dc, hd.c_str(), (UINT32)hd.size(), fh, D2D1::RectF(W * 0.62f, 22, W - 10, HEAD), br); }
     int rows = (int)((H - HEAD) / ROW) + 1;
     for (int i = 0; i < rows; i++) {
         float y = HEAD + i * ROW;
@@ -225,18 +225,18 @@ void DrawWindow(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const Snap& s,
         if (it.dir) { br->SetColor(D2D1::ColorF(0.45f, 0.65f, 0.90f)); dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(10, y + 5, 24, y + 15), 1.5f, 1.5f), br); dc->FillRectangle(D2D1::RectF(10, y + 3.5f, 16, y + 6), br); }
         else { br->SetColor(D2D1::ColorF(0.97f, 0.97f, 0.97f)); dc->FillRectangle(D2D1::RectF(12, y + 3, 22, y + 16), br); br->SetColor(D2D1::ColorF(0.55f, 0.55f, 0.55f)); dc->DrawRectangle(D2D1::RectF(12.5f, y + 3.5f, 21.5f, y + 15.5f), br, 1); }
         br->SetColor(ink);
-        if (fr) dc->DrawTextW(it.name.c_str(), (UINT32)it.name.size(), fr, D2D1::RectF(30, y, W * 0.6f, y + ROW), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (fr) cjk::Draw(dc, it.name.c_str(), (UINT32)it.name.size(), fr, D2D1::RectF(30, y, W * 0.6f, y + ROW), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         std::wstring d = it.dir ? L"--" : DateText(it.mtime ? it.mtime : 1, true);
         if (!it.dir && s.t == 0) {  // agora: a data do arquivo de verdade
             d = DateText(it.mtime, true);
         }
-        if (fr) dc->DrawTextW(d.c_str(), (UINT32)d.size(), fr, D2D1::RectF(W * 0.62f, y, W - 10, y + ROW), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (fr) cjk::Draw(dc, d.c_str(), (UINT32)d.size(), fr, D2D1::RectF(W * 0.62f, y, W - 10, y + ROW), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     if (s.items.empty() && front) {
         static IDWriteTextFormat* fe = F(13, false, DWRITE_TEXT_ALIGNMENT_CENTER);
         br->SetColor(D2D1::ColorF(0, 0, 0, 0.5f));
         std::wstring e = Tr(L"Pasta vazia");
-        if (fe) dc->DrawTextW(e.c_str(), (UINT32)e.size(), fe, D2D1::RectF(0, H / 2 - 10, W, H / 2 + 10), br);
+        if (fe) cjk::Draw(dc, e.c_str(), (UINT32)e.size(), fe, D2D1::RectF(0, H / 2 - 10, W, H / 2 + 10), br);
     }
     dc->PopAxisAlignedClip();
     dc->SetTransform(old);
@@ -297,7 +297,7 @@ void Paint() {
         if (on || hv || i == 0) {
             std::wstring t = DateText(g_snaps[i].t, false);
             br->SetColor(D2D1::ColorF(1, 1, 1, on ? 1.f : 0.8f));
-            if (ftl) dc->DrawTextW(t.c_str(), (UINT32)t.size(), ftl, D2D1::RectF(p.x - 200, p.y - 9, p.x - 16, p.y + 9), br);
+            if (ftl) cjk::Draw(dc, t.c_str(), (UINT32)t.size(), ftl, D2D1::RectF(p.x - 200, p.y - 9, p.x - 16, p.y + 9), br);
         }
     }
     // as setas (para trás = mais antigo; para a frente = mais novo)
@@ -315,7 +315,7 @@ void Paint() {
     br->SetColor(D2D1::ColorF(1, 1, 1, 0.18f)); dc->DrawLine({ 0, g_H - 59.5f }, { g_W, g_H - 59.5f }, br, 1);
     std::wstring dt = g_sel < (int)g_snaps.size() ? DateText(g_snaps[g_sel].t, true) : L"";
     br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f));
-    if (fdate) dc->DrawTextW(dt.c_str(), (UINT32)dt.size(), fdate, D2D1::RectF(g_W / 2 - 170, g_H - 47, g_W / 2 + 170, g_H - 17), br);
+    if (fdate) cjk::Draw(dc, dt.c_str(), (UINT32)dt.size(), fdate, D2D1::RectF(g_W / 2 - 170, g_H - 47, g_W / 2 + 170, g_H - 17), br);
     bool canRestore = g_sel > 0 && g_row >= 0 && g_row < (int)g_snaps[g_sel].items.size() && !g_snaps[g_sel].items[g_row].dir;
     for (int b = 0; b < 2; b++) {
         auto r = BtnRect(b);
@@ -325,11 +325,11 @@ void Paint() {
         br->SetColor(D2D1::ColorF(0, 0, 0, 0.5f)); dc->DrawRoundedRectangle(D2D1::RoundedRect(r, rad, rad), br, 1);
         std::wstring t = b == 0 ? Tr(L"Cancelar") : Tr(L"Restaurar");
         br->SetColor(D2D1::ColorF(0, 0, 0, en ? 0.9f : 0.4f));
-        if (fbtn) dc->DrawTextW(t.c_str(), (UINT32)t.size(), fbtn, r, br);
+        if (fbtn) cjk::Draw(dc, t.c_str(), (UINT32)t.size(), fbtn, r, br);
     }
     if (!g_msg.empty()) {
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.85f));
-        if (fmsg) dc->DrawTextW(g_msg.c_str(), (UINT32)g_msg.size(), fmsg, D2D1::RectF(0, f0.top - 40, g_W, f0.top - 14), br);
+        if (fmsg) cjk::Draw(dc, g_msg.c_str(), (UINT32)g_msg.size(), fmsg, D2D1::RectF(0, f0.top - 40, g_W, f0.top - 14), br);
     }
     dc->PopLayer();
     layer->Release();

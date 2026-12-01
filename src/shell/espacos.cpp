@@ -189,7 +189,7 @@ void DrawSpace(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, int i, D2D1_REC
         leopard::Metal(dc, D2D1::RectF(q.left, q.top, q.right, q.top + bh), true, false, true, 3);
         if (ft && q.right - q.left > 40) {
             br->SetColor(D2D1::ColorF(0, 0, 0, 0.8f));
-            dc->DrawTextW(w.title.c_str(), (UINT32)w.title.size(), ft, D2D1::RectF(q.left + 4, q.top, q.right - 4, q.top + bh), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(dc, w.title.c_str(), (UINT32)w.title.size(), ft, D2D1::RectF(q.left + 4, q.top, q.right - 4, q.top + bh), br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (w.icon) {
             float s = std::min(40.f, std::min(q.right - q.left, q.bottom - q.top - bh) * 0.5f);
@@ -251,7 +251,7 @@ void Paint() {
                         dc->FillRoundedRectangle(D2D1::RoundedRect(nb, 11, 11), br);
                         br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f * k));
                         std::wstring s = std::to_wstring(i + 1);
-                        dc->DrawTextW(s.c_str(), (UINT32)s.size(), fnum, nb, br);
+                        cjk::Draw(dc, s.c_str(), (UINT32)s.size(), fnum, nb, br);
                     }
                 }
             }

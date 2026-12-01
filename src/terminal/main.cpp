@@ -982,7 +982,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     MARGINS mg{ 0, 0, 1, 0 }; DwmExtendFrameIntoClientArea(g_hwnd, &mg);
     SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
     ApplySize();
-    if (!StartShell(start, g_scr.cols, g_scr.rows)) { MessageBoxW(g_hwnd, Tr(L"Não foi possível abrir o shell."), Tr(L"Terminal"), MB_ICONERROR); return 1; }
+    if (!StartShell(start, g_scr.cols, g_scr.rows)) { idioma::Box(g_hwnd, Tr(L"Não foi possível abrir o shell."), Tr(L"Terminal"), MB_ICONERROR); return 1; }
     SetWindowTextW(g_hwnd, TitleText().c_str());
     ShowWindow(g_hwnd, show == SW_SHOWMINIMIZED ? SW_SHOWMINIMIZED : SW_SHOWNORMAL);
     MSG msg;

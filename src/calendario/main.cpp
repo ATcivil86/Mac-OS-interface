@@ -698,7 +698,7 @@ void ImportIcs() {
     }
     Save();
     wchar_t b[96]; swprintf_s(b, Tr(L"%d eventos importados."), n);
-    MessageBoxW(wnd, b, Tr(L"Calendário"), MB_OK | MB_ICONINFORMATION);
+    idioma::Box(wnd, b, Tr(L"Calendário"), MB_OK | MB_ICONINFORMATION);
     InvalidateRect(wnd, nullptr, FALSE);
 }
 
@@ -755,7 +755,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (k == 2) {
                 int n = 0; for (auto& e : g_ev) if (e.cal == id) n++;
                 wchar_t q[200]; swprintf_s(q, Tr(L"Apagar o calendário “%ls” e os %d eventos dele?"), c.name.c_str(), n);
-                if (MessageBoxW(h, q, Tr(L"Calendário"), MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
+                if (idioma::Box(h, q, Tr(L"Calendário"), MB_OKCANCEL | MB_ICONWARNING) == IDOK) {
                     g_ev.erase(std::remove_if(g_ev.begin(), g_ev.end(), [id](const Ev& e) { return e.cal == id; }), g_ev.end());
                     g_cals.erase(g_cals.begin() + ht.ev); Save();
                 }

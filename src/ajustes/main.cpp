@@ -309,7 +309,7 @@ void aj::Push(const std::wstring& title, Builder b) {
 void aj::Text(Ctx& c, const std::wstring& s, D2D1_RECT_F r, IDWriteTextFormat* tf, D2D1_COLOR_F col) {
     c.br->SetColor(col);
     std::wstring t = Tr(s);  // todo texto das páginas passa por aqui: o idioma (Geral > Idioma) se aplica no desenho
-    c.dc->DrawTextW(t.c_str(), (UINT32)t.size(), tf, r, c.br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    cjk::Draw(c.dc, t.c_str(), (UINT32)t.size(), tf, r, c.br, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 void aj::Tile(Ctx& c, D2D1_RECT_F r, wchar_t glyph, UINT32 color, const std::wstring& symbol) {
@@ -540,7 +540,7 @@ float TextWidth(const std::wstring& s0, IDWriteTextFormat* tf) {
     IDWriteTextLayout* tl = nullptr;
     float w = 0;
     std::wstring s = Tr(s0);  // mede o texto como aj::Text vai desenhá-lo
-    if (SUCCEEDED(gfx::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 4000, 100, &tl))) {
+    if (SUCCEEDED(cjk::Layout(gfx::dw, s.c_str(), (UINT32)s.size(), tf, 4000, 100, &tl))) {
         DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; tl->Release();
     }
     return w;
@@ -550,7 +550,7 @@ float TextHeight(const std::wstring& s0, IDWriteTextFormat* tf, float width) {
     IDWriteTextLayout* tl = nullptr;
     float h = 0;
     std::wstring s = Tr(s0);
-    if (SUCCEEDED(gfx::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, std::max(width, 10.f), 4000, &tl))) {
+    if (SUCCEEDED(cjk::Layout(gfx::dw, s.c_str(), (UINT32)s.size(), tf, std::max(width, 10.f), 4000, &tl))) {
         tl->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); h = m.height; tl->Release();
     }
@@ -2519,7 +2519,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     g_tahoe = tahoe::On();
     ApplyWindowTheme();
     SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-    if (!gfx::Init(g_hwnd)) { MessageBoxW(nullptr, Tr(L"Não foi possível iniciar o Direct2D."), Tr(L"Ajustes do Sistema"), MB_ICONERROR); return 1; }
+    if (!gfx::Init(g_hwnd)) { idioma::Box(nullptr, Tr(L"Não foi possível iniciar o Direct2D."), Tr(L"Ajustes do Sistema"), MB_ICONERROR); return 1; }
     CreateFormats();
     shadow::Create(g_hwnd);
 

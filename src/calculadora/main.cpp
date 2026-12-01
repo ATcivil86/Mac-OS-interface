@@ -469,7 +469,7 @@ float Baseline(IDWriteTextFormat* tf) {
     if (it != g_baselines.end()) return it->second;
     float b = tf->GetFontSize() * 0.8f;
     IDWriteTextLayout* l = nullptr;
-    if (SUCCEEDED(g_dw->CreateTextLayout(L"0", 1, tf, 1000, 1000, &l))) {
+    if (SUCCEEDED(cjk::Layout(g_dw, L"0", 1, tf, 1000, 1000, &l))) {
         DWRITE_LINE_METRICS lm; UINT32 n = 0;
         if (SUCCEEDED(l->GetLineMetrics(&lm, 1, &n)) && n) b = lm.baseline;
         l->Release();
@@ -478,7 +478,7 @@ float Baseline(IDWriteTextFormat* tf) {
 }
 float TextW(IDWriteTextFormat* tf, const std::wstring& s) {
     IDWriteTextLayout* l = nullptr; float w = 0;
-    if (tf && !s.empty() && SUCCEEDED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 8000, 1000, &l))) {
+    if (tf && !s.empty() && SUCCEEDED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), tf, 8000, 1000, &l))) {
         DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release();
     }
     return w;
@@ -488,7 +488,7 @@ void TextAt(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, const std::wstring&
     if (!tf || s.empty()) return;
     br->SetColor(c);
     float top = baseline - Baseline(tf), sz = tf->GetFontSize();
-    rt->DrawTextW(s.c_str(), (UINT32)s.size(), tf, { x, top, x + 8000, top + sz * 2 }, br);
+    cjk::Draw(rt, s.c_str(), (UINT32)s.size(), tf, { x, top, x + 8000, top + sz * 2 }, br);
 }
 
 float RunSize(float size, int lvl) { return lvl == 0 ? size : size * (std::abs(lvl) == 1 ? 0.62f : 0.5f); }
@@ -1590,7 +1590,7 @@ void Render() {
         }();
         std::wstring title = Tr(L"Calculadora");
         br->SetColor(Rgb(0, 0, 0, g_active ? 0.85f : 0.45f));
-        if (tt) g_rt->DrawTextW(title.c_str(), (UINT32)title.size(), tt, { 80, 0, cs.width - 80, 22 }, br);
+        if (tt) cjk::Draw(g_rt, title.c_str(), (UINT32)title.size(), tt, { 80, 0, cs.width - 80, 22 }, br);
         if (g_mode != M_PROG) {
             D2D1_RECT_F lcd{ Side() + 10, 30, cs.width - 10, KeysTop() - 10 };
             D2D1_GRADIENT_STOP s2[2] = { { 0, Rgb(226, 234, 190) }, { 1, Rgb(240, 245, 205) } };

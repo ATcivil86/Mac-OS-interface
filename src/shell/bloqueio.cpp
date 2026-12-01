@@ -201,7 +201,7 @@ IDWriteTextLayout* Lay(const std::wstring& s, const wchar_t* fam, float size, DW
     tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     tf->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
     IDWriteTextLayout* l = nullptr;
-    ui::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, boxW, 2000, &l);
+    cjk::Layout(ui::dw, s.c_str(), (UINT32)s.size(), tf, boxW, 2000, &l);
     tf->Release();
     return l;
 }
@@ -239,6 +239,7 @@ std::wstring InputName() {  // fonte de entrada, como o Mac mostra no canto
     case LANG_PORTUGUESE: return Tr(L"Brasileiro");
     case LANG_ENGLISH: return Tr(L"EUA");
     case LANG_SPANISH: return Tr(L"Espanhol");
+    case LANG_HEBREW: return L"עברית";
     }
     wchar_t n[16] = {};
     GetLocaleInfoW(MAKELCID(LOWORD((UINT_PTR)k), SORT_DEFAULT), LOCALE_SABBREVLANGNAME, n, 16);
@@ -988,7 +989,7 @@ LRESULT CALLBACK PassProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             std::wstring a = EditText(g_e1), b = EditText(g_e2);
             if (a.empty()) SetWindowTextW(g_info, Tr(L"Digite a senha."));
             else if (a != b) SetWindowTextW(g_info, Tr(L"As duas senhas não são iguais."));
-            else if (SaveOwnPassword(a)) { MessageBoxW(h, Tr(L"Senha da tela de bloqueio definida."), Tr(L"Tela de Bloqueio"), MB_ICONINFORMATION); DestroyWindow(h); }
+            else if (SaveOwnPassword(a)) { idioma::Box(h, Tr(L"Senha da tela de bloqueio definida."), Tr(L"Tela de Bloqueio"), MB_ICONINFORMATION); DestroyWindow(h); }
             else SetWindowTextW(g_info, Tr(L"Não consegui gravar a senha."));
             Wipe(a); Wipe(b);
             SetWindowTextW(g_e1, L""); SetWindowTextW(g_e2, L"");
@@ -996,7 +997,7 @@ LRESULT CALLBACK PassProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         if (id == 2) {
             DeleteFileW(PassFile().c_str());
-            MessageBoxW(h, Tr(L"Senha própria removida: a tela volta a usar a senha da conta do Windows."), Tr(L"Tela de Bloqueio"), MB_ICONINFORMATION);
+            idioma::Box(h, Tr(L"Senha própria removida: a tela volta a usar a senha da conta do Windows."), Tr(L"Tela de Bloqueio"), MB_ICONINFORMATION);
             DestroyWindow(h);
             return 0;
         }
@@ -1010,7 +1011,7 @@ int bloqueio::SetPasswordUi(HINSTANCE hi) {
     WNDCLASSW wc{}; wc.lpfnWndProc = PassProc; wc.hInstance = hi; wc.lpszClassName = L"ShellBloqueioSenha";
     wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
-    HWND h = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"Senha da Tela de Bloqueio", WS_CAPTION | WS_SYSMENU,
+    HWND h = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, Tr(L"Senha da Tela de Bloqueio"), WS_CAPTION | WS_SYSMENU,
                              CW_USEDEFAULT, CW_USEDEFAULT, 380, 250, nullptr, nullptr, hi, nullptr);
     float k = GetDpiForWindow(h) / 96.f;
     auto S = [k](int v) { return (int)(v * k); };

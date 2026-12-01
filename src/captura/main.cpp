@@ -516,14 +516,14 @@ static IDWriteTextFormat* Fmt(float px, DWRITE_FONT_WEIGHT wt = DWRITE_FONT_WEIG
 
 static float TextW(const std::wstring& s, IDWriteTextFormat* f) {
     IDWriteTextLayout* l = nullptr; float w = 0;
-    if (SUCCEEDED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, 4000, 100, &l))) { DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release(); }
+    if (SUCCEEDED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), f, 4000, 100, &l))) { DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); w = m.widthIncludingTrailingWhitespace; l->Release(); }
     return w;
 }
 
 static void Text(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, const std::wstring& s, IDWriteTextFormat* f, D2D1_RECT_F r, D2D1_COLOR_F c, DWRITE_TEXT_ALIGNMENT al = DWRITE_TEXT_ALIGNMENT_LEADING) {
     f->SetTextAlignment(al);
     br->SetColor(c);
-    rt->DrawTextW(s.c_str(), (UINT32)s.size(), f, r, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
+    cjk::Draw(rt, s.c_str(), (UINT32)s.size(), f, r, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
 }
 
 static std::wstring PickFamily(std::initializer_list<const wchar_t*> names) {

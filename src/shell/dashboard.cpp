@@ -41,7 +41,7 @@ IDWriteTextFormat* F(float size, bool bold, bool center = true) {
 void Txt(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& s, IDWriteTextFormat* f, D2D1_RECT_F r, D2D1_COLOR_F c) {
     if (!f) return;
     br->SetColor(c);
-    dc->DrawTextW(s.c_str(), (UINT32)s.size(), f, r, br);
+    cjk::Draw(dc, s.c_str(), (UINT32)s.size(), f, r, br);
 }
 void Grad(ID2D1DeviceContext* dc, D2D1_RECT_F r, float rad, std::initializer_list<D2D1_GRADIENT_STOP> st, bool ellipse = false) {
     ID2D1GradientStopCollection* gs = nullptr; ID2D1LinearGradientBrush* lb = nullptr;

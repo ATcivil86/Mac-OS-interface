@@ -100,7 +100,7 @@ float TextH(const std::wstring& s, float size, DWRITE_FONT_WEIGHT w, float width
     IDWriteTextFormat* tf = ui::Format(size, w, false, DWRITE_TEXT_ALIGNMENT_CENTER);
     if (tf) tf->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
     IDWriteTextLayout* lay = nullptr; float h = 0;
-    if (tf && SUCCEEDED(ui::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, width, 4000, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); h = m.height; lay->Release(); }
+    if (tf && SUCCEEDED(cjk::Layout(ui::dw, s.c_str(), (UINT32)s.size(), tf, width, 4000, &lay))) { DWRITE_TEXT_METRICS m; lay->GetMetrics(&m); h = m.height; lay->Release(); }
     if (tf) tf->Release();
     return h;
 }
@@ -220,9 +220,9 @@ void Paint() {
         for (auto* f : { tb, ti }) if (f) { f->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP); f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR); }
         br->SetColor(D2D1::ColorF(0, 0, 0, 0.9f));
         float y = L_TOP + 2;
-        if (tb) dc->DrawTextW(g.title.c_str(), (UINT32)g.title.size(), tb, D2D1::RectF(L_TX, y, AW - 20, y + g.titleH + 4), br);
+        if (tb) cjk::Draw(dc, g.title.c_str(), (UINT32)g.title.size(), tb, D2D1::RectF(L_TX, y, AW - 20, y + g.titleH + 4), br);
         y += g.titleH + 8;
-        if (ti && g.infoH > 0) dc->DrawTextW(g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(L_TX, y, AW - 20, y + g.infoH + 4), br);
+        if (ti && g.infoH > 0) cjk::Draw(dc, g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(L_TX, y, AW - 20, y + g.infoH + 4), br);
         IDWriteTextFormat* tbtn = ui::FormatFace(L"Lucida Sans Unicode", 13, DWRITE_FONT_WEIGHT_NORMAL);
         if (tbtn) tbtn->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         auto pill = [&](int i, D2D1_RECT_F r, bool blue) {
@@ -246,7 +246,7 @@ void Paint() {
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), rad - 0.5f, rad - 0.5f), br, 1);
             const std::wstring& lab = i == 0 ? g.no : i == 1 ? g.yes : g.third;
             br->SetColor(D2D1::ColorF(0, 0, 0, 0.9f));
-            if (tbtn) dc->DrawTextW(lab.c_str(), (UINT32)lab.size(), tbtn, r, br);
+            if (tbtn) cjk::Draw(dc, lab.c_str(), (UINT32)lab.size(), tbtn, r, br);
         };
         auto bw = [&](const std::wstring& t) { return std::max(82.f, (tbtn ? ui::TextWidth(tbtn, t) : 60) + 32); };
         for (int i = 0; i < 3; i++) g.btn[i] = D2D1::RectF(0, 0, 0, 0);
@@ -288,9 +288,9 @@ void Paint() {
         if (ti) ti->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         br->SetColor(text);
         float y = 34;
-        if (ti) dc->DrawTextW(g.title.c_str(), (UINT32)g.title.size(), ti, D2D1::RectF(62, y, AW - 14, y + g.titleH), br);
+        if (ti) cjk::Draw(dc, g.title.c_str(), (UINT32)g.title.size(), ti, D2D1::RectF(62, y, AW - 14, y + g.titleH), br);
         y += g.titleH + 2;
-        if (ti && g.infoH > 0) dc->DrawTextW(g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(62, y, AW - 14, y + g.infoH), br);
+        if (ti && g.infoH > 0) cjk::Draw(dc, g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(62, y, AW - 14, y + g.infoH), br);
         IDWriteTextFormat* tbtn = ui::Format(13, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
         if (tbtn) tbtn->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         const std::wstring* labels[3] = { &g.no, &g.yes, &g.third };
@@ -308,7 +308,7 @@ void Paint() {
                 dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left - 1.5f, r.top - 1.5f, r.right + 1.5f, r.bottom + 1.5f), 7, 7), br, 3);
             }
             br->SetColor(text);
-            if (tbtn) dc->DrawTextW(labels[i]->c_str(), (UINT32)labels[i]->size(), tbtn, r, br);
+            if (tbtn) cjk::Draw(dc, labels[i]->c_str(), (UINT32)labels[i]->size(), tbtn, r, br);
         }
         for (auto* f : { ti, tbtn }) if (f) f->Release();
         br->Release();
@@ -328,9 +328,9 @@ void Paint() {
         IDWriteTextFormat* ti = ui::Format(13, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_LEADING);
         for (auto* f : { tb, ti }) if (f) f->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         br->SetColor(text);
-        if (tb) dc->DrawTextW(g.title.c_str(), (UINT32)g.title.size(), tb, D2D1::RectF(G_PAD, y, AW - G_PAD, y + g.titleH), br);
+        if (tb) cjk::Draw(dc, g.title.c_str(), (UINT32)g.title.size(), tb, D2D1::RectF(G_PAD, y, AW - G_PAD, y + g.titleH), br);
         y += g.titleH + 10;
-        if (ti && g.infoH > 0) dc->DrawTextW(g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(G_PAD, y, AW - G_PAD, y + g.infoH), br);
+        if (ti && g.infoH > 0) cjk::Draw(dc, g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(G_PAD, y, AW - G_PAD, y + g.infoH), br);
         IDWriteTextFormat* tbtn = ui::Format(13, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
         if (tbtn) tbtn->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         const std::wstring* labels[3] = { &g.no, &g.yes, &g.third };
@@ -358,7 +358,7 @@ void Paint() {
                 dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left - 1.5f, r.top - 1.5f, r.right + 1.5f, r.bottom + 1.5f), G_BTN / 2 + 1.5f, G_BTN / 2 + 1.5f), br, 3);
             }
             br->SetColor(i == 1 ? D2D1::ColorF(1, 1, 1, 1) : text);
-            if (tbtn) dc->DrawTextW(labels[i]->c_str(), (UINT32)labels[i]->size(), tbtn, r, br);
+            if (tbtn) cjk::Draw(dc, labels[i]->c_str(), (UINT32)labels[i]->size(), tbtn, r, br);
         }
         for (auto* f : { tb, ti, tbtn }) if (f) f->Release();
         br->Release();
@@ -378,9 +378,9 @@ void Paint() {
         IDWriteTextFormat* ti = ui::Format(11, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
         for (auto* f : { tb, ti }) if (f) f->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         br->SetColor(text);
-        if (tb) dc->DrawTextW(g.title.c_str(), (UINT32)g.title.size(), tb, D2D1::RectF(T_PAD, y, AW - T_PAD, y + g.titleH), br);
+        if (tb) cjk::Draw(dc, g.title.c_str(), (UINT32)g.title.size(), tb, D2D1::RectF(T_PAD, y, AW - T_PAD, y + g.titleH), br);
         y += g.titleH + 6;
-        if (ti && g.infoH > 0) dc->DrawTextW(g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(T_PAD, y, AW - T_PAD, y + g.infoH), br);
+        if (ti && g.infoH > 0) cjk::Draw(dc, g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(T_PAD, y, AW - T_PAD, y + g.infoH), br);
         IDWriteTextFormat* tbtn = ui::Format(13, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
         if (tbtn) tbtn->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         int n = Buttons();
@@ -406,7 +406,7 @@ void Paint() {
                 dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left - 1.5f, r.top - 1.5f, r.right + 1.5f, r.bottom + 1.5f), T_BTN / 2 + 1.5f, T_BTN / 2 + 1.5f), br, 3);
             }
             br->SetColor(i == 1 ? D2D1::ColorF(1, 1, 1, 1) : text);
-            if (tbtn) dc->DrawTextW(labels[i]->c_str(), (UINT32)labels[i]->size(), tbtn, r, br);
+            if (tbtn) cjk::Draw(dc, labels[i]->c_str(), (UINT32)labels[i]->size(), tbtn, r, br);
         }
         for (auto* f : { tb, ti, tbtn }) if (f) f->Release();
         br->Release();
@@ -426,9 +426,9 @@ void Paint() {
     IDWriteTextFormat* ti = ui::Format(11, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
     for (auto* f : { tb, ti }) if (f) f->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);  // o título quebra em linhas
     br->SetColor(text);
-    if (tb) dc->DrawTextW(g.title.c_str(), (UINT32)g.title.size(), tb, D2D1::RectF(APAD, y, AW - APAD, y + g.titleH), br);
+    if (tb) cjk::Draw(dc, g.title.c_str(), (UINT32)g.title.size(), tb, D2D1::RectF(APAD, y, AW - APAD, y + g.titleH), br);
     y += g.titleH + 6;
-    if (ti && g.infoH > 0) dc->DrawTextW(g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(APAD, y, AW - APAD, y + g.infoH), br);
+    if (ti && g.infoH > 0) cjk::Draw(dc, g.info.c_str(), (UINT32)g.info.size(), ti, D2D1::RectF(APAD, y, AW - APAD, y + g.infoH), br);
     y = H - APAD - ABTN;
     float bw = (AW - 2 * APAD - AGAP) / 2;
     IDWriteTextFormat* tbtn = ui::Format(13, DWRITE_FONT_WEIGHT_NORMAL, false, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -458,7 +458,7 @@ void Paint() {
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left - 1.5f, r.top - 1.5f, r.right + 1.5f, r.bottom + 1.5f), BR + 1.5f, BR + 1.5f), br, 3);
         }
         br->SetColor(def ? D2D1::ColorF(1, 1, 1) : text);
-        if (tbtn) dc->DrawTextW(labels[i]->c_str(), (UINT32)labels[i]->size(), tbtn, r, br);
+        if (tbtn) cjk::Draw(dc, labels[i]->c_str(), (UINT32)labels[i]->size(), tbtn, r, br);
     }
     for (auto* f : { tb, ti, tbtn }) if (f) f->Release();
     br->Release();
@@ -533,8 +533,8 @@ void Answer(bool yes, bool third = false) {
             s.erase(std::remove(s.begin(), s.end(), L'&'), s.end());
             for (auto& c : s) c = towlower(c);
             // os nomes dos botões no idioma do Windows (os outros caem na rede de segurança acima: a original volta)
-            bool isYes = s == L"yes" || s == L"sim" || s == L"sí" || s == L"si" || s == L"oui" || s == L"ja" || s == L"tak" || s == L"evet" || s == L"да",
-                 isNo = s == L"no" || s == L"não" || s == L"nao" || s == L"non" || s == L"nein" || s == L"nie" || s == L"hayır" || s == L"нет";
+            bool isYes = s == L"yes" || s == L"sim" || s == L"sí" || s == L"si" || s == L"oui" || s == L"ja" || s == L"tak" || s == L"evet" || s == L"да" || s == L"כן",
+                 isNo = s == L"no" || s == L"não" || s == L"nao" || s == L"non" || s == L"nein" || s == L"nie" || s == L"hayır" || s == L"нет" || s == L"לא";
             if ((yes && isYes) || (!yes && isNo)) {
                 IUIAutomationInvokePattern* inv = nullptr;
                 if (SUCCEEDED(e->GetCurrentPatternAs(UIA_InvokePatternId, IID_PPV_ARGS(&inv))) && inv) { inv->Invoke(); inv->Release(); }

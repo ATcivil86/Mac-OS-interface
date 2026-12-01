@@ -468,7 +468,8 @@ static bool Golden() { bool t = Tahoe(); return t && (g_glassSet ? g_glass.golde
 // Mac OS X Leopard (leopard=1 sem o Liquid Glass): menus brancos translúcidos e o item escolhido num degradê azul que
 // vai de uma borda à outra, sem cantos (como no 10.5)
 static bool Leopard() { bool t = Tahoe(); return !t && (g_glassSet ? g_glass.leopard : g_fileLeopard); }
-static bool GoldenIcon(const std::wstring& l) {
+static bool GoldenIcon(const std::wstring& label) {
+    const std::wstring l = idioma::Reverso(label);
     // macOS 27: o menu da Apple tem símbolo nestes. (O if estava no fim do comentário da linha do for: o laço
     // devolvia false no 1º item e nenhum item ganhava símbolo no Golden Gate.)
     for (const wchar_t* k : { L"Ajustes", L"Settings", L"System Settings", L"Preferências", L"Preferences", L"Sobre Este", L"About This", L"App Store", L"Microsoft Store" })
@@ -480,7 +481,7 @@ static bool GoldenIcon(const std::wstring& l) {
 // O macOS 26 põe um símbolo em quase todo item de menu; os que não casam ficam sem, alinhados com os outros.
 wchar_t ctxmenu::AutoIcon(const std::wstring& label) {
     std::wstring s;
-    for (wchar_t c : label) s += (wchar_t)towlower(c);
+    for (wchar_t c : idioma::Reverso(label)) s += (wchar_t)towlower(c);
     auto has = [&](const wchar_t* k) { return s.find(k) != std::wstring::npos; };
     auto starts = [&](const wchar_t* k) { return s.rfind(k, 0) == 0; };
     if (has(L"nova aba") || has(L"new tab")) return 0xE8A7;
@@ -770,7 +771,7 @@ static void ApplyEffects(HWND h, bool dark) {
 
 static float TextWidth(IDWriteTextFormat* tf, const std::wstring& s) {
     IDWriteTextLayout* tl = nullptr;
-    if (FAILED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, 10000, 100, &tl))) return 0;
+    if (FAILED(cjk::Layout(g_dw, s.c_str(), (UINT32)s.size(), tf, 10000, 100, &tl))) return 0;
     DWRITE_TEXT_METRICS tm{}; tl->GetMetrics(&tm); tl->Release();
     return tm.widthIncludingTrailingWhitespace;
 }
@@ -1172,7 +1173,7 @@ static void DrawLevel(Session& s, int li) {
             continue;
         }
         if (m.header) {
-            rt->DrawTextW(m.label.c_str(), (UINT32)m.label.size(), L.tfHdr, tr, hdr, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(rt, m.label.c_str(), (UINT32)m.label.size(), L.tfHdr, tr, hdr, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             continue;
         }
         bool hot = (int)i == L.hover || ((int)i == L.openChild && L.hover < 0);
@@ -1193,16 +1194,16 @@ static void DrawLevel(Session& s, int li) {
             rt->FillRoundedRectangle(rr, accent);
         }
         ID2D1SolidColorBrush* fg = m.disabled ? dim : (hot ? white : text);
-        rt->DrawTextW(m.label.c_str(), (UINT32)m.label.size(), L.tf, tr, fg, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        cjk::Draw(rt, m.label.c_str(), (UINT32)m.label.size(), L.tf, tr, fg, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         if (!m.shortcut.empty()) {
             float sw = TextWidth(L.tf, m.shortcut);
             D2D1_RECT_F sr = D2D1::RectF(W - L.textR - sw, r.top, W - L.textR + 2 * sc, r.bottom);
-            rt->DrawTextW(m.shortcut.c_str(), (UINT32)m.shortcut.size(), L.tf, sr, (hot && !m.disabled) ? white : dim, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            cjk::Draw(rt, m.shortcut.c_str(), (UINT32)m.shortcut.size(), L.tf, sr, (hot && !m.disabled) ? white : dim, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         float cy = (r.top + r.bottom) / 2;
         if (m.icon && !m.checked && L.tfIcon) {  // ícone do Tahoe na coluna da esquerda
             wchar_t g[2] = { m.icon, 0 };
-            rt->DrawTextW(g, 1, L.tfIcon, D2D1::RectF((IconCx() - 10) * sc, r.top, (IconCx() + 10) * sc, r.bottom), fg);
+            cjk::Draw(rt, g, 1, L.tfIcon, D2D1::RectF((IconCx() - 10) * sc, r.top, (IconCx() + 10) * sc, r.bottom), fg);
         }
         if (m.img && !m.checked) {  // imagem (ícone do app): 16 pt na coluna do ícone
             ID2D1Bitmap* bm = nullptr;

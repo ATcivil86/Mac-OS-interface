@@ -1158,7 +1158,7 @@ void DrawBadge(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, D2D1_RECT_F ib, 
     if (tf) {
         tf->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         br->SetColor(D2D1::ColorF(1, 1, 1));
-        rt->DrawTextW(t.c_str(), (UINT32)t.size(), tf, D2D1::RectF(r.left, r.top - d * 0.04f, r.right, r.bottom - d * 0.04f), br);
+        cjk::Draw(rt, t.c_str(), (UINT32)t.size(), tf, D2D1::RectF(r.left, r.top - d * 0.04f, r.right, r.bottom - d * 0.04f), br);
         tf->Release();
     }
 }
@@ -1199,9 +1199,9 @@ void DrawCalendarDate(ID2D1RenderTarget* rt, ID2D1SolidColorBrush* br, D2D1_RECT
     D2D1_MATRIX_3X2_F antes; rt->GetTransform(&antes);
     rt->SetTransform(D2D1::Matrix3x2F::Scale(B / 100.f, B / 100.f) * D2D1::Matrix3x2F::Translation(body.left, body.top) * antes);
     br->SetColor(D2D1::ColorF(0.96f, 0.23f, 0.21f, 1));
-    rt->DrawTextW(sem, (UINT32)wcslen(sem), tfSemana, D2D1::RectF(0, 8, 100, 30), br);
+    cjk::Draw(rt, sem, (UINT32)wcslen(sem), tfSemana, D2D1::RectF(0, 8, 100, 30), br);
     br->SetColor(D2D1::ColorF(0.16f, 0.16f, 0.17f, 1));
-    rt->DrawTextW(dia, (UINT32)wcslen(dia), tfDia, D2D1::RectF(0, 22, 100, 96), br);
+    cjk::Draw(rt, dia, (UINT32)wcslen(dia), tfDia, D2D1::RectF(0, 22, 100, 96), br);
     rt->SetTransform(antes);
 }
 
@@ -1537,7 +1537,7 @@ void Paint() {
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.20f));
             rt->DrawRoundedRectangle(D2D1::RoundedRect(q, rr2, rr2), br, 0.8f);
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.97f));
-            rt->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfLabel, r, br);
+            cjk::Draw(rt, t.c_str(), (UINT32)t.size(), g_tfLabel, r, br);
         } else {
         // Une a caixa e a seta para desenhar apenas o contorno externo.
         const D2D1_POINT_2F* tip = lbox.tri;
@@ -1567,7 +1567,7 @@ void Paint() {
         if (combined) rt->DrawGeometry(bubble.Get(), br, 0.8f);
         else rt->DrawRoundedRectangle(box, br, 0.8f);
         br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.92f) : D2D1::ColorF(0, 0, 0, 0.85f));
-        rt->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfLabel, r, br);
+        cjk::Draw(rt, t.c_str(), (UINT32)t.size(), g_tfLabel, r, br);
         }
     }
     // ícone sendo arrastado
@@ -1586,7 +1586,7 @@ void Paint() {
             br->SetColor(D2D1::ColorF(0.17f, 0.17f, 0.18f, 0.92f));
             rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6, 6), br);
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f));
-            rt->DrawTextW(t.c_str(), (UINT32)t.size(), g_tfLabel, r, br);
+            cjk::Draw(rt, t.c_str(), (UINT32)t.size(), g_tfLabel, r, br);
         }
     }
     br->Release();
