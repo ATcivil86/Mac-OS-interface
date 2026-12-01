@@ -45,6 +45,7 @@ bool g_magnify = false;
 bool g_autohide = false;
 bool g_desligado = false;      // ocultar=desligado (issue #179): o Dock nunca aparece e não reserva espaço
 bool g_smart = false;        // ocultação inteligente: só esconde quando uma janela encosta no Dock
+bool g_semReserva = false;   // dock_reservar=0: o Dock fica sempre visível, mas não tira espaço das janelas (elas passam por baixo)
 // Proporções medidas no vídeo do Sequoia (ícone de 80 px): os ícones encostam uns nos outros
 // (o espaço é a margem do próprio desenho), o fundo é o ícone + ~9% embaixo (onde fica o ponto),
 // ~4% dos lados e fica a ~10% da borda da tela; o separador ocupa meio ícone.
@@ -2273,7 +2274,7 @@ HMONITOR dock::MonitorHandle() { UseDock scope(g_primaryDock); return DockMon();
 int dock::Posicao() { return Pos(); }
 
 int dock::ReservedHeight() {  // a espessura do Dock na borda dele (embaixo, à esquerda ou à direita: dock::Posicao)
-    if (!View().icons || g_autohide || g_desligado) return 0;
+    if (!View().icons || g_autohide || g_desligado || g_semReserva) return 0;
     // + a folga (dock_folga): no Mac a janela maximizada encosta no Dock. A folga fixa de 4 pt (issue #8) deixava o
     // Dock "descolado" da janela (21/11/2026); agora é opcional, 0 por padrão. Na escala da tela; com o Dock oculto
     // (automático ou inteligente) não há reserva nem folga
@@ -2288,6 +2289,7 @@ static void ReadSettings() {
     g_autohide = oc == L"1" || oc == L"inteligente";
     g_desligado = oc == L"desligado";
     g_smart = oc == L"inteligente";
+    g_semReserva = shell::Setting(L"dock_reservar", L"1") == L"0";
     View().tile = g_tileWant = std::clamp(View().tile, 16.f, 128.f);
     g_large = std::clamp(g_large, View().tile, 256.f);
     // personalização (vazio = o padrão do Mac)
