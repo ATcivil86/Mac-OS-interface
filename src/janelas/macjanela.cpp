@@ -1094,6 +1094,12 @@ static bool g_golden;  // lido junto com o Tahoe (TemaTahoe)
 // com a barra do Mac); barra_mac_propria=0 desliga. Na build-25 tinha ficado desligado enquanto estava em testes. Onde a
 // faixa cobriria parte do app, a janela fica com a barra dele (recusa, MedirBarra)
 static bool g_propria = false;  // experimental (22/11/2026): só com barra_mac_propria=1
+// verde_tela_cheia=1 (issues #83, #265): the green button goes full screen like on the Mac (the window covers the whole
+// monitor and the Shell hides the menu bar and the Dock); ⌥ + click keeps the old zoom. Off by default.
+static bool g_verdeCheia = false;
+bool VerdeCheia() { TemaTahoe(); return g_verdeCheia; }
+// full screen by the green button: the "MacJanelaAmpliada" property is 2 (1 = zoomed to the work area)
+bool Cheia(HWND h) { return GetPropW(h, L"MacJanelaAmpliada") == (HANDLE)2; }
 bool ProvaAbas();  // mais abaixo: o Chrome de teste (--wacos-teste-abas)
 bool BarraPropria() { TemaTahoe(); return g_propria || ProvaAbas(); }  // (o Chrome de teste conta como ligado: as provas continuam)
 bool TemaGolden() { return TemaTahoe() && g_golden; }
@@ -1113,6 +1119,7 @@ void LerTema() {  // espera o disco
     g_tahoe = strstr(buf, "liquid_glass=1") != nullptr;
     g_golden = strstr(buf, "golden_gate=1") != nullptr;
     g_propria = strstr(buf, "barra_mac_propria=1") != nullptr;
+    g_verdeCheia = strstr(buf, "verde_tela_cheia=1") != nullptr;
 }
 bool TemaTahoe(bool force) {
     static DWORD at;
@@ -1377,7 +1384,7 @@ RECT ZoomRect(Info* in) {
     // bordas invisíveis de redimensionar: ficam para fora da área, como numa janela maximizada
     int l, t, rr, b;
     Insets(in, l, t, rr, b);  // as mesmas bordas do recorte (com recorte o DWM informa 0)
-    RECT wa = mi.rcWork;
+    RECT wa = Cheia(h) ? mi.rcMonitor : mi.rcWork;  // full screen: over the menu bar and the Dock too
     return { wa.left - l, wa.top - t, wa.right + rr, wa.bottom + b };
 }
 
@@ -1570,7 +1577,7 @@ void MoveAnimated(Info* in, RECT z) {
     }
 }
 
-void ToggleZoom(Info* in) {
+void ToggleZoom(Info* in, bool cheia = false) {
     HWND h = in->owner;
     if (in->zoomed) {
         in->zoomed = false;
@@ -1597,6 +1604,7 @@ void ToggleZoom(Info* in) {
             OffsetRect(&in->before, mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
         ShowWindow(h, SW_RESTORE);
     } else GetWindowRect(h, &in->before);
+    SetPropW(h, L"MacJanelaAmpliada", (HANDLE)(INT_PTR)(cheia ? 2 : 1));  // o Shell sabe que Win+↓ deve desfazer (2: full screen, the Shell hides the menu bar and the Dock)
     RECT z = ZoomRect(in);
     if (preIns) {
         MONITORINFO mi{ sizeof(mi) };
@@ -1604,7 +1612,6 @@ void ToggleZoom(Info* in) {
             z = { mi.rcWork.left - pl, mi.rcWork.top, mi.rcWork.right + pr, mi.rcWork.bottom + pb };
     }
     in->zoomed = true;
-    SetPropW(h, L"MacJanelaAmpliada", (HANDLE)1);  // o Shell sabe que Win+↓ deve desfazer
     MoveAnimated(in, z);
 }
 
@@ -1849,7 +1856,7 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (k == 0) PostMessageW(in->owner, WM_SYSCOMMAND, SC_CLOSE, 0);
             else if (k == 1 && (in->style & WS_MINIMIZEBOX)) ShowWindow(in->owner, SW_MINIMIZE);
             else if (k == 2 && (in->style & WS_MAXIMIZEBOX) && in->custom) ShowWindow(in->owner, IsZoomed(in->owner) ? SW_RESTORE : SW_MAXIMIZE);  // (o Chromium ignora o SC_MAXIMIZE postado)
-            else if (k == 2 && (in->style & WS_MAXIMIZEBOX)) ToggleZoom(in);
+            else if (k == 2 && (in->style & WS_MAXIMIZEBOX)) ToggleZoom(in, VerdeCheia() && GetAsyncKeyState(VK_MENU) >= 0);  // ⌥ + green: zoom, as on the Mac
         }
         in->press = -1;
         return 0;

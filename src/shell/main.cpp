@@ -1070,7 +1070,9 @@ static bool IsFullscreen(HWND fg) {
     if (mesa::IsDeskClass(cls) || !wcscmp(cls, L"Shell_TrayWnd")) return false;
     DWORD cloak = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(fg, DWMWA_CLOAKED, &cloak, sizeof(cloak))) && cloak) return false;
-    if (GetPropW(fg, L"MacJanelaAmpliada")) return false;
+    // zoomed by the green button (1): fills the work area, not full screen. 2: full screen by the green button
+    // (verde_tela_cheia): the window keeps its title bar, so its client area never covers the monitor
+    if (HANDLE amp = GetPropW(fg, L"MacJanelaAmpliada")) return amp == (HANDLE)2;
     MONITORINFO mi{ sizeof(mi) };
     HMONITOR monitor = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
     if (!GetMonitorInfoW(monitor, &mi)) return false;

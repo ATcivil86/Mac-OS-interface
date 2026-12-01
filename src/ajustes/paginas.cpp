@@ -2736,7 +2736,11 @@ Page Experimental() {
     Row propria = Toggle(L"Botões do Mac nos apps com barra própria", [] { return Setting(L"barra_mac_propria", L"0") == L"1"; },
                          [](bool v) { SetSetting(L"barra_mac_propria", v ? L"1" : L"0"); },
                          L"Edge, Chrome, Figma, Discord, VS Code e outros apps que desenham a própria barra ganham os botões do Mac no lugar dos do Windows. Vale para as janelas abertas depois de mudar.");
-    p.groups.push_back(G({ tit, propria }, L"Janelas"));
+    // issues #83, #265: the green button goes full screen (over the menu bar and the Dock), as on the Mac; off by default
+    Row cheia = Toggle(L"Botão verde em tela cheia", [] { return Setting(L"verde_tela_cheia", L"0") == L"1"; },
+                       [](bool v) { SetSetting(L"verde_tela_cheia", v ? L"1" : L"0"); },
+                       L"O botão verde faz a janela ocupar a tela inteira, por cima da barra de menus e do Dock, como no Mac. Clique nele de novo para voltar; com Alt, ele só amplia. Apps com barra própria (Chrome, Edge, VS Code) continuam como antes.");
+    p.groups.push_back(G({ tit, propria, cheia }, L"Janelas"));
     Row shellWin = Toggle(L"Abrir no lugar da área de trabalho do Windows", [] { return ShellDoWindows(); }, [](bool on) { SetShellDoWindows(on); Rebuild(); },
                           L"O WacOS abre já no login, sem a área de trabalho do Windows piscar antes. Vale no próximo login.");
     // Issue #159: esconde o nome do Windows no Sobre deste Mac (Ajustes e a janela "Sobre Este Mac")

@@ -1832,3 +1832,5 @@
 { L"Aplica um filtro monocromático aos ícones originais na barra de menus. O estilo Minimal usa ícones macOS integrados apenas para aplicativos compatíveis.", L"Applies a monochrome grayscale filter to original app icons in the menu bar. Minimal style uses built-in macOS-style icons for supported apps only." },
 { L"Armazenamento na Nuvem", L"Cloud Storage" },
 { L"Locais Remotos", L"Remote Locations" },
+{ L"Botão verde em tela cheia", L"Green button goes full screen" },
+{ L"O botão verde faz a janela ocupar a tela inteira, por cima da barra de menus e do Dock, como no Mac. Clique nele de novo para voltar; com Alt, ele só amplia. Apps com barra própria (Chrome, Edge, VS Code) continuam como antes.", L"The green button makes the window fill the whole screen, over the menu bar and the Dock, as on the Mac. Click it again to go back; with Alt it only zooms. Apps that draw their own title bar (Chrome, Edge, VS Code) stay as before." },
