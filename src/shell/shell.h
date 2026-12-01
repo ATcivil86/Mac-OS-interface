@@ -618,6 +618,8 @@ void Update();          // apps mudaram
 HWND Hwnd();
 HWND Fundo();  // o vidro, a janela mais de baixo do Dock
 bool Vidro(RECT* screen);  // retângulo do vidro do Dock na tela (todos os temas, também o Leopard); false = fora da tela
+bool VidroPrincipal(RECT* screen);  // o mesmo, sempre do Dock do monitor principal (com o Dock em todos os monitores)
+int ReservedHeightPrincipal();      // ReservedHeight do Dock principal
 int ReservedHeight();   // px reservados na borda do Dock (área de trabalho): embaixo ou do lado (Posicao)
 int Posicao();          // 0 embaixo, 1 esquerda, 2 direita (dock_posicao; o Leopard fica sempre embaixo)
 HMONITOR MonitorHandle();  // o monitor do Dock (ajuste dock_monitor; vazio = o principal)

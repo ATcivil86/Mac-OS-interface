@@ -2269,6 +2269,10 @@ bool dock::Vidro(RECT* out) {
     return GetMonitorInfoW(MonitorFromRect(out, MONITOR_DEFAULTTONEAREST), &mi) && IntersectRect(&x, out, &mi.rcMonitor) && EqualRect(&x, out);
 }
 HMONITOR dock::MonitorHandle() { UseDock scope(g_primaryDock); return DockMon(); }
+// A barra de menus embaixo mede o Dock principal. Chamada durante o desenho do Dock de outro monitor (Dock em todos
+// os monitores), a medida vinha do Dock de lá, fora do monitor principal, e a barra subia para o topo sem motivo.
+bool dock::VidroPrincipal(RECT* out) { UseDock scope(g_primaryDock); return dock::Vidro(out); }
+int dock::ReservedHeightPrincipal() { UseDock scope(g_primaryDock); return dock::ReservedHeight(); }
 
 int dock::Posicao() { return Pos(); }
 
