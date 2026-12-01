@@ -127,6 +127,7 @@ struct DockView {
     float dragX = 0;
     bool glass = false;
     bool fullscreen = false;
+    bool fsReveal = false;  // full screen by the green button: hides like "hide automatically" and comes back at the edge
     bool hidden = false;
     float reveal = 1;
     D2D1_RECT_F bg{};
@@ -679,91 +680,6 @@ bool DrawStack(ID2D1DeviceContext* rt, D2D1_RECT_F ir) {
     return true;
 }
 
-// O ícone já é um quadrado arredondado cheio (formato dos ícones do Mac)? Olha a caixa do desenho: quase quadrada e
-// opaca no meio de cada lado e no centro. Logotipos soltos (onda, círculo, letra) não passam.
-bool IsTileShaped(UINT w, UINT h, const std::vector<BYTE>& px) {
-    if (!w || !h || px.size() < (size_t)w * h * 4) return true;
-    int x0 = w, y0 = h, x1 = -1, y1 = -1;
-    for (UINT y = 0; y < h; y++) for (UINT x = 0; x < w; x++) if (px[((size_t)y * w + x) * 4 + 3] > 40) { x0 = std::min<int>(x0, x); x1 = std::max<int>(x1, x); y0 = std::min<int>(y0, y); y1 = std::max<int>(y1, y); }
-    if (x1 < 0) return true;
-    float bw = float(x1 - x0 + 1), bh = float(y1 - y0 + 1);
-    if (bw / bh < 0.9f || bw / bh > 1.1f) return false;
-    auto a = [&](float fx, float fy) { int x = x0 + (int)(fx * (bw - 1)), y = y0 + (int)(fy * (bh - 1)); return px[((size_t)y * w + x) * 4 + 3]; };
-    const float p[5][2] = { { 0.5f, 0.06f }, { 0.06f, 0.5f }, { 0.94f, 0.5f }, { 0.5f, 0.94f }, { 0.5f, 0.5f } };
-    for (auto& q : p) if (a(q[0], q[1]) < 200) return false;
-    return true;
-}
-
-// ícone quadrado cheio de cantos vivos (Buzz, Affinity, capas de jogos): passava como "já no formato" e
-// aparecia como um quadrado reto no meio dos ícones arredondados. Os cantos opacos da caixa do desenho denunciam;
-// aí recorta pelo mesmo quadrado arredondado do Jail (raio 22,5%), com a borda suavizada.
-void ArredondaCantos(UINT w, UINT h, std::vector<BYTE>& px) {
-    int x0 = w, y0 = h, x1 = -1, y1 = -1;
-    for (UINT y = 0; y < h; y++) for (UINT x = 0; x < w; x++) if (px[((size_t)y * w + x) * 4 + 3] > 40) { x0 = std::min<int>(x0, x); x1 = std::max<int>(x1, x); y0 = std::min<int>(y0, y); y1 = std::max<int>(y1, y); }
-    if (x1 < 0) return;
-    float bw = float(x1 - x0 + 1), bh = float(y1 - y0 + 1), r = std::min(bw, bh) * 0.225f;
-    auto A = [&](int x, int y) { return px[((size_t)y * w + x) * 4 + 3]; };
-    int d = std::max(1, (int)(std::min(bw, bh) * 0.02f));  // um pouco para dentro do canto (borda serrilhada do ícone)
-    int vivos = (A(x0 + d, y0 + d) > 200) + (A(x1 - d, y0 + d) > 200) + (A(x0 + d, y1 - d) > 200) + (A(x1 - d, y1 - d) > 200);
-    if (vivos < 3) return;  // já arredondado (ou de formato próprio)
-    float cx = x0 + bw / 2, cy = y0 + bh / 2;
-    for (UINT y = 0; y < h; y++) for (UINT x = 0; x < w; x++) {
-        float qx = std::max(std::fabs(x + 0.5f - cx) - (bw / 2 - r), 0.f), qy = std::max(std::fabs(y + 0.5f - cy) - (bh / 2 - r), 0.f);
-        float cov = std::clamp(0.5f - (std::sqrt(qx * qx + qy * qy) - r), 0.f, 1.f);
-        if (cov >= 1) continue;
-        BYTE* o = &px[((size_t)y * w + x) * 4];
-        for (int c = 0; c < 4; c++) o[c] = (BYTE)std::lround(o[c] * cov);  // pré-multiplicado: tudo junto
-    }
-}
-
-std::vector<BYTE> Jail(UINT w, UINT h, const std::vector<BYTE>& src, bool dark);
-}  // namespace
-void dock::Cela(UINT w, UINT h, std::vector<BYTE>& px) {
-    if (!TAHOE_DOCK || shell::Setting(L"dock_icones_cinza", L"1") != L"1") return;
-    if (IsTileShaped(w, h, px)) { ArredondaCantos(w, h, px); return; }
-    px = Jail(w, h, px, ui::IconStyle() == L"escuro");
-}
-namespace {
-// Tahoe: ícone fora do formato vai para dentro de um quadrado arredondado cinza (como o macOS 26 faz com os apps
-// que não foram atualizados). O desenho fica a 70% no meio. Pixels BGRA pré-multiplicados.
-std::vector<BYTE> Jail(UINT w, UINT h, const std::vector<BYTE>& src, bool dark) {
-    std::vector<BYTE> out((size_t)w * h * 4, 0);
-    float W = (float)w, Hh = (float)h, r = W * 0.225f;
-    for (UINT y = 0; y < h; y++) for (UINT x = 0; x < w; x++) {
-        // cobertura do quadrado arredondado (borda suavizada por distância)
-        float px = x + 0.5f, py = y + 0.5f;
-        float qx = std::max(std::fabs(px - W / 2) - (W / 2 - r), 0.f), qy = std::max(std::fabs(py - Hh / 2) - (Hh / 2 - r), 0.f);
-        float d = std::sqrt(qx * qx + qy * qy) - r;
-        float cov = std::clamp(0.5f - d, 0.f, 1.f);
-        if (cov <= 0) continue;
-        float t = py / Hh;  // degradê de cima para baixo
-        float c = dark ? (0.30f - 0.08f * t) : (0.96f - 0.10f * t);
-        BYTE v = (BYTE)std::lround(c * 255 * cov), al = (BYTE)std::lround(255 * cov);
-        BYTE* o = &out[((size_t)y * w + x) * 4];
-        o[0] = o[1] = o[2] = v; o[3] = al;
-    }
-    float s = 0.70f, ox = W * (1 - s) / 2, oy = Hh * (1 - s) / 2;
-    for (UINT y = 0; y < h; y++) for (UINT x = 0; x < w; x++) {
-        // amostra bilinear do ícone reduzido
-        float sx = (x + 0.5f - ox) / s - 0.5f, sy = (y + 0.5f - oy) / s - 0.5f;
-        if (sx < -1 || sy < -1 || sx > W || sy > Hh) continue;
-        int ix = (int)std::floor(sx), iy = (int)std::floor(sy);
-        float fx = sx - ix, fy = sy - iy, acc[4] = {};
-        for (int k = 0; k < 4; k++) {
-            int xx = ix + (k & 1), yy = iy + (k >> 1);
-            if (xx < 0 || yy < 0 || xx >= (int)w || yy >= (int)h) continue;
-            float wgt = ((k & 1) ? fx : 1 - fx) * ((k >> 1) ? fy : 1 - fy);
-            const BYTE* p = &src[((size_t)yy * w + xx) * 4];
-            for (int c = 0; c < 4; c++) acc[c] += p[c] * wgt;
-        }
-        float sa = acc[3] / 255.f;
-        if (sa <= 0) continue;
-        BYTE* o = &out[((size_t)y * w + x) * 4];
-        for (int c = 0; c < 4; c++) o[c] = (BYTE)std::clamp(std::lround(acc[c] + o[c] * (1 - sa)), 0L, 255L);
-    }
-    return out;
-}
-
 // Menus abertos ficam por cima do Dock, como no Mac. Dock e menus são "sempre por cima" e vence quem subiu por último:
 // trazer o Dock para cima (Raise, troca de tamanho da faixa) passava por cima de um menu aberto perto dele (o menu
 // da mesa aberto embaixo, com os pontinhos do Dock por cima da borda dele; print do dono, 20/11/2026). Depois de
@@ -862,13 +778,11 @@ ID2D1Bitmap* IconBitmap(ID2D1RenderTarget* rt, App& a) {
     // entrada com a.mac = false e sem ícone). Sem reler, o desenho do pacote (que tem margem) saía na medida dos ícones
     // do Windows (ART_WIN) e o ícone ficava pequeno até o próximo recarregar (issue #8). EnsureIcon antes acerta o a.mac.
     if (a.icon.empty()) apps::EnsureIcon(a, (int)std::lround(std::min(256.f, g_large * Sc())));  // só a 1ª vez (ícone do Windows pequeno releria a cada quadro)
-    bool jail = TAHOE_DOCK && !a.mac && !a.finder && shell::Setting(L"dock_icones_cinza", L"1") == L"1";
-    std::wstring st = ui::IconStyle(), key = ui::IconStyleKey() + (jail ? L"|j:" : L":") + a.id;  // Tahoe: estilo dos ícones (Escuro, Transparente, Tingido)
+    std::wstring st = ui::IconStyle(), key = ui::IconStyleKey() + L":" + a.id;  // Tahoe: estilo dos ícones (Escuro, Transparente, Tingido)
     auto it = View().bmps.find(key);
     if (it != View().bmps.end()) return it->second;
     ID2D1Bitmap* b = nullptr;
     std::vector<BYTE> base = a.icon;
-    if (jail && !IsTileShaped(a.iw, a.ih, base)) base = Jail(a.iw, a.ih, base, st == L"escuro");
     if (st == L"padrao") b = ui::Bitmap(rt, a.iw, a.ih, base);
     else { ui::StyleIcon(a.iw, a.ih, base, st); b = ui::Bitmap(rt, a.iw, a.ih, base); }
     View().bmps[key] = b;
@@ -936,6 +850,8 @@ bool WindowOverDock() {
     return c.hit;
 }
 
+bool AutoHide() { return g_autohide || View().fsReveal; }
+
 // Esconder agora? Sempre (ocultação comum) ou só com janela por cima (inteligente); o mouse na borda de baixo mostra.
 bool WantHidden() {
     POINT c; GetCursorPos(&c);
@@ -946,6 +862,7 @@ bool WantHidden() {
     LONG dist = Pos() == 1 ? c.x - mon.left : Pos() == 2 ? mon.right - 1 - c.x : mon.bottom - 1 - c.y;
     bool nearEdge = along && dist >= 0 && (dist <= 1 || (View().reveal > 0.5f && dist < (LONG)((View().bg.bottom - View().bg.top + 30) * sc)));
     if (g_smart && GetTickCount() - View().coverAt >= 100) { View().coverAt = GetTickCount(); View().covered = WindowOverDock(); }
+    if (View().fsReveal) return !nearEdge && View().press < 0;
     return (!g_smart || View().covered) && !nearEdge && View().press < 0;
 }
 
@@ -956,7 +873,7 @@ bool Animating() {
     if ((View().poof.t0 > 0 && anim::Now() - View().poof.t0 < POOF_MS)) return true;
     if (g_magnify && ((View().mouseX >= 0 && View().magAmt < 0.999f) || (View().mouseX < 0 && View().magAmt > 0.001f))) return true;  // ampliação entrando/saindo
     for (auto& it : View().items) if (it.kind == I_MINWIN && (it.leaving || SlotFactor(it) < 0.999f || genio::Busy(it.win))) return true;
-    return View().dragging || (g_autohide && ((View().hidden && View().reveal > 0) || (!View().hidden && View().reveal < 1)));
+    return View().dragging || (AutoHide() && ((View().hidden && View().reveal > 0) || (!View().hidden && View().reveal < 1)));
 }
 
 std::wstring Label(const Item& it) {
@@ -2214,7 +2131,7 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_TIMER:
         if (w == TIMER_DISPLAYS) { SyncDisplays(); return 0; }
         if (w == TIMER_HIDECHECK) {
-            if (!g_autohide) { KillTimer(h, TIMER_HIDECHECK); return 0; }
+            if (!AutoHide()) { KillTimer(h, TIMER_HIDECHECK); return 0; }
             if (WantHidden() != View().hidden) { KillTimer(h, TIMER_HIDECHECK); ui::FrameClock(View().icons, WM_DOCKFRAME, true); }
             return 0;
         }
@@ -2227,17 +2144,19 @@ LRESULT CALLBACK IconsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             float magTarget = View().mouseX >= 0 && !View().dragging ? 1.f : 0.f;
             View().magAmt += (magTarget - View().magAmt) * (1 - std::exp(-dt / 0.05f));
             if (std::fabs(magTarget - View().magAmt) < 0.002f) View().magAmt = magTarget;
-            if (g_autohide) {  // aparece com o mouse na borda de baixo
+            if (AutoHide()) {  // aparece com o mouse na borda de baixo
+                bool estavaOculto = View().hidden;
                 View().hidden = WantHidden();
+                if (View().fsReveal && estavaOculto && !View().hidden) RaiseLayers();
                 View().reveal = std::clamp(View().reveal + (View().hidden ? -dt : dt) / 0.32f, 0.f, 1.f);  // 0,32 s, com a curva do Mac
             } else View().reveal = 1;
             for (auto& it : View().items) if (it.kind == I_MINWIN && it.leaving && SlotFactor(it) <= 0.001f) { BuildViewItems(); break; }  // o espaço fechou: sai da lista
             bool anim = Animating();
             Paint();
-            if (!anim && !g_autohide) ui::FrameClock(View().icons, WM_DOCKFRAME, false);
+            if (!anim && !AutoHide()) ui::FrameClock(View().icons, WM_DOCKFRAME, false);
             // ocultação parada (toda escondida ou toda à mostra): sem quadro a cada atualização da tela, só uma
             // olhada a cada 100 ms no mouse e nas janelas (antes o Dock se redesenhava sem parar, pesado em GPU fraca)
-            else if (!anim && g_autohide && View().reveal == (View().hidden ? 0.f : 1.f)) {
+            else if (!anim && AutoHide() && View().reveal == (View().hidden ? 0.f : 1.f)) {
                 ui::FrameClock(View().icons, WM_DOCKFRAME, false);
                 SetTimer(View().icons, TIMER_HIDECHECK, 100, nullptr);
             }
@@ -2517,10 +2436,19 @@ void dock::Update() {
     });
 }
 
-void dock::SetFullscreen(bool on, HMONITOR monitor) {
+void dock::SetFullscreen(bool locked, const std::vector<TelaCheia>& telas) {
     ForEachDock([&] {
-        bool hide = on && (!monitor || DockMon() == monitor);
-        if (!View().icons || hide == View().fullscreen) return;
+        HMONITOR monitor = DockMon();
+        auto fullscreen = std::find_if(telas.begin(), telas.end(), [&](const TelaCheia& tela) { return tela.monitor == monitor; });
+        const bool rev = !locked && fullscreen != telas.end() && fullscreen->revelaBordas;
+        const bool hide = locked || (fullscreen != telas.end() && !rev);
+        if (!View().icons) return;
+        if (rev != View().fsReveal) {  // slides away (or back) on the frame clock, like "hide automatically"
+            View().fsReveal = rev;
+            View().lastFrame = 0;
+            ui::FrameClock(View().icons, WM_DOCKFRAME, true);
+        }
+        if (hide == View().fullscreen) return;
         View().fullscreen = hide;
         if (hide) {
             for (HWND w : { View().icons, View().back, View().thumbWnd }) if (w) ShowWindow(w, SW_HIDE);

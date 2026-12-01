@@ -3,6 +3,8 @@
 #include "ajustes.h"
 #include "../comum/fonte_cjk.h" // a reserva para coreano, japonês e chinês
 #include <set>
+#include <memory>
+#include <cmath>
 #include <mutex>
 #include <thread>
 #include <atomic>
@@ -73,6 +75,13 @@ Row Slider(const std::wstring& label, float mn, float mx, std::function<float()>
 }
 Row Link(const std::wstring& label, std::function<void()> click, wchar_t icon = 0, UINT32 color = 0, std::function<std::wstring()> v = nullptr) {
     Row r; r.kind = Kind::Link; r.label = label; r.click = click; r.icon = icon; r.iconColor = color; r.value = v; return r;
+}
+void OpenLocalPage(const wchar_t* id) {
+    int index = SidebarIndexFor(id);
+    if (index >= 0) {
+        const auto& item = SidebarItems()[index];
+        Push(item.name, item.build);
+    }
 }
 Row Uri(const std::wstring& label, const std::wstring& uri, wchar_t icon = 0, UINT32 color = 0) {
     return Link(label, [uri] { OpenUri(uri); }, icon, color);
@@ -185,8 +194,8 @@ Page Conta() {
     };
     p.groups.push_back(Plain(head));
     p.groups.push_back(G({ Uri(L"Informações Pessoais", L"ms-settings:yourinfo", 0xE77B, C_GRAY),
-                           Uri(L"Início de Sessão e Segurança", L"ms-settings:signinoptions", 0xE72E, C_GRAY),
-                           Uri(L"E-mail e Contas", L"ms-settings:emailandaccounts", L'@', C_BLUE) }));
+                           Link(L"Início de Sessão e Segurança", [] { OpenLocalPage(L"senha"); }, 0xE72E, C_GRAY),
+                           Link(L"E-mail e Contas", [] { OpenLocalPage(L"contas"); }, L'@', C_BLUE) }));
     p.groups.push_back(G({ Uri(L"Família", L"ms-settings:family-group", 0xE716, C_BLUE),
                            Uri(L"Backup do Windows (OneDrive)", L"ms-settings:backup", 0xE753, C_CYAN) }));
     return p;
@@ -198,7 +207,7 @@ Page WiFi() {
     int st = sys::RadioState(sys::RADIO_WIFI);
     if (!sys::WifiPresent() && st == -1) {
         p.groups.push_back(Plain(Hero(0xE701, C_BLUE, L"Wi‑Fi", L"Nenhum adaptador de Wi‑Fi foi encontrado neste computador. A conexão de rede está em Rede.")));
-        p.groups.push_back(G({ Link(L"Rede", [] { int i = SidebarIndexFor(L"rede"); (void)i; OpenUri(L"ms-settings:network"); }, 0xE774, C_BLUE) }));
+        p.groups.push_back(G({ Link(L"Rede", [] { OpenLocalPage(L"rede"); }, 0xE774, C_BLUE) }));
         return p;
     }
     // como no macOS 26: ícone, título com a explicação embaixo e a chave à direita
@@ -224,7 +233,16 @@ Page WiFi() {
             Text(c, std::wstring(1, (wchar_t)0xE701), D2D1::RectF(x - 18, rr.top, x, rr.bottom), c.glyphSmall, w);
             if (sec) Text(c, std::wstring(1, (wchar_t)0xE72E), D2D1::RectF(x - 40, rr.top, x - 22, rr.bottom), c.glyphSmall, c.text);
         };
-        r.clickAt = [](D2D1_POINT_2F pt, D2D1_RECT_F rr) { if (pt.x > rr.right - 110) OpenUri(L"ms-settings:network-wifi"); };
+        r.clickAt = [cur, sig, sec](D2D1_POINT_2F pt, D2D1_RECT_F rr) {
+            if (pt.x <= rr.right - 110) return;
+            Push(cur, [cur, sig, sec] {
+                Page details;
+                details.groups.push_back(G({ Value(L"Status", sys::WifiCurrent() == cur ? L"Conectado" : L"Não conectado"),
+                    Value(L"Sinal", Fmt(L"%d%%", sig)), Value(L"Segurança", sec ? L"Protegida" : L"Aberta"),
+                    Button(cur, L"Desconectar", [cur] { if (sys::WifiCurrent() == cur) { sys::WifiDisconnect(); Rebuild(); } }) }));
+                return details;
+            });
+        };
         top.rows.push_back(r);
     }
     p.groups.push_back(top);
@@ -288,7 +306,15 @@ Page Bluetooth() {
             c.dc->DrawEllipse(D2D1::Ellipse({ cx, cy }, 9, 9), c.br, 1.2f);
             Text(c, L"i", D2D1::RectF(cx - 9, cy - 9, cx + 9, cy + 9), c.center, c.text2);
         };
-        r.clickAt = [](D2D1_POINT_2F, D2D1_RECT_F) { OpenUri(L"ms-settings:bluetooth"); };
+        r.clickAt = [nm](D2D1_POINT_2F, D2D1_RECT_F) {
+            Push(nm, [nm] {
+                Page details;
+                auto devices = sys::BluetoothDevices();
+                auto device = std::find_if(devices.begin(), devices.end(), [&](const sys::BtDev& item) { return item.name == nm; });
+                details.groups.push_back(G({ Value(L"Status", device != devices.end() && device->connected ? L"Conectado" : L"Não Conectado") }));
+                return details;
+            });
+        };
         mine.rows.push_back(r);
     }
     if (mine.rows.empty()) mine.rows.push_back(Note(L"Nenhum dispositivo emparelhado."));
@@ -1910,7 +1936,6 @@ Page PersonalizarDock() {
     p.groups.push_back(G({ Flag(L"Mostrar o Finder", L"dock_finder", L"1", L"Desligado, o Finder só aparece no Dock com uma janela aberta."),
                            Flag(L"Mostrar o Launchpad", L"dock_launchpad", L"1"), lpIcones, Flag(L"Mostrar a divisória", L"dock_separador", L"1"),
                            Flag(L"Separar os apps abertos que não estão no Dock", L"dock_separar_abertos", L"1"),
-                           Flag(L"Pôr os ícones fora do formato num quadrado cinza (Tahoe e Golden Gate)", L"dock_icones_cinza", L"1"),
                            Flag(L"Mostrar o nome ao passar o ponteiro", L"dock_rotulos", L"1"), ind,
                            Flag(L"Mostrar indicadores de aplicativos abertos", L"indicadores", L"1"),
                            Flag(L"Animar aplicativos ao abrir", L"animar_abertura", L"1"),
@@ -2217,6 +2242,7 @@ void AddPhoto() {
 Page Fundo() {
     Page p;
     std::wstring cur = sys::Wallpaper();
+    const int currentFit = std::clamp(sys::WallpaperFit(), 0, 5);
     // como no macOS 26: a imagem atual à esquerda; à direita, numa caixa, o nome e o ajuste (menu), e embaixo
     // os botões
     Row head; head.kind = Kind::Custom; head.height = 128;
@@ -2228,7 +2254,7 @@ Page Fundo() {
         b2 = D2D1::RectF(box.right - bw, box.bottom + 12, box.right, box.bottom + 38);
         b1 = D2D1::RectF(b2.left - 10 - bw, box.bottom + 12, b2.left - 10, box.bottom + 38);
     };
-    head.draw = [cur, layout](Ctx& c, D2D1_RECT_F rr) {
+    head.draw = [cur, layout, currentFit](Ctx& c, D2D1_RECT_F rr) {
         D2D1_RECT_F t, box, b1, b2; layout(rr, t, box, b1, b2);
         c.br->SetColor(c.dark ? D2D1::ColorF(1, 1, 1, 0.08f) : D2D1::ColorF(0, 0, 0, 0.06f));
         c.dc->FillRoundedRectangle(D2D1::RoundedRect(t, 8, 8), c.br);
@@ -2247,7 +2273,7 @@ Page Fundo() {
         c.dc->FillRoundedRectangle(D2D1::RoundedRect(box, 12, 12), c.br);
         std::wstring n = PathFindFileNameW(cur.c_str());
         size_t dot = n.rfind(L'.'); if (dot != std::wstring::npos) n = n.substr(0, dot);
-        std::wstring fit = FIT_NAMES[std::clamp(sys::WallpaperFit(), 0, 5)];
+        std::wstring fit = FIT_NAMES[currentFit];
         float fw = 0;
         IDWriteTextLayout* tl = nullptr;
         if (SUCCEEDED(gfx::dw->CreateTextLayout(fit.c_str(), (UINT32)fit.size(), c.body, 400, 30, &tl))) { DWRITE_TEXT_METRICS m{}; tl->GetMetrics(&m); fw = m.width; tl->Release(); }
@@ -2351,13 +2377,17 @@ Page Fundo() {
     const float TW = 104, TH = 64, LABEL = 20, GAP = 12, HEAD = 30;
     for (size_t si = 0; si < secs.size(); si++) {
         std::wstring title = secs[si].title;
-        const std::vector<Item>* items = &secs[si].items;
-        int perRow = 4;
+        auto items = std::make_shared<const std::vector<Item>>(secs[si].items);
         bool open = openSecs.count(title) > 0;
-        size_t count = open ? items->size() : std::min<size_t>(items->size(), perRow);
+        size_t count = open ? items->size() : std::min<size_t>(items->size(), 4);
+        auto columns = [TW, GAP](float width) { return std::max(1, (int)((width + GAP) / (TW + GAP))); };
         Row grid; grid.kind = Kind::Custom;
-        grid.height = HEAD + ((float)((count + perRow - 1) / perRow)) * (TH + LABEL + GAP) + 10;
-        grid.draw = [cur, TW, TH, LABEL, GAP, HEAD, count, title, items, open](Ctx& c, D2D1_RECT_F rr) {
+        grid.measure = [columns, HEAD, TH, TW, GAP, LABEL, count](float width) {
+            int cols = columns(width);
+            float tileWidth = (width - (cols - 1) * GAP) / cols;
+            return HEAD + (float)((count + cols - 1) / cols) * (tileWidth * TH / TW + LABEL + GAP) + 10;
+        };
+        grid.draw = [cur, TW, TH, LABEL, GAP, HEAD, count, title, items, open, columns](Ctx& c, D2D1_RECT_F rr) {
             Text(c, title, D2D1::RectF(rr.left + 2, rr.top, rr.right - 160, rr.top + 24), c.bold, c.text);
             if (items->size() > 4) {
                 c.body->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -2365,9 +2395,13 @@ Page Fundo() {
                 c.body->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
             }
             rr.top += HEAD;
-            int perRow = std::max(1, (int)((rr.right - rr.left + GAP) / (TW + GAP)));
+            int perRow = columns(rr.right - rr.left);
             float tw = (rr.right - rr.left - (perRow - 1) * GAP) / perRow, th = tw * TH / TW;
-            for (size_t i = 0; i < count; i++) {
+            float pitch = th + LABEL + GAP;
+            float bottom = c.dc->GetSize().height;
+            size_t first = std::min(count, (size_t)std::max(0.f, std::floor(-rr.top / pitch)) * perRow);
+            size_t last = std::min(count, (size_t)std::max(0.f, std::ceil((bottom - rr.top) / pitch)) * perRow);
+            for (size_t i = first; i < last; i++) {
                 float x = rr.left + (i % perRow) * (tw + GAP), y = rr.top + (i / perRow) * (th + LABEL + GAP);
                 D2D1_RECT_F t = D2D1::RectF(x, y, x + tw, y + th);
                 c.br->SetColor(c.dark ? D2D1::ColorF(1, 1, 1, 0.06f) : D2D1::ColorF(0, 0, 0, 0.05f));
@@ -2402,17 +2436,19 @@ Page Fundo() {
                 Text(c, it.label, D2D1::RectF(t.left, t.bottom + 3, t.right, t.bottom + LABEL), c.noteCenter, c.text);
             }
         };
-        grid.clickAt = [TW, TH, LABEL, GAP, HEAD, count, title, items](D2D1_POINT_2F pt, D2D1_RECT_F rr) {
+        grid.clickAt = [TW, TH, LABEL, GAP, HEAD, count, title, items, columns](D2D1_POINT_2F pt, D2D1_RECT_F rr) {
             if (pt.y < rr.top + HEAD) {
                 if (pt.x > rr.right - 200 && items->size() > 4) { if (openSecs.count(title)) openSecs.erase(title); else openSecs.insert(title); Rebuild(); }
                 return;
             }
             rr.top += HEAD;
-            int perRow = std::max(1, (int)((rr.right - rr.left + GAP) / (TW + GAP)));
+            int perRow = columns(rr.right - rr.left);
             float tw = (rr.right - rr.left - (perRow - 1) * GAP) / perRow, th = tw * TH / TW;
-            int col = (int)((pt.x - rr.left) / (tw + GAP)), row = (int)((pt.y - rr.top) / (th + LABEL + GAP));
+            float x = pt.x - rr.left, y = pt.y - rr.top, pitch = th + LABEL + GAP;
+            if (x < 0 || y < 0 || std::fmod(x, tw + GAP) >= tw || std::fmod(y, pitch) >= th + LABEL) return;
+            int col = (int)(x / (tw + GAP)), row = (int)(y / pitch);
             size_t i = (size_t)row * perRow + col;
-            if (col < 0 || col >= perRow || i >= count) return;
+            if (col >= perRow || i >= count) return;
             if ((*items)[i].path == L"*adicionar*") { AddPhoto(); return; }
             sys::SetWallpaper((*items)[i].path);
             Rebuild();
@@ -2490,7 +2526,11 @@ Page Som() {
 Page Foco() {
     Page p;
     p.groups.push_back(Plain(Hero(0xE708, C_INDIGO, L"Foco", L"O Foco silencia notificações enquanto você trabalha. No Windows ele se chama Não Incomodar e Sessões de Foco.")));
-    p.groups.push_back(G({ Uri(L"Não Incomodar", L"ms-settings:notifications", 0xE708, C_INDIGO), Uri(L"Sessões de Foco", L"ms-clock:", 0xE916, C_INDIGO) }));
+    const wchar_t* key = L"Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications";
+    p.groups.push_back(G({ Toggle(L"Não Incomodar",
+        [key] { DWORD enabled = 1, bytes = sizeof(enabled); RegGetValueW(HKEY_CURRENT_USER, key, L"ToastEnabled", RRF_RT_REG_DWORD, nullptr, &enabled, &bytes); return enabled == 0; },
+        [key](bool on) { DWORD enabled = on ? 0 : 1; RegSetKeyValueW(HKEY_CURRENT_USER, key, L"ToastEnabled", REG_DWORD, &enabled, sizeof(enabled)); }),
+        Uri(L"Sessões de Foco", L"ms-clock:", 0xE916, C_INDIGO) }));
     return p;
 }
 Page TempoUso() {
@@ -2727,16 +2767,48 @@ static void ReiniciaShell() {
 }
 Page Experimental() {
     Page p;
+    static bool windowsTab;
+    auto segments = [](D2D1_RECT_F rr) {
+        float width = std::min(440.f, rr.right - rr.left), center = (rr.left + rr.right) * .5f;
+        return D2D1::RectF(center - width / 2, rr.top + 5, center + width / 2, rr.top + 35);
+    };
+    Row tabs; tabs.kind = Kind::Custom; tabs.height = 42;
+    tabs.draw = [segments](Ctx& c, D2D1_RECT_F rr) {
+        auto track = segments(rr);
+        float center = (track.left + track.right) / 2;
+        c.br->SetColor(c.control);
+        c.dc->FillRoundedRectangle(D2D1::RoundedRect(track, 7, 7), c.br);
+        D2D1_RECT_F selected{ windowsTab ? center + 1 : track.left + 2, track.top + 2,
+                              windowsTab ? track.right - 2 : center - 1, track.bottom - 2 };
+        c.br->SetColor(c.dark ? D2D1::ColorF(1, 1, 1, .19f) : D2D1::ColorF(1, 1, 1));
+        c.dc->FillRoundedRectangle(D2D1::RoundedRect(selected, 5, 5), c.br);
+        Text(c, L"Geral", D2D1::RectF(track.left, track.top, center, track.bottom), c.center, c.text);
+        Text(c, L"Janelas e Spaces", D2D1::RectF(center, track.top, track.right, track.bottom), c.center, c.text);
+    };
+    tabs.clickAt = [segments](D2D1_POINT_2F pt, D2D1_RECT_F rr) {
+        auto track = segments(rr);
+        if (pt.x < track.left || pt.x >= track.right || pt.y < track.top || pt.y >= track.bottom) return;
+        bool selected = pt.x >= (track.left + track.right) / 2;
+        if (selected != windowsTab) { windowsTab = selected; Rebuild(); }
+    };
+    p.groups.push_back(Plain(tabs));
+    if (windowsTab) {
+        Row buttons = Toggle(L"Botões de janela do WacOS", [] { return Setting(L"janelas_mac", L"1") != L"0"; },
+            [](bool on) {
+                SetSetting(L"janelas_mac", on ? L"1" : L"0");
+                SetSetting(L"barra_mac_propria", on ? L"1" : L"0");
+                SetSetting(L"chrome_espaco_abas", on ? L"1" : L"0");
+                ReiniciaShell();
+            }, L"Usa os três botões nas janelas compatíveis. O WacOS reinicia ao mudar esta opção.");
+        Row fullscreen = Toggle(L"Tela cheia por monitor", [] { return Setting(L"verde_tela_cheia", L"0") == L"1"; },
+            [](bool on) {
+                for (auto key : { L"verde_tela_cheia", L"verde_tela_cheia_esc", L"mc_spaces_tela_cheia", L"atalhos_spaces_tela" })
+                    SetSetting(key, on ? L"1" : L"0");
+            }, L"O botão verde abre um Space neste monitor. Aproxime o ponteiro da borda para ver o Dock ou a barra de menus. Esc volta à mesa.");
+        p.groups.push_back(G({ buttons, fullscreen }, L"Janelas"));
+        return p;
+    }
     p.groups.push_back(Plain(Hero(0xE945, C_ORANGE, L"Experimental", L"Recursos que ainda estão em teste. Podem mudar ou ter falhas: ligue para experimentar e conte o que achou no GitHub do WacOS.")));
-    // a barra de título do Mac nos programas do Windows (WacOSWindow.dll): ligada por padrão; desligar reinicia o Shell
-    Row tit = Toggle(L"Barra de título do Mac em todos os apps", [] { return Setting(L"janelas_mac", L"1") != L"0"; },
-                     [](bool v) { SetSetting(L"janelas_mac", v ? L"1" : L"0"); ReiniciaShell(); },
-                     L"Os programas do Windows ganham a barra de título e os três botões do Mac. Ao mudar, o WacOS reinicia (os apps continuam abertos).");
-    // Edge, Chrome, Figma, Discord, VS Code...: os três botões do Mac na barra deles; desligado por padrão (22/11/2026)
-    Row propria = Toggle(L"Botões do Mac nos apps com barra própria", [] { return Setting(L"barra_mac_propria", L"0") == L"1"; },
-                         [](bool v) { SetSetting(L"barra_mac_propria", v ? L"1" : L"0"); },
-                         L"Edge, Chrome, Figma, Discord, VS Code e outros apps que desenham a própria barra ganham os botões do Mac no lugar dos do Windows. Vale para as janelas abertas depois de mudar.");
-    p.groups.push_back(G({ tit, propria }, L"Janelas"));
     Row shellWin = Toggle(L"Abrir no lugar da área de trabalho do Windows", [] { return ShellDoWindows(); }, [](bool on) { SetShellDoWindows(on); Rebuild(); },
                           L"O WacOS abre já no login, sem a área de trabalho do Windows piscar antes. Vale no próximo login.");
     // Issue #159: esconde o nome do Windows no Sobre deste Mac (Ajustes e a janela "Sobre Este Mac")

@@ -2154,63 +2154,99 @@ bool mesa::PapelAnimado() { return g_live; }
 // (decodificar o JPG grande levava ~0,1 s) e refeita quando o arquivo, o estilo ou a tela mudam (conferido a cada 3 s).
 namespace {
 std::mutex g_papelMx;
-std::vector<BYTE> g_papelPx;
-int g_papelW, g_papelH, g_papelVer;
-std::wstring g_papelSinal;
-bool g_papelMontando;
+struct PapelCache {
+    std::vector<BYTE> pixels;
+    RECT tela{};
+    int w{}, h{}, ver{};
+    DWORD conferido{};
+    std::wstring sinal;
+    bool montando{};
+};
+std::map<HMONITOR, PapelCache> g_papeis;
+int g_papelVer;
+
+Wall ReadMonitorWall(RECT tela) {
+    Wall wall = ReadWall();
+    IDesktopWallpaper* desktops = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&desktops)))) return wall;
+    UINT count = 0;
+    desktops->GetMonitorDevicePathCount(&count);
+    for (UINT i = 0; i < count; ++i) {
+        PWSTR id = nullptr;
+        if (FAILED(desktops->GetMonitorDevicePathAt(i, &id))) continue;
+        RECT bounds{};
+        bool match = SUCCEEDED(desktops->GetMonitorRECT(id, &bounds)) && EqualRect(&tela, &bounds);
+        if (match) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(desktops->GetWallpaper(id, &path)) && path && *path) wall.path = path;
+            CoTaskMemFree(path);
+        }
+        CoTaskMemFree(id);
+        if (match) break;
+    }
+    desktops->Release();
+    return wall;
 }
-static bool PapelDoWindows(void*& key, int& w, int& h, RECT& tela, std::vector<BYTE>& px) {
+}
+static bool PapelDoWindows(HMONITOR monitor, void*& key, int& w, int& h, RECT& tela, std::vector<BYTE>& px) {
     MONITORINFO mi{ sizeof(mi) };
-    if (!GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi)) return false;
+    if (!GetMonitorInfoW(monitor, &mi)) return false;
     tela = mi.rcMonitor;
     const int W = tela.right - tela.left, H = tela.bottom - tela.top;
-    static DWORD conferido;
-    if (!conferido || GetTickCount() - conferido > 3000) {
-        conferido = GetTickCount() | 1;
-        std::lock_guard<std::mutex> l(g_papelMx);
-        if (!g_papelMontando) {
-            g_papelMontando = true;
-            std::thread([W, H] {
-                HRESULT ci = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-                Wall wl = ReadWall();  // Registro e disco: fora da interface
-                WIN32_FILE_ATTRIBUTE_DATA fa{};
-                GetFileAttributesExW(wl.path.c_str(), GetFileExInfoStandard, &fa);
-                wchar_t s[64]; swprintf_s(s, L"|%d|%d|%lu|%lu|%dx%d", wl.style, (int)wl.tile, fa.ftLastWriteTime.dwLowDateTime, wl.bg, W, H);
-                std::wstring sinal = wl.path + s;
-                bool igual;
-                { std::lock_guard<std::mutex> l(g_papelMx); igual = sinal == g_papelSinal; }
-                std::vector<BYTE> v;
-                if (!igual) {
-                    if (HBITMAP hb = BuildWall(W, H, wl, nullptr)) {
-                        DIBSECTION ds{};
-                        if (GetObjectW(hb, sizeof(ds), &ds) && ds.dsBm.bmBits) {
-                            const BYTE* b = (const BYTE*)ds.dsBm.bmBits;
-                            v.assign(b, b + (size_t)W * H * 4);
-                            for (size_t i = 3; i < v.size(); i += 4) v[i] = 255;
-                        }
-                        DeleteObject(hb);
+    std::lock_guard<std::mutex> lock(g_papelMx);
+    auto& cache = g_papeis[monitor];
+    const DWORD now = GetTickCount();
+    if (!cache.montando && (!cache.conferido || now - cache.conferido > 3000 || !EqualRect(&tela, &cache.tela))) {
+        cache.conferido = now | 1;
+        cache.montando = true;
+        std::thread([monitor, tela, W, H] {
+            HRESULT ci = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            Wall wl = ReadMonitorWall(tela);
+            WIN32_FILE_ATTRIBUTE_DATA fa{};
+            GetFileAttributesExW(wl.path.c_str(), GetFileExInfoStandard, &fa);
+            wchar_t s[96];
+            swprintf_s(s, L"|%d|%d|%lu|%lu|%lu|%dx%d", wl.style, (int)wl.tile,
+                       fa.ftLastWriteTime.dwHighDateTime, fa.ftLastWriteTime.dwLowDateTime, wl.bg, W, H);
+            std::wstring sinal = wl.path + s;
+            bool igual;
+            { std::lock_guard<std::mutex> l(g_papelMx); igual = sinal == g_papeis.at(monitor).sinal; }
+            std::vector<BYTE> v;
+            if (!igual) {
+                if (HBITMAP hb = BuildWall(W, H, wl, nullptr)) {
+                    DIBSECTION ds{};
+                    if (GetObjectW(hb, sizeof(ds), &ds) && ds.dsBm.bmBits) {
+                        const BYTE* b = (const BYTE*)ds.dsBm.bmBits;
+                        v.assign(b, b + (size_t)W * H * 4);
+                        for (size_t i = 3; i < v.size(); i += 4) v[i] = 255;
                     }
+                    DeleteObject(hb);
                 }
-                {
-                    std::lock_guard<std::mutex> l(g_papelMx);
-                    if (!v.empty()) { g_papelPx = std::move(v); g_papelW = W; g_papelH = H; g_papelVer++; g_papelSinal = sinal; }
-                    g_papelMontando = false;
+            }
+            {
+                std::lock_guard<std::mutex> l(g_papelMx);
+                auto& ready = g_papeis.at(monitor);
+                if (!v.empty()) {
+                    ready.pixels = std::move(v); ready.w = W; ready.h = H;
+                    ready.ver = ++g_papelVer; ready.sinal = std::move(sinal);
                 }
-                if (SUCCEEDED(ci)) CoUninitialize();
-            }).detach();
-        }
+                ready.tela = tela;
+                ready.montando = false;
+            }
+            if (SUCCEEDED(ci)) CoUninitialize();
+        }).detach();
     }
-    std::lock_guard<std::mutex> l(g_papelMx);
-    if (g_papelPx.empty()) return false;
-    void* k = (void*)(INT_PTR)(0x1000000 + g_papelVer);  // não colide com um HBITMAP da mesa
+    if (cache.pixels.empty() || cache.w != W || cache.h != H) return false;
+    void* k = (void*)(INT_PTR)(0x1000000 + cache.ver);  // não colide com um HBITMAP da mesa
     if (key == k) return true;
-    px = g_papelPx; w = g_papelW; h = g_papelH; key = k;
+    px = cache.pixels; w = cache.w; h = cache.h; key = k;
     return true;
 }
 
-bool mesa::Papel(void*& key, int& w, int& h, RECT& tela, std::vector<BYTE>& px) {
-    Mon* p = Primary();
-    if (!p || !p->wall || !p->wallDC) return PapelDoWindows(key, w, h, tela, px);
+bool mesa::Papel(void*& key, int& w, int& h, RECT& tela, std::vector<BYTE>& px, HMONITOR monitor) {
+    if (!monitor) monitor = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    Mon* p = nullptr;
+    for (auto& m : g_mons) if (MonitorFromRect(&m.r, MONITOR_DEFAULTTONULL) == monitor) { p = &m; break; }
+    if (!p || !p->wall || !p->wallDC) return PapelDoWindows(monitor, key, w, h, tela, px);
     tela = p->r;
     if (key == (void*)p->wall) return true;
     BITMAP bm{};

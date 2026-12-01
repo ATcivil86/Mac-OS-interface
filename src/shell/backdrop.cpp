@@ -535,7 +535,8 @@ std::atomic<bool> posted{ false };
 ID3D11Texture2D* tex;      // cópia do último quadro
 ID2D1Bitmap1* screen;      // a cópia como bitmap do D2D
 UINT texW, texH;
-RECT mon{};                // tela principal (px)
+RECT desktop{};            // área virtual do Windows em coordenadas físicas
+bool topologyDirty = true;
 HWND msgWnd;
 bool showInCapture;        // a Captura de Tela pediu as peças visíveis
 std::atomic<bool> capDirty{ false };  // chegou quadro novo ou janela mexeu: montar o fundo de novo
@@ -555,8 +556,9 @@ ID2D1Bitmap* noise;
 std::map<std::wstring, ID2D1Bitmap*> maps;  // mapas de lente por tamanho/raio/força
 
 void Redraw(Entry& e);
+bool ResizeDesktop();
 void Poll(bool refresh = true);  // refresh: relê a lista de janelas (só quando algo abriu/fechou/mexeu)
-// Áreas das peças de vidro (coordenadas da tela principal), copiadas para a thread da captura: um quadro novo
+// Áreas das peças de vidro (coordenadas físicas da área de trabalho), copiadas para a thread da captura: um quadro novo
 // cuja parte alterada (Windows 11 24H2: regiões sujas) não passa atrás de nenhuma peça não remonta nada.
 // Ex.: o app do Claude/Discord animando no meio da janela fazia o vidro remontar ~50 vezes/s à toa.
 std::mutex areasMx;
@@ -612,6 +614,11 @@ LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == dumpMsg && dumpMsg) { Dump(); return 1; }  // diagnóstico: grava o fundo montado e cada janela em bin\vidro-*.bmp
     static UINT fingePreta = RegisterWindowMessageW(L"ShellVidroMesaPreta");  // teste do issue #31: a mesa capturada preta
     if (m == fingePreta && fingePreta) { g_fingeMesaPreta = w != 0; allDirty = true; capDirty = true; return 1; }
+    if (m == WM_DISPLAYCHANGE) {
+        topologyDirty = true;
+        if (active) SetTimer(h, T_RG + 1, 16, nullptr);
+        return 0;
+    }
     if (m == WM_RG_FRAME) {  // quadro novo, ou janela apareceu/sumiu/mudou de ordem: monta o fundo já
         posted = false;
         // janela mexendo: até 60 por segundo; só conteúdo mudando (vídeo, texto rolando atrás do Dock): também até 60 (30 deixava o vidro atrasado)
@@ -790,7 +797,7 @@ std::shared_ptr<WinCap> StartCap(HWND h) {
                     if (dr && dr.Size() > 0) {
                         RECT wr; GetWindowRect(c->h, &wr);
                         if (cs.Width != wr.right - wr.left || cs.Height != wr.bottom - wr.top) wr = Bounds(c->h);
-                        LONG ox = wr.left - mon.left, oy = wr.top - mon.top;
+                        LONG ox = wr.left, oy = wr.top;
                         std::lock_guard<std::mutex> lk(areasMx);
                         touches = areasSnap.empty();  // ainda sem montagem: não sabe as áreas, monta
                         for (auto r : dr) {
@@ -833,18 +840,23 @@ std::mutex readyMx;
 std::vector<std::pair<HWND, std::shared_ptr<WinCap>>> ready;  // abertas pela thread (nullptr = recusada)
 std::vector<HWND> pending;
 
-winrt::com_ptr<ID2D1Bitmap1> g_papel;  // o papel de parede da mesa, por baixo do fundo (issue #31; Compose)
+struct PapelFundo {
+    winrt::com_ptr<ID2D1Bitmap1> bitmap;
+    RECT tela{};
+    void* key{};
+};
+std::map<HMONITOR, PapelFundo> g_papeis;
 std::vector<RECT> GlassAreas();
 bool capJaFuncionou = false;  // alguma montagem já teve janela com quadro (a captura funciona neste PC)
 bool appRecusada = false;     // a captura de uma janela de app (não a mesa nem a barra do Windows) foi recusada
 
 void RefreshWindows() {
     {   // sem captura nenhuma (todas recusadas, nenhuma aberta) por 3 s: também desiste
-        // Com o papel de parede por baixo (g_papel) o fundo não fica preto: logo ao iniciar, sem app aberto, as únicas
+        // Com o papel de parede por baixo o fundo não fica preto: logo ao iniciar, sem app aberto, as únicas
         // janelas são a mesa e a barra do Windows (recusadas sempre), e o vidro desistia até reiniciar num PC em que a
         // captura funciona (issue #52, GTX 1080 Ti). Aí espera uma janela de app de verdade ser recusada.
         static DWORD semCaps = 0;
-        if (!caps.empty() || capFailed.empty() || (g_papel && !appRecusada)) semCaps = 0;
+        if (!caps.empty() || capFailed.empty() || (!g_papeis.empty() && !appRecusada)) semCaps = 0;
         else if (!semCaps) semCaps = GetTickCount();
         else if (GetTickCount() - semCaps > 3000 && !capJaFuncionou) semCaptura = true;
     }
@@ -858,7 +870,7 @@ void RefreshWindows() {
                 wchar_t cl[64] = {}; GetClassNameW(h, cl, 64);
                 if (wcscmp(cl, L"SequoiaMesa") && wcscmp(cl, L"Progman") && wcscmp(cl, L"WorkerW") && wcscmp(cl, L"Shell_TrayWnd") &&
                     wcscmp(cl, L"Shell_SecondaryTrayWnd")) appRecusada = true;
-                if (!capJaFuncionou && !g_papel && (!wcscmp(cl, L"SequoiaMesa") || !wcscmp(cl, L"Progman") || !wcscmp(cl, L"WorkerW"))) semCaptura = true;
+                if (!capJaFuncionou && g_papeis.empty() && (!wcscmp(cl, L"SequoiaMesa") || !wcscmp(cl, L"Progman") || !wcscmp(cl, L"WorkerW"))) semCaptura = true;
             }
             capFailed[h] = GetTickCount();
         }
@@ -872,8 +884,8 @@ void RefreshWindows() {
         // uma delas e o vidro já tem o quadro); das outras, só as que aparecem atrás de alguma peça de vidro (não estão
         // cobertas ali pelas janelas opacas de cima).
         auto areas = GlassAreas();
-        struct Ctx { std::vector<HWND>* out; DWORD me; HRGN covered; HRGN tmp; HRGN screen; bool afterMesa; const std::vector<RECT>* areas; } cx{ &want, GetCurrentProcessId(),
-            CreateRectRgn(0, 0, 0, 0), CreateRectRgn(0, 0, 0, 0), CreateRectRgnIndirect(&mon), false, &areas };
+        struct Ctx { std::vector<HWND>* out; DWORD me; HRGN covered; HRGN tmp; HRGN screen; bool afterMesa; int mesas; bool mesaTransparente; const std::vector<RECT>* areas; } cx{ &want, GetCurrentProcessId(),
+            CreateRectRgn(0, 0, 0, 0), CreateRectRgn(0, 0, 0, 0), CreateRectRgnIndirect(&desktop), false, GetSystemMetrics(SM_CMONITORS), false, &areas };
         EnumWindows([](HWND h, LPARAM lp) -> BOOL {
             auto* cx = (Ctx*)lp;
             if (!IsWindowVisible(h) || IsIconic(h) || Cloaked(h)) return TRUE;
@@ -898,14 +910,14 @@ void RefreshWindows() {
             LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
             if ((ex & WS_EX_TRANSPARENT) || ((ex & WS_EX_LAYERED) && (ex & WS_EX_NOACTIVATE))) return TRUE;
             RECT r = Bounds(h), x;
-            if (r.right - r.left < 2 || r.bottom - r.top < 2 || !IntersectRect(&x, &r, &mon)) return TRUE;
+            if (r.right - r.left < 2 || r.bottom - r.top < 2 || !IntersectRect(&x, &r, &desktop)) return TRUE;
             if (!mesa && cx->out->size() >= 6) {  // além das 6 de cima: só se alguma parte dela aparece atrás de uma peça
-                RECT b = r; OffsetRect(&b, -mon.left, -mon.top);
+                RECT b = r; OffsetRect(&b, -desktop.left, -desktop.top);
                 bool aparece = false;
                 for (auto& a : *cx->areas) {
                     RECT y;
                     if (!IntersectRect(&y, &b, &a)) continue;
-                    OffsetRect(&y, mon.left, mon.top);
+                    OffsetRect(&y, desktop.left, desktop.top);
                     SetRectRgn(cx->tmp, y.left, y.top, y.right, y.bottom);
                     if (CombineRgn(cx->tmp, cx->tmp, cx->covered, RGN_DIFF) != NULLREGION) { aparece = true; break; }  // não está toda coberta
                 }
@@ -918,8 +930,11 @@ void RefreshWindows() {
             // janelas cobertas também: no Alt+Tab a de trás vem para a frente e o vidro já tem o quadro dela
             // (sem isso o vidro mostrava a janela antiga por alguns quadros, até a captura nova abrir)
             cx->out->push_back(h);
-            if (mesa && (ex & WS_EX_LAYERED)) { cx->afterMesa = true; return TRUE; }  // mesa transparente: falta o fundo dela
-            return !mesa;  // a mesa é a última
+            if (!mesa) return TRUE;
+            cx->mesaTransparente |= (ex & WS_EX_LAYERED) != 0;
+            if (--cx->mesas > 0) return TRUE;  // uma janela da mesa por monitor
+            cx->afterMesa = cx->mesaTransparente;
+            return cx->afterMesa;  // se a mesa é transparente, falta o fundo do Explorador
         }, (LPARAM)&cx);
         DeleteObject(cx.covered); DeleteObject(cx.tmp); DeleteObject(cx.screen);
         std::reverse(want.begin(), want.end());
@@ -960,7 +975,7 @@ void RefreshWindows() {
     }
 }
 
-// Área do fundo que as peças usam (coordenadas da tela principal): as janelas de vidro visíveis mais uma
+// Área do fundo que as peças usam (coordenadas físicas da área de trabalho): as janelas de vidro visíveis mais uma
 // margem para o embaçado e a lente. A montagem desenha só ela, em vez da tela inteira a cada quadro.
 // Cada peça tem a sua área (antes era um retângulo só juntando todas: a barra de menus em cima e o Dock
 // embaixo davam a tela inteira, montada de novo a cada quadro de qualquer janela).
@@ -1010,7 +1025,7 @@ std::vector<RECT> GlassAreas() {
     for (auto& [hh, e] : g_entries) {
         if (!e.real || !IsWindowVisible(e.hwnd) || CoveredByFullscreen(e.hwnd)) continue;
         RECT r; GetWindowRect(e.hwnd, &r);
-        OffsetRect(&r, -mon.left, -mon.top);
+        OffsetRect(&r, -desktop.left, -desktop.top);
         const LONG mg = MarginFor(e, r);
         InflateRect(&r, mg, mg);
         if (!IntersectRect(&r, &r, &all)) continue;
@@ -1027,7 +1042,7 @@ bool Inside(const RECT& r, const std::vector<RECT>& areas) {
 // A peça está numa parte do fundo que já foi montada? (senão, monta de novo antes de desenhar)
 bool Composed(HWND h) {
     RECT r; GetWindowRect(h, &r);
-    OffsetRect(&r, -mon.left, -mon.top);
+    OffsetRect(&r, -desktop.left, -desktop.top);
     RECT all{ 0, 0, (LONG)texW, (LONG)texH };
     IntersectRect(&r, &r, &all);
     return IsRectEmpty(&r) || Inside(r, composed);
@@ -1036,23 +1051,31 @@ bool Composed(HWND h) {
 // Issue #31 (Intel Iris Xe, Windows Insider 26400): as janelas apareciam no vidro e o papel de parede vinha PRETO. A
 // camada da mesa pode faltar (captura recusada, nenhum quadro) ou chegar preta. Então o fundo começa pela imagem do
 // papel de parede que a mesa já tem (em vez de preto), e o quadro da mesa que chega todo preto não é desenhado.
-RECT g_papelTela{};
-void* g_papelKey = nullptr;
 void PapelAtual() {
-    int w = 0, h = 0;
-    std::vector<BYTE> px;
-    void* key = g_papelKey;
-    RECT tela{};
-    if (!mesa::Papel(key, w, h, tela, px)) { g_papel = nullptr; g_papelKey = nullptr; return; }
-    g_papelTela = tela;
-    if (key == g_papelKey && g_papel) return;
-    g_papel = nullptr;
-    auto bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-    if (SUCCEEDED(util->CreateBitmap(D2D1::SizeU(w, h), px.data(), w * 4, &bp, g_papel.put()))) {
-        g_papelKey = key;
-        allDirty = true;  // monta de novo com ele (nesta mesma montagem)
-        Log(L"vidro real: papel de parede da mesa por baixo do fundo (%dx%d)", w, h);
-    } else g_papelKey = nullptr;
+    std::map<HMONITOR, PapelFundo> papeis;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM context) -> BOOL {
+        int w = 0, h = 0;
+        std::vector<BYTE> px;
+        PapelFundo papel;
+        if (auto prev = g_papeis.find(monitor); prev != g_papeis.end()) papel = prev->second;
+        void* key = papel.key;
+        RECT previous = papel.tela;
+        if (!mesa::Papel(key, w, h, papel.tela, px, monitor)) return TRUE;
+        if (!EqualRect(&previous, &papel.tela)) allDirty = true;
+        if (key != papel.key || !papel.bitmap) {
+            auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+            papel.bitmap = nullptr;
+            if (FAILED(util->CreateBitmap(D2D1::SizeU(w, h), px.data(), w * 4, &props, papel.bitmap.put()))) return TRUE;
+            papel.key = key;
+            allDirty = true;
+        }
+        auto* next = reinterpret_cast<std::map<HMONITOR, PapelFundo>*>(context);
+        next->emplace(monitor, std::move(papel));
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&papeis));
+    if (g_papeis.size() != papeis.size()) allDirty = true;
+    g_papeis.swap(papeis);
 }
 // 9 pontos do quadro da mesa (cópia mínima para a CPU): todos quase pretos = a captura veio preta
 bool QuadroPreto(ID3D11Texture2D* t, UINT w, UINT h) {
@@ -1083,21 +1106,25 @@ void Compose() {
     if (!target) return;
     std::vector<RECT> areas = GlassAreas();
     composed = areas;
-    { std::lock_guard<std::mutex> lk(areasMx); areasSnap = areas; }
+    {
+        std::lock_guard<std::mutex> lk(areasMx);
+        areasSnap = areas;
+        for (auto& area : areasSnap) OffsetRect(&area, desktop.left, desktop.top);
+    }
     for (auto& c : caps) {  // quem está atrás de alguma peça: só o quadro novo dessas monta o fundo de novo
         RECT b = Bounds(c->h), x;
-        OffsetRect(&b, -mon.left, -mon.top);
+        OffsetRect(&b, -desktop.left, -desktop.top);
         bool rel = false;
         for (auto& a : areas) if (IntersectRect(&x, &b, &a)) { rel = true; break; }
         c->relevant = rel;
     }
-    if (areas.empty()) return;
+    if (areas.empty()) { allDirty = false; lastDirty.clear(); return; }
     if (!allDirty) {  // só quadros novos de janelas longe das peças: nada a montar (nem abrir o desenho)
         bool any = false;
         for (auto& c : caps) {
             if (!c->fresh) continue;
             RECT b = Bounds(c->h), x;
-            OffsetRect(&b, -mon.left, -mon.top);
+            OffsetRect(&b, -desktop.left, -desktop.top);
             for (auto& a : areas) if (IntersectRect(&x, &b, &a)) { any = true; break; }
             if (any) break;
         }
@@ -1109,7 +1136,6 @@ void Compose() {
     util->BeginDraw();
     util->SetTransform(D2D1::Matrix3x2F::Identity());
     std::vector<winrt::com_ptr<ID2D1Bitmap1>> keep;
-    PapelAtual();
     bool all = allDirty.exchange(false);
     lastDirty.clear();
     for (auto& area : areas) {
@@ -1118,7 +1144,7 @@ void Compose() {
         for (auto& c : caps) {
             if (!c->fresh) continue;
             RECT b = Bounds(c->h), x;
-            OffsetRect(&b, -mon.left, -mon.top);
+            OffsetRect(&b, -desktop.left, -desktop.top);
             if (IntersectRect(&x, &b, &area)) { d = true; break; }
         }
         if (!d) continue;
@@ -1126,16 +1152,16 @@ void Compose() {
     lastDirty.push_back(area);
     util->PushAxisAlignedClip(D2D1::RectF((float)area.left, (float)area.top, (float)area.right, (float)area.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
     util->Clear(D2D1::ColorF(0, 0, 0, 1));
-    if (g_papel) {
-        auto sz = g_papel->GetPixelSize();
-        float x = (float)(g_papelTela.left - mon.left), y = (float)(g_papelTela.top - mon.top);
-        util->DrawBitmap(g_papel.get(), D2D1::RectF(x, y, x + sz.width, y + sz.height), 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    for (const auto& [monitor, wallpaper] : g_papeis) {
+        auto sz = wallpaper.bitmap->GetPixelSize();
+        float x = (float)(wallpaper.tela.left - desktop.left), y = (float)(wallpaper.tela.top - desktop.top);
+        util->DrawBitmap(wallpaper.bitmap.get(), D2D1::RectF(x, y, x + sz.width, y + sz.height), 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
     }
     for (auto& c : caps) {
         if (!c->frame) continue;
         {  // janela fora da área das peças: não precisa desenhar
             RECT b = Bounds(c->h), x;
-            OffsetRect(&b, -mon.left, -mon.top);
+            OffsetRect(&b, -desktop.left, -desktop.top);
             if (!IntersectRect(&x, &b, &area)) { GetWindowRect(c->h, &c->rect); continue; }
         }
         try {
@@ -1143,7 +1169,7 @@ void Compose() {
             winrt::com_ptr<IDXGISurface> sf;
             winrt::check_hresult(access->GetInterface(IID_PPV_ARGS(sf.put())));
             auto cs = c->frame.ContentSize();
-            if (c->mesa && g_papel) {  // a mesa: confere o quadro novo uma vez; todo preto, fica o papel de parede
+            if (c->mesa && g_papeis.count(MonitorFromWindow(c->h, MONITOR_DEFAULTTONULL))) {  // a mesa: confere o quadro novo uma vez; todo preto, fica o papel de parede
                 if (c->fresh || c->preto < 0) {
                     int antes = c->preto;
                     c->preto = sf.try_as<ID3D11Texture2D>() ? (QuadroPreto(sf.as<ID3D11Texture2D>().get(), cs.Width, cs.Height) ? 1 : 0) : 0;
@@ -1160,7 +1186,7 @@ void Compose() {
             RECT wr; GetWindowRect(c->h, &wr);
             RECT at = wr;  // o quadro é a janela inteira, ou só a parte visível (sem a borda invisível)
             if (cs.Width != wr.right - wr.left || cs.Height != wr.bottom - wr.top) at = Bounds(c->h);
-            float x = (float)(at.left - mon.left), y = (float)(at.top - mon.top);
+            float x = (float)(at.left - desktop.left), y = (float)(at.top - desktop.top);
             util->DrawBitmap(bmp.get(), D2D1::RectF(x, y, x + cs.Width, y + cs.Height), 1, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                              D2D1::RectF(0, 0, (float)cs.Width, (float)cs.Height));
             keep.push_back(bmp);
@@ -1178,7 +1204,7 @@ void Compose() {
         // Só desiste se a captura NUNCA funcionou: com ela já funcionando, um fundo vazio é passageiro (a Captura
         // de Tela, um jogo em tela cheia ou o bloqueio cobrindo tudo) e antes desligava o vidro até reiniciar.
         if (!keep.empty()) { vazio = 0; capJaFuncionou = true; }
-        else if (g_papel && !appRecusada) vazio = 0;  // o papel de parede está por baixo: o fundo não é preto (issue #52)
+        else if (!g_papeis.empty() && !appRecusada) vazio = 0;  // o papel de parede está por baixo: o fundo não é preto (issue #52)
         else if (!vazio) vazio = GetTickCount();
         else if (GetTickCount() - vazio > 3000 && !capJaFuncionou) semCaptura = true;
     }
@@ -1253,7 +1279,20 @@ void Poll(bool refresh) {
     if (g_busy) { capDirty = true; return; }  // chamada de dentro dela mesma: o temporizador pega depois
     g_busy = true;
     struct Done { ~Done() { g_busy = false; } } done;
+    if (!active) return;
+    if (topologyDirty) {
+        try { if (!ResizeDesktop()) { SetActive(false); return; } }
+        catch (...) { SetActive(false); return; }
+        refresh = true;
+    }
     double t0 = anim::Now();
+    static ULONGLONG lastWallpaperCheck;
+    const ULONGLONG now = GetTickCount64();
+    if (now - lastWallpaperCheck >= 250) {
+        lastWallpaperCheck = now;
+        PapelAtual();
+        if (allDirty) capDirty = true;
+    }
     if (refresh) RefreshWindows();
     {  // uma peça apareceu ou cresceu para fora da área montada
         for (auto& a : GlassAreas()) if (!Inside(a, composed)) { capDirty = true; allDirty = true; break; }
@@ -1269,7 +1308,7 @@ void Poll(bool refresh) {
     for (auto& [hh, e] : g_entries) {
         if (!e.real || !IsWindowVisible(e.hwnd)) continue;
         RECT r; GetWindowRect(e.hwnd, &r);
-        OffsetRect(&r, -mon.left, -mon.top);
+        OffsetRect(&r, -desktop.left, -desktop.top);
         bool d = false;
         for (auto& a : lastDirty) { RECT x; if (IntersectRect(&x, &r, &a)) { d = true; break; } }
         if (d) Redraw(e);  // o fundo atrás desta peça mudou
@@ -1289,6 +1328,47 @@ void Poll(bool refresh) {
             Log(L"vidro real: papel de parede animado %ls (montagem %.0f ms, uma a cada %.0f ms)", g_papelGap >= 200 ? L"em ritmo lento" : L"em ritmo normal", ms, g_papelGap);
         }
     } else if (ms > 250) g_papelGap = std::max(g_papelGap, 250.0);  // a placa está engasgada: o papel de parede espera (só com ele animado)
+}
+
+bool ResizeDesktop() {
+    const LONG left = GetSystemMetrics(SM_XVIRTUALSCREEN), top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN), height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (width <= 0 || height <= 0) return false;
+    RECT next{ left, top, left + width, top + height };
+    if (screen && EqualRect(&desktop, &next)) {
+        topologyDirty = false;
+        capDirty = allDirty = true;
+        return true;
+    }
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    winrt::com_ptr<ID3D11Texture2D> texture;
+    winrt::check_hresult(d3d->CreateTexture2D(&desc, nullptr, texture.put()));
+    auto surface = texture.as<IDXGISurface>();
+    auto sourceProps = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_IGNORE));
+    auto targetProps = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(desc.Format, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    winrt::com_ptr<ID2D1Bitmap1> source, destination;
+    winrt::check_hresult(util->CreateBitmapFromDxgiSurface(surface.get(), &sourceProps, source.put()));
+    winrt::check_hresult(util->CreateBitmapFromDxgiSurface(surface.get(), &targetProps, destination.put()));
+    if (target) target->Release();
+    if (screen) screen->Release();
+    if (tex) tex->Release();
+    tex = texture.detach();
+    screen = source.detach();
+    target = destination.detach();
+    desktop = next;
+    topologyDirty = false;
+    texW = width;
+    texH = height;
+    composed.clear();
+    { std::lock_guard<std::mutex> lk(areasMx); areasSnap.clear(); }
+    capDirty = allDirty = true;
+    return true;
 }
 
 bool Init() {
@@ -1335,18 +1415,7 @@ bool Init() {
             // janela comum escondida (não "só de mensagem"): a Captura de Tela acha ela com FindWindow
             msgWnd = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, L"ShellVidroMsg", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, wc.hInstance, nullptr);
         }
-        HMONITOR hm = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
-        MONITORINFO mi{ sizeof(mi) }; GetMonitorInfoW(hm, &mi); mon = mi.rcMonitor;
-        texW = mon.right - mon.left; texH = mon.bottom - mon.top;
-        D3D11_TEXTURE2D_DESC nd{};
-        nd.Width = texW; nd.Height = texH; nd.MipLevels = 1; nd.ArraySize = 1; nd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        nd.SampleDesc.Count = 1; nd.Usage = D3D11_USAGE_DEFAULT; nd.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-        winrt::check_hresult(d3d->CreateTexture2D(&nd, nullptr, &tex));
-        winrt::com_ptr<IDXGISurface> sf; tex->QueryInterface(IID_PPV_ARGS(sf.put()));
-        auto bp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
-        winrt::check_hresult(util->CreateBitmapFromDxgiSurface(sf.get(), &bp, &screen));
-        auto tp = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        winrt::check_hresult(util->CreateBitmapFromDxgiSurface(sf.get(), &tp, &target));
+        if (!ResizeDesktop()) return false;
         ok = true;
         Log(L"vidro real: pronto (montado pelas janelas, %ux%u)", texW, texH);
     } catch (winrt::hresult_error const& e) {
@@ -1360,6 +1429,10 @@ bool semCaptura = false;  // a captura de janelas não funciona aqui: o vidro re
 void SetActive(bool on) {
     if (on && semCaptura) return;
     if (on && !Init()) return;
+    if (on && !active && topologyDirty) {
+        try { if (!ResizeDesktop()) return; }
+        catch (...) { return; }
+    }
     if (!ok || on == active) return;
     active = on;
     try {
@@ -1619,7 +1692,7 @@ void Redraw(Entry& e) {
     POINT off{};
     if (FAILED(si->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext), (void**)&dc, &off)) || !dc) return;
     dc->Clear(D2D1::ColorF(0, 0, 0, 0));
-    float wx = (float)(r.left - mon.left), wy = (float)(r.top - mon.top);
+    float wx = (float)(r.left - desktop.left), wy = (float)(r.top - desktop.top);
     if (e.pieces.empty()) {
         DrawPiece(dc, (float)off.x, (float)off.y, wx, wy, e.w, e.h, e.radius, px, e.tintIn, false);
     } else {

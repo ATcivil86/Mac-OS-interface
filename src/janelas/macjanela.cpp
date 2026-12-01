@@ -115,6 +115,11 @@ struct Info {
     bool needColor = true;       // ainda não leu a cor de verdade desta janela
     bool zoomed = false;         // ampliada pelo botão verde (ocupa a área de trabalho, mas não está "maximizada")
     RECT before{};               // tamanho de antes de ampliar
+    int cheiaDesce = 0;          // full screen by the green button: how far the title bar came down (0 = above the top edge)
+    int cheiaAlvo = 0;           // where it is sliding to
+    int cheiaCap = 0;            // own bar: how tall the app's bar is above its content (BarraDoApp), hidden above the top edge too
+    DWORD cheiaAt = 0;           // since when the pointer is at the top edge (to show) or away from the bar (to hide)
+    bool filled = false;        // Preencher mantém uma janela normal, inclusive durante a abertura
     bool tiled = false;          // encaixada numa metade/quarto da tela (arrastada até a borda)
     bool dropShadow = false;     // a classe pedia a sombra antiga do Windows (CS_DROPSHADOW): desligada enquanto tratamos
     DWORD attachedAt = GetTickCount();  // quando a DLL pegou a janela (FixOversize)
@@ -281,6 +286,11 @@ RECT CaptionRect(HWND h) {
 // com os cantos, a sombra, o ampliar e os três botões, desenhados por cima no meio dessa faixa, a 26 pt da borda.
 int UnifiedBar(HWND h) { return (int)(INT_PTR)GetPropW(h, L"WacOSBarraUnificada"); }
 
+bool Cheia(HWND h);        // mais abaixo: full screen by the green button
+// The window is on another virtual desktop (cloaked by the Shell of Windows). What we put around it (shadow, corners,
+// the lights' strip) are windows of their own and stay on this desktop: without this they were left behind as an
+// empty frame when the window went to its own Space or was moved in Mission Control.
+bool NoutraMesa(HWND h) { DWORD c = 0; return SUCCEEDED(DwmGetWindowAttribute(h, 14 /*DWMWA_CLOAKED*/, &c, sizeof(c))) && (c & 2 /*DWM_CLOAKED_SHELL*/); }
 bool BarraPropria();       // mais abaixo: barra_mac_propria no ajustes.txt do Shell (ligado por padrão; =0 desliga)
 bool ProcessoChromium();   // mais abaixo
 bool Fullscreen(HWND h);   // mais abaixo
@@ -842,7 +852,10 @@ void Paint(Info* in) {
         bool can[3] = { true, (st & WS_MINIMIZEBOX) != 0, (st & WS_MAXIMIZEBOX) != 0 };
         float lx0, lpitch, lr;
         LightsLayout(in, lx0, lpitch, lr);
-        for (int k = 0; k < 3; k++) {
+        // own bar in the green button's full screen: the lights hide until the pointer brings the bar down at the top edge,
+        // as on the Mac (the strip itself stays, over the app's Windows buttons)
+        bool semLuzes = in->custom && !in->cheiaDesce && Cheia(in->owner);
+        for (int k = 0; k < 3 && !semLuzes; k++) {
             D2D1_POINT_2F c{ lx0 + k * lpitch, LightsY(in, H) };
             bool lit = (in->active || in->hoverLights) && can[k];
             b->SetColor(lit ? on[k] : (in->dark ? D2D1::ColorF(1, 1, 1, 0.22f) : D2D1::ColorF(0, 0, 0, 0.18f)));
@@ -955,6 +968,7 @@ int HitLight(Info* in, POINT clientPt) {
     float x = clientPt.x / sc, y = clientPt.y / sc;
     float lx0, lpitch, lr;
     LightsLayout(in, lx0, lpitch, lr);  // mesmas posições do desenho
+    if (in->custom && !in->cheiaDesce && Cheia(in->owner)) return -1;  // hidden in full screen (see the drawing)
     for (int k = 0; k < 3; k++) if (std::fabs(x - (lx0 + k * lpitch)) <= 9 && std::fabs(y - LightsY(in, H)) <= 8) return k;
     return -1;
 }
@@ -1094,6 +1108,13 @@ static bool g_golden;  // lido junto com o Tahoe (TemaTahoe)
 // com a barra do Mac); barra_mac_propria=0 desliga. Na build-25 tinha ficado desligado enquanto estava em testes. Onde a
 // faixa cobriria parte do app, a janela fica com a barra dele (recusa, MedirBarra)
 static bool g_propria = false;  // experimental (22/11/2026): só com barra_mac_propria=1
+// verde_tela_cheia=1 (issues #83, #265): the green button goes full screen like on the Mac (the window covers the whole
+// monitor and the Shell hides the menu bar and the Dock); ⌥ + click keeps the old zoom. Off by default.
+static bool g_verdeCheia = false;
+static bool g_chromeAbas = true;
+bool VerdeCheia() { TemaTahoe(); return g_verdeCheia; }
+// full screen by the green button: the "MacJanelaAmpliada" property is 2 (1 = zoomed to the work area)
+bool Cheia(HWND h) { return GetPropW(h, L"MacJanelaAmpliada") == (HANDLE)2; }
 bool ProvaAbas();  // mais abaixo: o Chrome de teste (--wacos-teste-abas)
 bool BarraPropria() { TemaTahoe(); return g_propria || ProvaAbas(); }  // (o Chrome de teste conta como ligado: as provas continuam)
 bool TemaGolden() { return TemaTahoe() && g_golden; }
@@ -1113,6 +1134,8 @@ void LerTema() {  // espera o disco
     g_tahoe = strstr(buf, "liquid_glass=1") != nullptr;
     g_golden = strstr(buf, "golden_gate=1") != nullptr;
     g_propria = strstr(buf, "barra_mac_propria=1") != nullptr;
+    g_verdeCheia = strstr(buf, "verde_tela_cheia=1") != nullptr;
+    g_chromeAbas = strstr(buf, "chrome_espaco_abas=0") == nullptr;
 }
 bool TemaTahoe(bool force) {
     static DWORD at;
@@ -1299,7 +1322,7 @@ bool TakenByShell(HWND h) { return GetPropW(h, L"ShellDialogoPorFora") != nullpt
 void UpdateShadow(Info* in) {
     if (in->transit) return;  // ampliando: nada em volta da janela escondida
     if (GetPropW(in->owner, L"MacJanelaPintando")) return;  // aparecendo: a sombra espera a janela pintar
-    if (TakenByShell(in->owner)) { if (in->shadow.wnd) ShowWindow(in->shadow.wnd, SW_HIDE); HideCorners(in); return; }
+    if (TakenByShell(in->owner) || NoutraMesa(in->owner)) { if (in->shadow.wnd) ShowWindow(in->shadow.wnd, SW_HIDE); HideCorners(in); return; }
     in->shadow.tahoe = TemaTahoe(); in->shadow.dark = Dark();  // Tahoe: sombra medida no macOS 26
     if (in->custom) { RECT f = FrameRect(in->owner); in->shadow.Update(in->active, &f); HideCorners(in); return; }  // rente à parte visível
     if (!in->rgn.cx) { in->shadow.Update(in->active); HideCorners(in); return; }
@@ -1370,6 +1393,27 @@ void ApplyRegion(Info* in) {
 
 void Insets(Info* in, int& l, int& t, int& rr, int& b);
 
+// Own bar: how tall the app's bar is above its content, in px from the top of the window. Chromium browsers have the page
+// in a child window (Chrome_RenderWidgetHostHWND) below the tabs and the toolbar: in full screen that bar hides above the
+// top edge, as Chrome does on the Mac with "Always Show Toolbar in Full Screen" off. Apps whose bar is part of the page
+// (Electron) or that have no such child give 0 and keep their bar on screen.
+int BarraDoApp(HWND h) {
+    struct Maior { RECT r{}; LONG area = 0; } maior;
+    EnumChildWindows(h, [](HWND c, LPARAM l) -> BOOL {
+        wchar_t cls[48] = {};
+        if (!IsWindowVisible(c) || !GetClassNameW(c, cls, 48) || wcscmp(cls, L"Chrome_RenderWidgetHostHWND")) return TRUE;
+        RECT r; GetWindowRect(c, &r);
+        LONG a = (r.right - r.left) * (r.bottom - r.top);
+        auto* m = (Maior*)l;
+        if (a > m->area) { m->area = a; m->r = r; }
+        return TRUE;
+    }, (LPARAM)&maior);
+    if (!maior.area) return 0;
+    RECT wr; GetWindowRect(h, &wr);
+    int cap = maior.r.top - wr.top;
+    return cap >= (int)(8 * Scale(h)) && cap <= (int)(260 * Scale(h)) ? cap : 0;
+}
+
 RECT ZoomRect(Info* in) {
     HWND h = in->owner;
     MONITORINFO mi{ sizeof(mi) };
@@ -1377,6 +1421,19 @@ RECT ZoomRect(Info* in) {
     // bordas invisíveis de redimensionar: ficam para fora da área, como numa janela maximizada
     int l, t, rr, b;
     Insets(in, l, t, rr, b);  // as mesmas bordas do recorte (com recorte o DWM informa 0)
+    if (Cheia(h) && in->custom) {  // own title bar (Chromium, Electron): the visible frame is the monitor; the app keeps its bar
+        int il, it, ir, ib;
+        Insets(in, il, it, ir, ib);
+        const RECT& m = mi.rcMonitor;
+        return { m.left - il, m.top - (in->cheiaCap ? in->cheiaCap : it) + in->cheiaDesce, m.right + ir, m.bottom + ib + in->cheiaDesce };
+    }
+    if (Cheia(h)) {  // full screen: the app's area covers the monitor and the title bar stays above the top edge (CheiaTick)
+        RECT wr, cr; GetWindowRect(h, &wr); GetClientRect(h, &cr);
+        POINT c{ 0, 0 }; ClientToScreen(h, &c);
+        const RECT& m = mi.rcMonitor;
+        return { m.left - (c.x - wr.left), m.top - (c.y - wr.top) + in->cheiaDesce, m.right + (wr.right - (c.x + cr.right)),
+                 m.bottom + (wr.bottom - (c.y + cr.bottom)) + in->cheiaDesce };
+    }
     RECT wa = mi.rcWork;
     return { wa.left - l, wa.top - t, wa.right + rr, wa.bottom + b };
 }
@@ -1460,7 +1517,7 @@ void ShowPreview(Info* in, RECT t) {
 // ampliado): vai para o tamanho normal, 3/4 da tela no meio. Ampliar fica com o botão verde.
 void FixOversize(Info* in) {
     HWND h = in->owner;
-    if (in->custom || in->zoomed || in->moving || IsZoomed(h) || IsIconic(h)) return;
+    if (in->custom || in->zoomed || in->tiled || in->filled || in->moving || IsZoomed(h) || IsIconic(h)) return;
     if (!(in->style & WS_THICKFRAME) || !(in->style & WS_MAXIMIZEBOX)) return;
     RECT wr; GetWindowRect(h, &wr);
     MONITORINFO mi{ sizeof(mi) };
@@ -1570,9 +1627,72 @@ void MoveAnimated(Info* in, RECT z) {
     }
 }
 
-void ToggleZoom(Info* in) {
+// Full screen by the green button: the title bar is above the top edge. With the pointer at the top edge for ~200 ms it
+// slides down (below the menu bar, when the Shell shows it there) and it slides back up ~400 ms after the pointer leaves
+// it, as on the Mac. Apps with their own bar keep it on screen; for them only the traffic lights come and go: the window
+// moves down by the menu bar, and while it does not cover the monitor the strip with the lights shows.
+const UINT_PTR CHEIA_TIMER = 0x4D4C;
+void CALLBACK CheiaTick(HWND h, UINT, UINT_PTR id, DWORD) {
+    DWORD_PTR ref = 0;
+    Info* in = GetWindowSubclass(h, OwnerProc, SUBCLASS_ID, &ref) ? (Info*)ref : nullptr;
+    if (!in || !in->zoomed || !Cheia(h)) { KillTimer(h, id); RemovePropW(h, L"MacJanelaCheiaDesce"); if (in) in->cheiaDesce = in->cheiaAlvo = 0, in->cheiaAt = 0; return; }
+    if (in->moving || in->transit || IsIconic(h)) return;
+    MONITORINFO mi{ sizeof(mi) };
+    POINT p;
+    if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi) || !GetCursorPos(&p)) return;
+    const RECT& m = mi.rcMonitor;
+    RECT wr; GetWindowRect(h, &wr);
+    POINT c{ 0, 0 }; ClientToScreen(h, &c);
+    float sc = Scale(h);
+    int cap = in->custom ? in->cheiaCap : c.y - wr.top, bar = 0, antes = in->cheiaAlvo;  // the title bar's height; the Shell's menu bar, when it is showing at the top of this monitor
+    if (HWND b = WindowFromPoint({ (m.left + m.right) / 2, m.top + 2 })) {
+        wchar_t cls[32] = {}; RECT br;
+        if (GetClassNameW(b, cls, 32) && !wcsncmp(cls, L"ShellBarra", 10) && GetWindowRect(b, &br)) bar = br.bottom - m.top;
+    }
+    bool aqui = GetForegroundWindow() == h && p.x >= m.left && p.x < m.right;
+    bool botao = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
+    DWORD now = GetTickCount() | 1;
+    if (!in->cheiaAlvo) {
+        if (!aqui || botao || p.y > m.top + 1) in->cheiaAt = 0;
+        else if (!in->cheiaAt) in->cheiaAt = now;
+        else if (now - in->cheiaAt >= 200) { in->cheiaAt = 0; in->cheiaAlvo = std::max(cap + bar, 1); }
+    } else if (botao || (aqui && p.y <= m.top + in->cheiaAlvo + (in->custom && !cap ? (int)(40 * sc) : 0) + (int)(12 * sc))) {
+        in->cheiaAt = 0;
+        in->cheiaAlvo = std::max(in->cheiaAlvo, cap + bar);  // the menu bar arrived after the title bar: make room for it
+    } else if (!in->cheiaAt) in->cheiaAt = now;
+    else if (now - in->cheiaAt >= 400) { in->cheiaAt = 0; in->cheiaAlvo = 0; }
+    // the Shell keeps its menu bar while the pointer is anywhere on what came down (menubar.cpp reads this)
+    if (in->cheiaAlvo != antes) SetPropW(h, L"MacJanelaCheiaDesce", (HANDLE)(INT_PTR)in->cheiaAlvo);
+    if (in->cheiaDesce == in->cheiaAlvo) return;
+    // slides: about a third of what is left every 15 ms (moving only, the app does not lay out again)
+    int falta = in->cheiaAlvo - in->cheiaDesce, passo = std::max(std::abs(falta) / 3, (int)std::ceil(2 * sc));
+    in->cheiaDesce = std::abs(falta) <= passo ? in->cheiaAlvo : in->cheiaDesce + (falta > 0 ? passo : -passo);
+    RECT z = ZoomRect(in);
+    SetWindowPos(h, nullptr, z.left, z.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    bool fim = in->cheiaDesce == in->cheiaAlvo;
+    SetTimer(h, id, fim ? 50 : 15, CheiaTick);
+    if (fim) { PlaceOverlay(in); UpdateShadow(in); }  // the lights' strip shows or hides with the window (it only follows a move)
+    if (in->custom && in->overlay) { in->fastUntil = GetTickCount() + 500; SetTimer(in->overlay, 1, 33, nullptr); }  // paints again: the lights come and go
+}
+
+bool Preencher(HWND h) {
+    static UINT msg = RegisterWindowMessageW(L"WacOSPreencherArea");
+    HWND shell = FindWindowW(L"ShellMensagens", nullptr);
+    if (shell && msg) return PostMessageW(shell, msg, (WPARAM)h, 0) != FALSE;
+    MONITORINFO mi{sizeof(mi)};
+    if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) return false;
+    static UINT fill = RegisterWindowMessageW(L"MacJanelaPreencher");
+    RECT r = mi.rcWork;
+    return fill && PostMessageW(h, fill, MAKEWPARAM(r.right,r.bottom), MAKELPARAM(r.left,r.top));
+}
+
+void ToggleZoom(Info* in, bool cheia = false) {
     HWND h = in->owner;
-    if (in->zoomed) {
+    in->cheiaDesce = in->cheiaAlvo = 0; in->cheiaAt = 0;
+    RemovePropW(h, L"MacJanelaCheiaDesce");
+    KillTimer(h, CHEIA_TIMER);
+    const bool ampliarParaCheia = cheia && in->zoomed && !Cheia(h);
+    if (in->zoomed && !ampliarParaCheia) {
         in->zoomed = false;
         RemovePropW(h, L"MacJanelaAmpliada");
         // o tamanho de antes não pode começar atrás da barra de menus (achado no teste do Rust: o Windows tinha gravado
@@ -1596,16 +1716,21 @@ void ToggleZoom(Info* in) {
         if (!(GetWindowLongW(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
             OffsetRect(&in->before, mi.rcWork.left - mi.rcMonitor.left, mi.rcWork.top - mi.rcMonitor.top);
         ShowWindow(h, SW_RESTORE);
-    } else GetWindowRect(h, &in->before);
+    } else if (!ampliarParaCheia && !in->tiled) GetWindowRect(h, &in->before);
+    in->tiled = false;
+    in->filled = false;
+    in->cheiaCap = cheia && in->custom ? BarraDoApp(h) : 0;  // (after the restore above: maximized, the bar sits lower)
+    SetPropW(h, L"MacJanelaAmpliada", (HANDLE)(INT_PTR)(cheia ? 2 : 1));  // o Shell sabe que Win+↓ deve desfazer (2: full screen, the Shell hides the menu bar and the Dock)
     RECT z = ZoomRect(in);
     if (preIns) {
         MONITORINFO mi{ sizeof(mi) };
         if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
-            z = { mi.rcWork.left - pl, mi.rcWork.top, mi.rcWork.right + pr, mi.rcWork.bottom + pb };
+            z = cheia ? RECT{ mi.rcMonitor.left - pl, mi.rcMonitor.top - in->cheiaCap, mi.rcMonitor.right + pr, mi.rcMonitor.bottom + pb }
+                      : RECT{ mi.rcWork.left - pl, mi.rcWork.top, mi.rcWork.right + pr, mi.rcWork.bottom + pb };
     }
     in->zoomed = true;
-    SetPropW(h, L"MacJanelaAmpliada", (HANDLE)1);  // o Shell sabe que Win+↓ deve desfazer
     MoveAnimated(in, z);
+    if (cheia) SetTimer(h, CHEIA_TIMER, 50, CheiaTick);
 }
 
 void SampleCaption(Info* in);
@@ -1819,7 +1944,7 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 DWORD agora = GetMessageTime();
                 bool duplo = agora - ultimo <= GetDoubleClickTime() && std::abs(sp.x - onde.x) <= GetSystemMetrics(SM_CXDOUBLECLK) && std::abs(sp.y - onde.y) <= GetSystemMetrics(SM_CYDOUBLECLK);
                 ultimo = duplo ? 0 : agora; onde = sp;
-                if (duplo) { if (in->style & WS_MAXIMIZEBOX) ShowWindow(in->owner, IsZoomed(in->owner) ? SW_RESTORE : SW_MAXIMIZE); return 0; }
+                if (duplo) { if (in->style & WS_MAXIMIZEBOX) Preencher(in->owner); return 0; }
                 // Nada de WM_NCLBUTTONDOWN no ponto do clique: o Chromium (Chrome, Discord e outros Electron) testa o ponto
                 // de novo e, por baixo da faixa da direita, estão os botões dele: o clique minimizava, ampliava ou fechava a
                 // janela (22/11/2026). Só arrasta se o ponteiro andar; um clique parado aqui não faz nada, como no Mac.
@@ -1848,8 +1973,10 @@ LRESULT CALLBACK OverlayProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (k >= 0 && k == in->press) {
             if (k == 0) PostMessageW(in->owner, WM_SYSCOMMAND, SC_CLOSE, 0);
             else if (k == 1 && (in->style & WS_MINIMIZEBOX)) ShowWindow(in->owner, SW_MINIMIZE);
-            else if (k == 2 && (in->style & WS_MAXIMIZEBOX) && in->custom) ShowWindow(in->owner, IsZoomed(in->owner) ? SW_RESTORE : SW_MAXIMIZE);  // (o Chromium ignora o SC_MAXIMIZE postado)
-            else if (k == 2 && (in->style & WS_MAXIMIZEBOX)) ToggleZoom(in);
+            else if (k == 2 && ((in->style & WS_MAXIMIZEBOX) || in->zoomed)) {
+                if (Cheia(in->owner) || (VerdeCheia() && GetAsyncKeyState(VK_MENU) >= 0)) ToggleZoom(in, true);
+                else Preencher(in->owner);
+            }
         }
         in->press = -1;
         return 0;
@@ -1884,7 +2011,9 @@ void KeepAbove(Info* in) {
 void PlaceOverlay(Info* in) {
     if (!in->overlay || in->transit) return;
     if (GetPropW(in->owner, L"MacJanelaPintando")) return;  // aparecendo: a barra espera a janela pintar
-    bool show = !(in->custom && in->recusa) && IsWindowVisible(in->owner) && !IsIconic(in->owner) && !Fullscreen(in->owner) && !controles::IsAlert(in->owner) && !TakenByShell(in->owner);
+    bool show = !(in->custom && in->recusa) && IsWindowVisible(in->owner) && !IsIconic(in->owner) && !controles::IsAlert(in->owner) && !TakenByShell(in->owner) &&
+                !NoutraMesa(in->owner) &&
+                (!Fullscreen(in->owner) || (in->custom && Cheia(in->owner)));  // (own bar in the green button's full screen: the app keeps its bar on screen, so the strip stays over its Windows buttons)
     // a faixa filha (dentro da janela do app) some e volta junto com a janela: minimizada, fica como está, e ao restaurar
     // já está lá (escondê-la e mostrá-la de novo depois fazia os botões do Windows piscarem)
     if (!show && in->filho && IsIconic(in->owner) && !(in->custom && in->recusa)) return;
@@ -2372,6 +2501,8 @@ static const GanchoChromium g_ganchos[] = {
     // Chrome 158.0.8127.37 (issue #170), medido sem o .pdb pela sessão do Rust (27/11/2026): a única função do chrome.dll
     // com os 16 bytes da 157 está em 0x3706430 e o único ponteiro para ela fica na tabela em 0x103506d8, slot 123
     { L"chrome.dll", 0x103506d8, 123, 0x3706430, { 0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10 } },
+    // Chrome 158.0.8127.38 x64 (stable): same slot, updated function address.
+    { L"chrome.dll", 0x103506d8, 123, 0x37064a0, { 0x48, 0x89, 0xd0, 0x0f, 0x57, 0xc0, 0x0f, 0x11, 0x42, 0x20, 0x0f, 0x11, 0x42, 0x10, 0x0f, 0x10 } },
 };
 using LayoutParamsFn = void* (__fastcall*)(void* self, void* out);
 static LayoutParamsFn g_lpOrig;
@@ -2409,6 +2540,8 @@ bool GanchoAbas(bool on) {
         g_lpSlot = nullptr;
         return false;
     }
+    TemaTahoe();
+    if (!g_chromeAbas && !ProvaAbas()) return false;
     if (g_lpSlot) return *g_lpSlot == (void*)&LayoutParamsHook;
     // PROVA (21/11/2026): só no Chrome de teste aberto com --wacos-teste-abas; o Chrome do usuário fica como está
     // (era só no Chrome de teste; desde a build-25 a barra própria inteira só liga com barra_mac_propria=1, e sem o
@@ -2520,7 +2653,9 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
         MoveAnimated(in, RECT{ wr.left, wr.top + dy, wr.right, wr.top + dy + nh });  // a foto desliza no compositor
         return 1;
     }
-    if (m == g_msgTile && g_msgTile) {
+    static const UINT fill = RegisterWindowMessageW(L"MacJanelaPreencher");
+    const bool preenchendo = fill && m == fill;
+    if ((m == g_msgTile && g_msgTile) || preenchendo) {
         // Retângulo visível pedido pelo Shell: l = esquerda/topo, w = direita/baixo (16 bits cada).
         RECT s = in->lastStart;  // do arrasto que acabou agora (Win+←/→ não arrasta: o retângulo de agora)
         if (s.right <= s.left || GetTickCount() - in->lastStartAt > 3000) GetWindowRect(h, &s);
@@ -2549,10 +2684,12 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
                 if (dx || dy) SetWindowPos(h, nullptr, now.left + dx, now.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
         }
-        in->tiled = true;
+        in->tiled = !preenchendo;
+        in->filled = preenchendo;
         UpdateShadow(in);
         return 1;
     }
+    if (m == g_msgZoom && g_msgZoom && w == 4) { UpdateShadow(in); PlaceOverlay(in); return 1; }  // the Shell: it went to, or came from, another virtual desktop
     if (m == g_msgZoom && g_msgZoom && w == 2) { FixOversize(in); return 1; }  // grande demais: ver FixOversize
     if (m == WM_PAINT && !in->custom && in->needColor) {  // o app acabou de desenhar: a cor já está na imagem dele
         LRESULT r = DefSubclassProc(h, m, w, l);
@@ -2563,11 +2700,19 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
     // de o Windows maximizar. Pelo caminho de baixo (WM_SIZE maximizado) a janela aparecia um quadro maximizada,
     // voltava ao tamanho de antes e só então animava: o "salto" do OBS no vídeo do Reddit (20/11/2026).
     if (m == WM_SYSCOMMAND && (w & 0xFFF0) == SC_MAXIMIZE && !in->custom && !IsZoomed(h) && !IsIconic(h) && (in->style & WS_MAXIMIZEBOX) && !in->zoomed && g_msgZoom) {
-        ToggleZoom(in);
+        Preencher(h);
         return 0;
     }
     if (m == g_msgZoom && g_msgZoom && in->custom) {  // barra própria: Win+↑/↓ do Shell maximiza de verdade (w = 0)
-        if (w == 0) ShowWindow(h, IsZoomed(h) ? SW_RESTORE : SW_MAXIMIZE);  // o Edge ignorava o WM_SYSCOMMAND postado (testado 21/11/2026)
+        if (w == 1 && in->zoomed && IsZoomed(h)) { in->zoomed = false; RemovePropW(h, L"MacJanelaAmpliada"); }  // the app maximized itself: no longer our full screen
+        else if (w == 3 || (w == 0 && in->zoomed)) {  // Ctrl+Win+F, or leaving the green button's full screen (Esc, Win+↓)
+            if (in->zoomed || (in->style & WS_MAXIMIZEBOX)) ToggleZoom(in, true);
+        }
+        else if (w == 0) ShowWindow(h, IsZoomed(h) ? SW_RESTORE : SW_MAXIMIZE);  // o Edge ignorava o WM_SYSCOMMAND postado (testado 21/11/2026)
+        return 1;
+    }
+    if (m == g_msgZoom && g_msgZoom && w == 3) {  // Ctrl+Win+F from the Shell (Control+Command+F on the Mac): full screen, or back
+        if (in->zoomed || (in->style & WS_MAXIMIZEBOX)) ToggleZoom(in, true);
         return 1;
     }
     if (m == g_msgZoom && g_msgZoom) {
@@ -2581,7 +2726,7 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
                              SWP_NOZORDER | SWP_NOACTIVATE);
             } else ToggleZoom(in);
         }
-        else if ((in->style & WS_MAXIMIZEBOX) || in->zoomed) ToggleZoom(in);
+        else if (w == 0 && ((in->style & WS_MAXIMIZEBOX) || in->zoomed)) ToggleZoom(in);
         return 1;
     }
     switch (m) {
@@ -2662,6 +2807,7 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
         return r;
     }
     case WM_ENTERSIZEMOVE:
+        in->filled = false;
         in->moving = true;
         GetWindowRect(h, &in->moveStart);
         if (in->custom || !PintaBarraNaFaixa(h)) HideCorners(in);  // a moldura atrasaria um quadro atrás da janela (a "linha" que a seguia); volta no fim
@@ -2741,7 +2887,11 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
         // Sem WS_MAXIMIZEBOX/WS_SYSMENU o Windows maximiza sobre o monitor inteiro (por baixo da barra de
         // menus e do Dock). Maximizado = área de trabalho, com a borda de redimensionar para fora, como sempre.
         LRESULT r = DefSubclassProc(h, m, w, l);
-        if (in->custom) return r;
+        if (in->custom) {
+            // full screen with the app's own bar above the top edge: the window is taller than the screen
+            if (in->cheiaCap && Cheia(h)) ((MINMAXINFO*)l)->ptMaxTrackSize.y = std::max<LONG>(((MINMAXINFO*)l)->ptMaxTrackSize.y, GetSystemMetrics(SM_CYVIRTUALSCREEN) + in->cheiaCap + 64);
+            return r;
+        }
         // issue #378: jogo/emulador que tira a barra de título e maximiza para a tela cheia sem borda: fica com o
         // monitor inteiro, como no Windows (limitado à área de trabalho, não chegava à tela cheia)
         if ((GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return r;
@@ -2754,11 +2904,14 @@ LRESULT CALLBACK OwnerProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_P
             RECT wa = mi.rcWork, mon = mi.rcMonitor;
             mm->ptMaxPosition = { wa.left - mon.left - bx, wa.top - mon.top - by };
             mm->ptMaxSize = { (wa.right - wa.left) + 2 * bx, (wa.bottom - wa.top) + 2 * by };
+            // full screen by the green button: the title bar is above the top edge, so the window is taller than the screen
+            // (the default limit is the screen plus the resize borders: the bottom stopped short of the edge)
+            if (Cheia(h)) mm->ptMaxTrackSize.y = std::max<LONG>(mm->ptMaxTrackSize.y, (mon.bottom - mon.top) + 2 * by + GetSystemMetricsForDpi(SM_CYCAPTION, dpi) + 64);
         }
         return r;
     }
     case WM_NCLBUTTONDBLCLK:  // sem o botão de maximizar do Windows: o duplo clique na barra continua maximizando
-        if (w == HTCAPTION && (in->style & WS_MAXIMIZEBOX) && !in->custom) { ToggleZoom(in); return 0; }  // (barra própria: o app maximiza; vira ampliar)
+        if (w == HTCAPTION && (in->style & WS_MAXIMIZEBOX) && Preencher(h)) return 0;  // (barra própria: o app maximiza; vira ampliar)
         break;
     case WM_NCRBUTTONUP:  // o menu do sistema (sem WS_SYSMENU) não abre mais no clique direito da barra
         break;

@@ -700,7 +700,7 @@ LRESULT CALLBACK Proc(HWND h, UINT message, WPARAM w, LPARAM l) {
         if (window) ApplyTheme(h);
         break;
     case WM_NCLBUTTONDBLCLK:
-        if (w == HTCAPTION) { ToggleZoom(h); return 0; }
+        if (w == HTCAPTION) { encaixe::Fill(h, shell::WorkAreaFor(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST))); return 0; }
         break;
     case WM_GETMINMAXINFO: {
         auto* info = reinterpret_cast<MINMAXINFO*>(l);

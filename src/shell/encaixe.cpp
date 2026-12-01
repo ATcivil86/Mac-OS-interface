@@ -319,6 +319,18 @@ void encaixe::Half(HWND h, bool right) {
     Apply(h, t, s);
 }
 
+void encaixe::Fill(HWND h, RECT target) {
+    if (!IsWindow(h) || IsRectEmpty(&target)) return;
+    if (GetPropW(h, L"MacJanela")) {
+        static UINT fill = RegisterWindowMessageW(L"MacJanelaPreencher");
+        if (fill && PostMessageW(h, fill, MAKEWPARAM((WORD)(short)target.right, (WORD)(short)target.bottom),
+                                MAKELPARAM((WORD)(short)target.left, (WORD)(short)target.top))) return;
+    }
+    g_before.erase(h);
+    g_tiled.erase(h);
+    Place(h, target);
+}
+
 void encaixe::Tile(HWND h, RECT target) {
     RECT start{};
     if (GetWindowRect(h, &start)) Apply(h, target, start);

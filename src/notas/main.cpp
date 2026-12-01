@@ -1750,7 +1750,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_NCHITTEST: return HitTestNC(h, l);
     case WM_NCLBUTTONDBLCLK:  // duplo clique na barra: a mesma animação do botão verde
-        if (w == HTCAPTION) { ampliacao::Alternar(h); return 0; }
+        if (w == HTCAPTION) { ampliacao::Alternar(h, false); return 0; }
         break;
     case WM_GETMINMAXINFO: ((MINMAXINFO*)l)->ptMinTrackSize = g_quick ? POINT{ (LONG)(300 * g_scale), (LONG)(220 * g_scale) } : POINT{ (LONG)(640 * g_scale), (LONG)(400 * g_scale) }; return 0;
     case WM_SIZE:

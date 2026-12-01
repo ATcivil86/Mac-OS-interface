@@ -602,7 +602,7 @@ void Unlock(const wchar_t* why) {
     Wipe(g_pw);
     g_menuOpen = false; g_msg.clear(); g_fails = 0; g_waitUntil = 0;
     g_phase = UNLOCKING; g_phaseAt = anim::Now();
-    if (!g_preview) { dock::SetFullscreen(false); menubar::SetFullscreen(false); }
+    if (!g_preview) { dock::SetFullscreen(false, {}); menubar::SetFullscreen(false, {}); }
     if (Mon* p = Primary()) ui::FrameClock(p->h, WM_BQ_FRAME, true);
     g_demo = false;
 }
@@ -932,7 +932,7 @@ void bloqueio::Lock() {
     Mon* p = Primary();
     if (!p || !p->h) { Log(L"bloqueio: erro criando a janela; usando o bloqueio do Windows"); for (auto& m : g_mons) FreeMon(m); g_mons.clear(); LockWindows(); return; }
     g_phase = LOCKING; g_phaseAt = g_caretAt = anim::Now();
-    if (!g_preview) { if (g_lockedEvent) SetEvent(g_lockedEvent); dock::SetFullscreen(true); menubar::SetFullscreen(true); }
+    if (!g_preview) { if (g_lockedEvent) SetEvent(g_lockedEvent); dock::SetFullscreen(true, {}); menubar::SetFullscreen(true, {}); }
     PaintAll();
     for (auto& m : g_mons) if (m.h) ShowWindow(m.h, m.primary ? SW_SHOW : SW_SHOWNOACTIVATE);
     Assert(true);

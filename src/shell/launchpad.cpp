@@ -14,7 +14,6 @@
 static ID2D1Bitmap* StyledBitmap(ID2D1RenderTarget* rt, UINT w, UINT h, const std::vector<BYTE>& px) {
     std::wstring st = ui::IconStyle();  // (StyleCheck, mais abaixo, solta os ícones quando o estilo ou a cor mudam)
     std::vector<BYTE> c = px;
-    dock::Cela(w, h, c);  // issue #45: o quadrado cinza do macOS 26, como no Dock
     if (st == L"padrao") return ui::Bitmap(rt, w, h, c);
     ui::StyleIcon(w, h, c, st);
     return ui::Bitmap(rt, w, h, c);
@@ -1115,8 +1114,10 @@ void launchpad::Toggle() {
     if (liquid::On() && !g_open) { spotlight::OpenMode(1); return; }
     Log(L"launchpad: Toggle (aberto=%d fechando=%d)", g_open ? 1 : 0, g_closing ? 1 : 0);
     if (g_open && !g_closing) { Close(); return; }
+    POINT cursor{};
+    GetCursorPos(&cursor);
     MONITORINFO mi{ sizeof(mi) };
-    GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi);
+    if (!GetMonitorInfoW(MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST), &mi)) return;
     RECT r = mi.rcMonitor;
     KillTimer(g_wnd, T_LP_CLOSE);  // abrindo de novo no meio do fechar
     g_comp = !liquid::On() && shell::Setting(L"launchpad_motor", L"composicao") == L"composicao" && CompInit();

@@ -69,9 +69,17 @@ struct Fly { HWND h; HTHUMBNAIL th; RECT src; D2D1_RECT_F from, to; double t0; }
 std::vector<Fly> g_fly;     // janelas indo para outra Mesa
 const double FLY_MS = 380;
 
-struct Desk { std::wstring name; };
+struct Desk { std::wstring name; HWND fullscreen = nullptr; };
 std::vector<Desk> g_desks;
 int g_cur = 0;
+int g_windowsDesks = 0;
+HWND g_activeSpace;
+ID2D1Bitmap* g_spaceIcon;
+HTHUMBNAIL g_spaceThumb;
+void ClearSpacePreview() {
+    if (g_spaceThumb) { DwmUnregisterThumbnail(g_spaceThumb); g_spaceThumb = nullptr; }
+    if (g_spaceIcon) { g_spaceIcon->Release(); g_spaceIcon = nullptr; }
+}
 std::wstring g_appId, g_appName;  // Exposé do app: só as janelas deste app (vazio = Mission Control)
 bool g_appNext;  // ToggleApp pediu: a abertura que vem é o Exposé do app
 // a faixa de Mesas (no Exposé do app ela não existe; no Leopard também não: o Exposé do 10.5 só espalha as janelas)
@@ -139,7 +147,26 @@ void LoadDesks() {
         }
     }
     if (g_desks.empty()) g_desks.push_back({ Tr(L"Mesa 1") });
+    g_windowsDesks = (int)g_desks.size();
+    ClearSpacePreview();
+    if (AppExpose() || shell::Setting(L"mc_spaces_tela_cheia", L"1") == L"0") return;
+    HWND window = shell::SpaceOn(MonitorFromRect(&g_mon, MONITOR_DEFAULTTONULL));
+    if (!window) return;
+    App* app = apps::OfWindow(window);
+    wchar_t title[128]{};
+    GetWindowTextW(window, title, ARRAYSIZE(title));
+    std::wstring name = app && !app->name.empty() ? app->name : title;
+    if (name.empty()) name = Tr(L"Tela Cheia");
+    g_desks.push_back({ name, window });
+    if (!IsIconic(window)) DwmRegisterThumbnail(g_wnd, window, &g_spaceThumb);
+    if (app) {
+        apps::EnsureIcon(*app, 96);
+        if (!app->icon.empty()) g_spaceIcon = ui::Bitmap(ui::Gpu(), app->iw, app->ih, app->icon);
+    }
 }
+
+int ActiveDesk() { return g_activeSpace && (int)g_desks.size() > g_windowsDesks && g_desks.back().fullscreen == g_activeSpace ? g_windowsDesks : g_cur; }
+bool CanCloseDesk(int i) { return i >= 0 && i < g_windowsDesks && g_windowsDesks > 1; }
 
 void Key(WORD vk, bool up) {
     INPUT in{}; in.type = INPUT_KEYBOARD; in.ki.wVk = vk; in.ki.dwExtraInfo = KEY_MARK;
@@ -165,6 +192,7 @@ bool Wanted(HWND h, IVirtualDesktopManager* vdm) {
     if (mesa::IsDeskClass(cls) || !wcscmp(cls, L"Shell_TrayWnd")) return false;
     BOOL on = TRUE;
     if (AppExpose()) return apps::ExposeId(h) == g_appId;
+    if ((int)g_desks.size() > g_windowsDesks && h == g_desks.back().fullscreen) return false;
     if (vdm && SUCCEEDED(vdm->IsWindowOnCurrentVirtualDesktop(h, &on)) && !on) return false;
     RECT r{};
     if (IsIconic(h)) {
@@ -351,13 +379,16 @@ void UpdateThumbs() {
 // ---- Barra de Mesas
 D2D1_RECT_F DeskLabelRect(int i, float sc) {  // barra fina: nomes centralizados
     float w = 0;
-    for (auto& d : g_desks) w += ui::TextWidth(g_tfDesk, d.name) + 28;
+    auto labelWidth = [&](const Desk& d) { return std::min(ui::TextWidth(g_tfDesk, d.name) + 24, std::max(32.f, (W() / sc - 144) / g_desks.size() - 4)); };
+    for (auto& d : g_desks) w += labelWidth(d) + 4;
     float x = W() / sc / 2 - w / 2;
-    for (int k = 0; k < i; k++) x += ui::TextWidth(g_tfDesk, g_desks[k].name) + 28;
-    return { x, 10, x + ui::TextWidth(g_tfDesk, g_desks[i].name) + 24, 38 };
+    for (int k = 0; k < i; k++) x += labelWidth(g_desks[k]) + 4;
+    return { x, 10, x + labelWidth(g_desks[i]), 38 };
 }
 D2D1_RECT_F DeskThumbRect(int i, float sc) {  // barra aberta: miniaturas das mesas
-    float tw = 180, th = tw * H() / W(), gap = 24;
+    float gap = std::min(24.f, 96.f / g_desks.size());
+    float tw = std::clamp((W() / sc - 144 - (g_desks.size() - 1) * gap) / g_desks.size(), 20.f, 180.f);
+    float th = std::min(130.f, tw * H() / W());
     float total = g_desks.size() * tw + (g_desks.size() - 1) * gap;
     float x = W() / sc / 2 - total / 2 + i * (tw + gap);
     return { x, 26, x + tw, 26 + th };
@@ -410,6 +441,16 @@ void Paint() {
     {
     // barra de Mesas
     float bar = BarNow();
+    if (g_spaceThumb) {
+        DWM_THUMBNAIL_PROPERTIES preview{};
+        preview.dwFlags = DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY;
+        auto tile = DeskThumbRect(g_windowsDesks, sc);
+        preview.rcDestination = { (LONG)((tile.left + 3) * sc), (LONG)((tile.top + 3) * sc),
+                                  (LONG)((tile.right - 3) * sc), (LONG)((tile.bottom - 3) * sc) };
+        preview.fVisible = bar > .5f && !g_closing;
+        preview.opacity = (BYTE)(255 * std::clamp(bar * 2 - 1, 0.f, 1.f));
+        DwmUpdateThumbnailProperties(g_spaceThumb, &preview);
+    }
     float bh = BarHeightPx(bar) / sc;
     br->SetColor(D2D1::ColorF(0, 0, 0, (0.10f + 0.12f * bar) * dim));
     dc->FillRectangle(D2D1::RectF(0, 0, Wd, bh), br);
@@ -421,7 +462,7 @@ void Paint() {
         float a = 1 - bar * 2;
         for (int i = 0; i < (int)g_desks.size(); i++) {
             D2D1_RECT_F r = DeskLabelRect(i, sc);
-            if (i == g_cur) { br->SetColor(D2D1::ColorF(1, 1, 1, 0.16f * a)); dc->FillRoundedRectangle(D2D1::RoundedRect(r, 7, 7), br); }
+            if (i == ActiveDesk()) { br->SetColor(D2D1::ColorF(1, 1, 1, 0.16f * a)); dc->FillRoundedRectangle(D2D1::RoundedRect(r, 7, 7), br); }
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f * a));
             dc->DrawTextW(g_desks[i].name.c_str(), (UINT32)g_desks[i].name.size(), g_tfDesk, r, br);
         }
@@ -434,7 +475,14 @@ void Paint() {
                 if (g_deskReady && !g_deskPx.empty()) { g_deskWall = ui::Bitmap(ui::Gpu(), g_deskW, g_deskH, g_deskPx); g_deskPx.clear(); g_deskPx.shrink_to_fit(); }
             }
             ID2D1Bitmap* deskBmp = g_deskWall ? g_deskWall : g_wall;
-            if (!deskBmp) {  // ainda carregando: caixa escura no lugar (nunca só o nome solto)
+            if (g_desks[i].fullscreen) {
+                br->SetColor(D2D1::ColorF(0.14f, 0.16f, 0.20f, a));
+                dc->FillRoundedRectangle(D2D1::RoundedRect(r, 6, 6), br);
+                float icon = std::min({ 48.f, (r.right - r.left) * .65f, (r.bottom - r.top) * .65f });
+                float x = (r.left + r.right - icon) / 2, y = (r.top + r.bottom - icon) / 2;
+                if (g_spaceIcon) dc->DrawBitmap(g_spaceIcon, D2D1::RectF(x, y, x + icon, y + icon), a, D2D1_INTERPOLATION_MODE_LINEAR);
+                deskBmp = nullptr;
+            } else if (!deskBmp) {  // ainda carregando: caixa escura no lugar (nunca só o nome solto)
                 br->SetColor(D2D1::ColorF(0.18f, 0.18f, 0.20f, 0.85f * a));
                 dc->FillRoundedRectangle(D2D1::RoundedRect(r, 6, 6), br);
             }
@@ -448,7 +496,7 @@ void Paint() {
                 dc->PopLayer();
                 l2->Release(); rg->Release(); f->Release();
             }
-            if (i == g_cur) {
+            if (i == ActiveDesk()) {
                 br->SetColor(D2D1::ColorF(0.04f, 0.52f, 1, a));
                 dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left - 2.5f, r.top - 2.5f, r.right + 2.5f, r.bottom + 2.5f), 8, 8), br, 3);
             }
@@ -456,7 +504,7 @@ void Paint() {
             dc->DrawTextW(g_desks[i].name.c_str(), (UINT32)g_desks[i].name.size(), g_tfDesk, D2D1::RectF(r.left - 20, r.bottom + 6, r.right + 20, r.bottom + 30), br);
         }
         // X da Mesa sob o mouse (só com mais de uma): círculo escuro com borda clara
-        if (g_hoverDesk >= 0 && g_hoverDesk < (int)g_desks.size() && g_desks.size() > 1 && !g_closing) {
+        if (CanCloseDesk(g_hoverDesk) && !g_closing) {
             D2D1_POINT_2F c = CloseCenter(g_hoverDesk, sc);
             br->SetColor(g_hoverX ? D2D1::ColorF(0.30f, 0.30f, 0.31f, a) : D2D1::ColorF(0.17f, 0.17f, 0.18f, 0.95f * a));
             dc->FillEllipse(D2D1::Ellipse(c, 11, 11), br);
@@ -813,6 +861,7 @@ void Finish() {
         shell::TrazPraFrente(g_pick);
     }
     g_pick = nullptr;
+    ClearSpacePreview();
     if (g_wall) { g_wall->Release(); g_wall = nullptr; }
 }
 
@@ -992,7 +1041,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             float sc = Sc();
             D2D1_POINT_2F d{ p.x / sc, p.y / sc };
             int hd = Bar() && g_barTo == 1 ? HitDesk(d, sc) : -1;
-            bool hx = hd >= 0 && OverClose(hd, d, sc);
+            bool hx = CanCloseDesk(hd) && OverClose(hd, d, sc);
             if (hd != g_hoverDesk || hx != g_hoverX) { g_hoverDesk = hd; g_hoverX = hx; Paint(); }
         }
         bool overBar = Bar() && p.y < BarHeightPx(g_barTo) + 4;
@@ -1016,7 +1065,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             g_drag = -1; g_dragging = false; g_dropDesk = -1;
             Win& w = g_wins[dw];
             D2D1_RECT_F now = w.to;
-            if (desk >= 0 && desk != g_cur && mesas::MoveWindow(w.h, desk)) {  // solta na outra Mesa: voa até a miniatura dela
+            if (desk >= 0 && desk < g_windowsDesks && desk != g_cur && mesas::MoveWindow(w.h, desk)) {  // solta na outra Mesa: voa até a miniatura dela
                 Log(L"mission control: \"%ls\" levada para a mesa %d", w.title.c_str(), desk + 1);
                 D2D1_RECT_F dr = DeskThumbRect(desk, sc);
                 float cx = (dr.left + dr.right) / 2 * sc, cy = (dr.top + dr.bottom) / 2 * sc;
@@ -1043,9 +1092,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else { Close(nullptr); WinCtrl('D'); }
             return 0;
         }
-        if (BarNow() >= 0.5f && g_desks.size() > 1)  // X: fecha a Mesa; as janelas dela vão para a vizinha
+        if (BarNow() >= 0.5f && g_windowsDesks > 1)  // X: fecha a Mesa; as janelas dela vão para a vizinha
             for (int i = 0; i < (int)g_desks.size(); i++)
-                if (OverClose(i, d, sc) && i == g_hoverDesk) {
+                if (CanCloseDesk(i) && OverClose(i, d, sc) && i == g_hoverDesk) {
                     bool cur = i == g_cur;
                     if (mesas::Remove(i)) {
                         Log(L"mission control: mesa %d fechada", i + 1);
@@ -1064,7 +1113,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 D2D1_RECT_F r = BarNow() < 0.5f ? DeskLabelRect(i, sc) : DeskThumbRect(i, sc);
                 r.bottom += BarNow() >= 0.5f ? 30 : 0;
                 if (d.x >= r.left && d.x < r.right && d.y >= r.top && d.y < r.bottom) {
+                    if (HWND space = g_desks[i].fullscreen) {
+                        Close(space);
+                        return 0;
+                    }
                     int delta = i - g_cur;
+                    if (i == g_cur && ActiveDesk() != g_cur && g_activeSpace && IsWindow(g_activeSpace) && !IsIconic(g_activeSpace))
+                        ShowWindowAsync(g_activeSpace, SW_SHOWMINNOACTIVE);
                     Close(nullptr);
                     if (delta && !mesas::Switch(i))  // direto para a mesa (sem passar pelas do meio)
                         for (int k = 0; k < std::abs(delta); k++) WinCtrl(delta > 0 ? VK_RIGHT : VK_LEFT);
@@ -1175,8 +1230,14 @@ void missioncontrol::Toggle() {
     if (!g_appNext) g_appId.clear();
     g_appNext = false;
     MONITORINFO mi{ sizeof(mi) };
-    GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi);
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    HWND foreground = GetForegroundWindow();
+    HMONITOR monitor = AppExpose() && foreground ? MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST)
+                                                 : MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+    GetMonitorInfoW(monitor, &mi);
     g_mon = mi.rcMonitor;
+    g_activeSpace = shell::ActiveSpaceOn(monitor);
     // papel de parede (o Mission Control mostra a mesa vazia por trás das janelas)
     wchar_t path[MAX_PATH] = {};
     SystemParametersInfoW(SPI_GETDESKWALLPAPER, MAX_PATH, path, 0);

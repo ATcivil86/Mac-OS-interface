@@ -24,6 +24,14 @@ struct ID3D11Device;
 
 void Log(const wchar_t* fmt, ...);
 
+struct TelaCheia {
+    HMONITOR monitor;
+    HWND janela;
+    bool space{};
+    bool revelaBordas{};
+    bool operator==(const TelaCheia&) const = default;
+};
+
 // ---- ui.cpp: Direct2D em DIB de 32 bits (alfa preservado), acrílico, fontes, desenhos comuns.
 // ---- anim.cpp: tempo de alta precisão e as curvas do macOS (para todas as animações do Shell)
 namespace anim {
@@ -253,7 +261,7 @@ bool Create(HINSTANCE hi);
 void Update();          // app ativo mudou, relógio, ícones
 HWND Hwnd();
 int Height();           // px
-void SetFullscreen(bool on, HMONITOR mon = nullptr, HWND janela = nullptr);  // app em tela cheia na frente: some (só no monitor dele; nullptr = todos). janela: the fullscreen window (nullptr = the foreground one)
+void SetFullscreen(bool locked, const std::vector<TelaCheia>& telas);
 int HeightOn(HMONITOR mon);  // px da barra naquele monitor (cada monitor tem a sua barra)
 int ReservedOn(HMONITOR mon);  // px que a barra ocupa no topo daquele monitor (0: secundário sem barra, barra_todos_monitores=0, ou barra embaixo)
 bool Embaixo();         // barra_embaixo: a barra está na linha do Dock (Dock embaixo no monitor principal, fora do Leopard)
@@ -325,6 +333,7 @@ void Start();
 void Stop();         // o encaixe do Windows volta como estava
 void Half(HWND h, bool right);  // Win+← / Win+→
 void Tile(HWND h, RECT target);
+void Fill(HWND h, RECT target);
 }
 namespace memoria {  // memoria.cpp: pressão de memória, soneca de apps (App Nap) e memória descartável, como no Mac
 void Start();
@@ -451,7 +460,7 @@ void SettingsChanged();                 // ajustes.txt mudou (explorer=0/1)
 bool TopColor(int barPx, float& r, float& g, float& b, bool baixo = false);
 // a imagem do papel de parede do monitor principal como a mesa desenhou (BGRA, opaca) e onde fica na tela. key muda
 // quando o papel de parede é refeito: com key igual ao que se passou, não copia nada e devolve true
-bool Papel(void*& key, int& w, int& h, RECT& tela, std::vector<BYTE>& px);
+bool Papel(void*& key, int& w, int& h, RECT& tela, std::vector<BYTE>& px, HMONITOR monitor = nullptr);
 bool Standalone();                      // sem Explorador agora (qualquer thread)
 bool PapelAnimado();                    // papel de parede animado atrás da mesa transparente (qualquer thread)
 void WallpaperNow(const std::wstring& path);  // o Ajustes escolheu este papel de parede: mostra já
@@ -611,9 +620,6 @@ void Start();
 }
 namespace dock {
 bool Create(HINSTANCE hi);
-// issue #45: no Tahoe e no Golden Gate, o ícone fora do formato do Mac vai para dentro do quadrado arredondado cinza
-// (dock_icones_cinza, como o macOS 26). O Dock, o Launchpad e o Spotlight usam a mesma.
-void Cela(UINT w, UINT h, std::vector<BYTE>& px);
 void Update();          // apps mudaram
 HWND Hwnd();
 HWND Fundo();  // o vidro, a janela mais de baixo do Dock
@@ -627,7 +633,7 @@ void OpenDownloadsStack();  // a pilha Downloads (testes: ShellAbrirPainel 15)
 void ReloadSettings();  // o Ajustes do Sistema mudou tamanho, ampliação...
 void ApplyTheme();      // claro/escuro mudou
 void IconsChanged(bool repaint = true);    // o pacote de ícones mudou (tema Sequoia/Tahoe): solta os ícones guardados
-void SetFullscreen(bool on, HMONITOR monitor = nullptr);
+void SetFullscreen(bool locked, const std::vector<TelaCheia>& telas);
 bool OnMonitor(HMONITOR monitor);
 int ReservedOn(HMONITOR monitor);
 void StopSecondary();
@@ -755,6 +761,8 @@ bool Hora12();
 // jogos e apps que leem os arquivos "ao lado" só abrem a partir da pasta deles (issue #38: DELTARUNE). Vazio se não é exe.
 std::wstring PastaDoApp(const std::wstring& alvo);
 RECT WorkAreaFor(HMONITOR mon);  // a área de trabalho que o Shell reserva (barra de menus em cima, Dock embaixo), px
+HWND SpaceOn(HMONITOR monitor);
+HWND ActiveSpaceOn(HMONITOR monitor);
 bool NaoIncomodar(HMONITOR mon);  // app em tela cheia nesse monitor (nullptr = qualquer um) ou Windows em "não incomodar"
 void Sound(const wchar_t* name);
 bool OpenCalculator(const std::wstring& target);  // alvo é a Calculadora do Windows: abre a nossa (Calculadora.exe)

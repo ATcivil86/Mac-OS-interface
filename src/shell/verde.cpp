@@ -310,8 +310,13 @@ void Executar(HWND target, int id) {
     LONG cx = a.left + (a.right - a.left) / 2, cy = a.top + (a.bottom - a.top) / 2;
     const LONG G = 0;  // sem vão (o Windows também encaixa colado)
     Log(L"menu verde: opção %d", id);
+    if (id != 40 && GetPropW(target, L"WacOSBarraPropria") && GetPropW(target, L"MacJanelaAmpliada") == (HANDLE)2) {
+        static UINT zoom = RegisterWindowMessageW(L"MacJanelaAmpliar");
+        DWORD_PTR saiu = 0;
+        if (!SendMessageTimeoutW(target, zoom, 3, 0, SMTO_ABORTIFHUNG, 300, &saiu) || !saiu) return;
+    }
     switch (id) {
-    case 1: Place(target, a); break;
+    case 1: encaixe::Fill(target, a); shell::TrazPraFrente(target); break;
     case 2: {
         RECT wr, v = Visible(target, wr);
         LONG w = std::min(v.right - v.left, a.right - a.left), hh = std::min(v.bottom - v.top, a.bottom - a.top);
@@ -353,7 +358,13 @@ void Executar(HWND target, int id) {
         SetForegroundWindow(target);
         break;
     }
-    case 40: ShowWindowAsync(target, SW_MAXIMIZE); SetForegroundWindow(target); break;
+    case 40:
+        if (GetPropW(target, L"MacJanela") || GetPropW(target, L"WacOSBarraPropria")) {
+            static UINT zoom = RegisterWindowMessageW(L"MacJanelaAmpliar");
+            if (zoom && GetPropW(target, L"MacJanelaAmpliada") != (HANDLE)2) PostMessageW(target, zoom, 3, 0);
+        } else ShowWindowAsync(target, SW_MAXIMIZE);
+        shell::TrazPraFrente(target);
+        break;
     case 41: Place(target, { mi.rcMonitor.left, a.top, cx, a.bottom }); break;      // Esquerda da Tela
     case 42: Place(target, { cx, a.top, mi.rcMonitor.right, a.bottom }); break;     // Direita da Tela
     }

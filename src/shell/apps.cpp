@@ -815,9 +815,23 @@ void apps::ReloadIcons() {
     notificacoes::IconsChanged();  // o ícone próprio vale também nas notificações (issue #8)
 }
 
+static bool PreferInstalledIcon(const App& a) {
+    std::wstring file = Norm(a.exe.substr(a.exe.find_last_of(L'\\') + 1));
+    std::wstring name = Norm(a.name);
+    for (auto exe : { L"winwordexe", L"excelexe", L"powerpntexe", L"outlookexe", L"olkexe", L"onenoteexe",
+                      L"mspubexe", L"msaccessexe", L"visioexe", L"winprojexe", L"spotifyexe" })
+        if (file == exe) return true;
+    for (auto app : { L"word", L"microsoftword", L"excel", L"microsoftexcel", L"powerpoint", L"microsoftpowerpoint",
+                      L"outlook", L"microsoftoutlook", L"onenote", L"microsoftonenote", L"publisher", L"microsoftpublisher",
+                      L"access", L"microsoftaccess", L"visio", L"microsoftvisio", L"microsoftproject", L"spotify" })
+        if (name == app) return true;
+    return false;
+}
+
 static std::wstring PackIconFor(const App& a) {
     // ícone escolhido pelo usuário (acima) vem antes de tudo
     if (std::wstring own = apps::CustomIcon(a.finder ? L"Finder" : a.name, a.finder ? L"" : (a.exe.empty() ? a.id : a.exe)); !own.empty()) return own;
+    if (PreferInstalledIcon(a)) return {};
     static std::map<std::wstring, std::wstring> pack;  // nome normalizado -> arquivo
     static int loaded = -1;  // tema com que a lista foi montada (Tahoe usa icones\tahoe antes do Sequoia)
     int tema = liquid::Leopard() ? 3 : liquid::Golden() ? 2 : liquid::On() ? 1 : 0;  // Golden Gate usa icones\goldengate antes do Tahoe; Leopard, icones\leopard antes do Sequoia
@@ -917,6 +931,10 @@ void apps::EnsureIcon(App& a, int px) {
     std::wstring png = PackIconFor(a);
     if (!png.empty() && ui::LoadPng(png, a.iw, a.ih, a.icon)) { a.mac = true; return; }
     if (a.finder) return;
+    if (PreferInstalledIcon(a) && !a.exe.empty() && ui::ShellImage(a.exe, px, a.iw, a.ih, a.icon, true)) {
+        ui::TrimToSquare(a.iw, a.ih, a.icon);
+        return;
+    }
     if (!ui::ShellImage(a.launch, px, a.iw, a.ih, a.icon, true))
         if (!ui::ShellImage(a.launch, px, a.iw, a.ih, a.icon, false) && !a.exe.empty())
             ui::ShellImage(a.exe, px, a.iw, a.ih, a.icon, true);

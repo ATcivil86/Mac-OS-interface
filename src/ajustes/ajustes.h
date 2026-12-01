@@ -30,6 +30,7 @@ struct Row {
     std::function<void()> click;                                           // Link/Button
     std::wstring button;                                                   // Button: texto do botão à direita
     float height = 0;                                                      // Custom: altura (pt); nas outras, > 0 fixa a altura
+    std::function<float(float)> measure;                                  // Custom: altura conforme a largura
     bool noLine = false;                                                   // sem a divisória em cima (continua a linha de cima)
     bool gg = false;                                                       // Slider/Popup no desenho do macOS 27 (Aparência)
     std::function<D2D1_COLOR_F(int)> dot;                                  // Popup do macOS 27: bolinha da opção (a < 0: degradê "automático")

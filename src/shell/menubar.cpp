@@ -1485,6 +1485,7 @@ void Render() {
     bool dark = ui::Dark();
     // sem fundo, ou no Tahoe (o vidro da barra é tão leve que o papel de parede aparece quase inteiro):
     // a cor do texto e dos ícones segue o papel de parede atrás
+    const bool fullscreen = GetPropW(bar, L"WacOSMenuEmTelaCheia") != nullptr;
     const bool bgOn0 = BarBackground();
     if (!bgOn0 || liquid::On()) dark = WallpaperTopDark(dark);
     const bool leo = liquid::Leopard();
@@ -1493,7 +1494,8 @@ void Render() {
     static IDWriteTextFormat* tfLeoB = ui::FormatFace(L"Lucida Sans Unicode", 14, DWRITE_FONT_WEIGHT_BOLD);
     IDWriteTextFormat* tfN = leo ? tfLeo : g_tf;
     IDWriteTextFormat* tfB = leo ? tfLeoB : g_tfBold;
-    if (leo) dark = false;  // Leopard: a barra é sempre clara, com texto preto (o 10.5 não tinha modo escuro)
+    if (fullscreen) dark = true;
+    else if (leo) dark = false;  // Leopard: a barra é sempre clara, com texto preto (o 10.5 não tinha modo escuro)
     // Menubar Image do macOS 26 (guia, seção 31: catálogos Aqua/DarkAqua): branco 90 % no escuro, preto 85 % no claro
     D2D1_COLOR_F fgc = dark ? D2D1::ColorF(1, 1, 1, liquid::On() ? 0.90f : 0.92f) : D2D1::ColorF(0, 0, 0, 0.85f);
     // Liquid Glass sem fundo: só branco ou preto, mais firmes. Antes puxava a cor do papel de parede saturada 3×
@@ -1504,9 +1506,10 @@ void Render() {
     D2D1_COLOR_F veil = dark ? D2D1::ColorF(0.06f, 0.06f, 0.07f, 0.18f) : D2D1::ColorF(1, 1, 1, 0.26f);
     if (liquid) veil.a = backdrop::Current().tinted ? veil.a : veil.a * 0.35f;
     if (!bgOn || leo) veil.a = 0;  // sem fundo (Tahoe): só o papel de parede atrás; Leopard: o degradê do Render é o fundo todo
+    if (fullscreen) veil = D2D1::ColorF(0, 0, 0, 1);
     rt->CreateSolidColorBrush(veil, &br);
     rt->FillRectangle(D2D1::RectF(0, 0, W, H), br);  // tinta leve por cima do acrílico
-    if (leo) {
+    if (leo && !fullscreen) {
         // Leopard: a barra de menus translúcida do 10.5 — branco leitoso que deixa o papel de parede passar um pouco,
         // um tom mais cinza embaixo, o fio de luz no alto e a linha escura embaixo (a "sombra" da barra)
         float px = 1 / sc;
@@ -1527,7 +1530,7 @@ void Render() {
         br->SetColor(D2D1::ColorF(0, 0, 0, 0.62f));
         rt->FillRectangle(D2D1::RectF(0, H - px, W, H), br);
     }
-    if (liquid && bgOn) {  // Liquid Glass: sem degradê branco; só um fio fraco embaixo, como no Tahoe
+    if (!fullscreen && liquid && bgOn) {  // Liquid Glass: sem degradê branco; só um fio fraco embaixo, como no Tahoe
         float px = 1 / sc;
         br->SetColor(D2D1::ColorF(1, 1, 1, dark ? 0.08f : 0.18f));
         rt->FillRectangle(D2D1::RectF(0, H - px, W, H), br);
@@ -2433,7 +2436,7 @@ LRESULT CALLBACK VidroProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 void SyncVidro(HWND bar) {
     auto it = g_vidro.find(bar);
     HWND v = it != g_vidro.end() ? it->second : nullptr;
-    if (!GlassBarOn() || !IsWindow(bar) || !IsWindowVisible(bar)) {
+    if (GetPropW(bar, L"WacOSMenuEmTelaCheia") || !GlassBarOn() || !IsWindow(bar) || !IsWindowVisible(bar)) {
         if (v && IsWindowVisible(v)) ShowWindow(v, SW_HIDE);
         g_vidroUlt[bar].ok = false;
         return;
@@ -2645,99 +2648,125 @@ void menubar::ApplyTheme() {
     InvalidateRect(g_bar, nullptr, FALSE);
     for (HWND b : g_extras) { BarGlass(b); InvalidateRect(b, nullptr, FALSE); }
 }
-static bool g_fsOn;
-static HMONITOR g_fsMon;
-// issue #53: em tela cheia, como no Mac ("Em Tela Cheia Somente"), a barra aparece com o ponteiro encostado no topo e
-// some quando ele sai. Nunca em jogo (classe de motor, programa de jogo ou Direct3D exclusivo: a barra por cima tirava
-// o jogo da tela cheia) nem com a tela travada. barra_tela_cheia=0 volta a escondê-la de vez.
-static bool g_fsRevela;
-// Ocultar e mostrar automaticamente (barra_ocultar=1, Ajustes > Central de Controle, como no Mac; issue #40): a barra não
-// reserva o topo (as janelas maximizadas vão até em cima) e só aparece com o ponteiro encostado no topo da tela; some
-// quando ele sai dela (e não há menu dela aberto). Com a barra na linha do Dock não vale.
-static bool g_revelada;
-// Barra de menus desligada (barra_desligada=1, issue #179): nunca aparece e não reserva o topo
+struct BarraTelaCheia {
+    HWND janela{};
+    bool revela{};
+};
+std::map<HMONITOR, BarraTelaCheia> g_barrasCheias;
+bool g_fsLocked;
+HMONITOR g_barraRevelada;
+
+// A barra de menus pode ser desligada sem alterar os outros painéis.
 static bool Desligada() { return shell::Setting(L"barra_desligada", L"0") == L"1"; }
-static bool Ocultar();
-static void BarraVolta() {
-    // opção desligada de novo: a barra volta. Só quando foi ela que escondeu (a barra também some por outros motivos,
-    // como a tela cheia e o ocultar automático, e esses cuidam da volta)
-    if (!g_desligouBarra) return;
-    g_desligouBarra = false;
-    if (IsWindowVisible(g_bar) || g_fsOn || Ocultar()) { shell::ApplyWorkArea(); return; }
-    ShowWindow(g_bar, SW_SHOWNOACTIVATE);
-    for (HWND b : g_extras) ShowWindow(b, SW_SHOWNOACTIVATE);
-    shell::ApplyWorkArea();
-}
 static bool Ocultar() { return shell::Setting(L"barra_ocultar", L"0") == L"1" && !menubar::Embaixo(); }
-static bool Escondida(HWND b, HMONITOR hm) {
-    if (Desligada()) return true;
-    if (g_fsOn && (!g_fsMon || g_fsMon == hm)) return !(g_fsRevela && g_revelada);
-    return Ocultar() && !g_revelada;
+static bool PodeRevelar(HMONITOR monitor) {
+    if (g_fsLocked) return false;
+    auto state = g_barrasCheias.find(monitor);
+    return state != g_barrasCheias.end() ? state->second.revela : Ocultar();
 }
-static void Revela(bool on) {
-    if (on == g_revelada) return;
-    g_revelada = on;
-    std::vector<HWND> all{ g_bar };
-    all.insert(all.end(), g_extras.begin(), g_extras.end());
+static bool Escondida(HWND, HMONITOR monitor) {
+    if (Desligada() || g_fsLocked) return true;
+    auto state = g_barrasCheias.find(monitor);
+    if (state != g_barrasCheias.end()) return !state->second.revela || g_barraRevelada != monitor;
+    return Ocultar() && g_barraRevelada != monitor;
+}
+static void AplicaVisibilidade() {
+    std::vector<HWND> changed;
+    auto add = [&](HWND bar) {
+        if (Escondida(bar, MonitorFromWindow(bar, MONITOR_DEFAULTTONULL)) == !!IsWindowVisible(bar)) changed.push_back(bar);
+    };
+    add(g_bar);
+    for (HWND bar : g_extras) add(bar);
+    if (changed.empty()) return;
     auto alheias = shell::AlheiasNoTopo();
-    for (HWND b : all) {
-        bool hide = Escondida(b, MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST));
-        if (hide == !IsWindowVisible(b)) continue;
-        ShowWindow(b, hide ? SW_HIDE : SW_SHOWNOACTIVATE);
-        if (!hide) SetWindowPos(b, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    for (HWND bar : changed) {
+        bool hide = Escondida(bar, MonitorFromWindow(bar, MONITOR_DEFAULTTONULL));
+        ShowWindow(bar, hide ? SW_HIDE : SW_SHOWNOACTIVATE);
+        if (!hide) SetWindowPos(bar, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
     shell::DevolveAlheias(alheias);
 }
-// ponteiro no topo de um monitor com barra por ~120 ms: mostra; fora dela (com folga) por ~400 ms: esconde
+static void BarraVolta() {
+    if (!g_desligouBarra) return;
+    g_desligouBarra = false;
+    AplicaVisibilidade();
+    shell::ApplyWorkArea();
+}
 static void TiqueOcultar() {
-    if (Desligada()) return;
-    if (!Ocultar() && !(g_fsOn && g_fsRevela)) { Revela(true); KillTimer(g_bar, 2); return; }
-    POINT pt; if (!GetCursorPos(&pt)) return;
-    HMONITOR hm = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi{ sizeof(mi) }; if (!GetMonitorInfoW(hm, &mi)) return;
-    bool temBarra = (mi.dwFlags & MONITORINFOF_PRIMARY) || !g_extras.empty();
-    static DWORD noTopo, fora;
-    DWORD agora = GetTickCount();
-    bool botao = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
-    if (!g_revelada) {
-        bool topo = temBarra && pt.y <= mi.rcMonitor.top + 1 && !botao && !(g_fsOn && !g_fsRevela && (!g_fsMon || g_fsMon == hm));
-        if (!topo) { noTopo = 0; return; }
-        if (!noTopo) noTopo = agora;
-        if (agora - noTopo >= 120) { noTopo = 0; fora = 0; Revela(true); }
+    if (Desligada() || g_fsLocked) return;
+    const bool autoHide = Ocultar();
+    if (!autoHide && std::none_of(g_barrasCheias.begin(), g_barrasCheias.end(), [](const auto& state) { return state.second.revela; })) {
+        g_barraRevelada = nullptr;
+        AplicaVisibilidade();
+        KillTimer(g_bar, 2);
         return;
     }
-    bool perto = pt.y <= mi.rcMonitor.top + menubar::HeightOn(hm) + 12 || g_open >= 0 || ctxmenu::IsOpen();
-    if (perto) { fora = 0; return; }
-    if (!fora) fora = agora;
-    if (agora - fora >= 400) { fora = 0; Revela(false); }
+    POINT pt{};
+    if (!GetCursorPos(&pt)) return;
+    HMONITOR hm = MonitorFromPoint(pt, MONITOR_DEFAULTTONULL);
+    MONITORINFO mi{ sizeof(mi) };
+    const bool valid = GetMonitorInfoW(hm, &mi) != FALSE;
+    static HMONITOR pending;
+    static DWORD noTopo, fora;
+    DWORD agora = GetTickCount();
+    if (g_barraRevelada) {
+        int desce = 0;
+        if (auto fs = g_barrasCheias.find(g_barraRevelada); fs != g_barrasCheias.end())
+            desce = (int)(INT_PTR)GetPropW(fs->second.janela, L"MacJanelaCheiaDesce");
+        const bool perto = valid && hm == g_barraRevelada &&
+            (pt.y <= mi.rcMonitor.top + std::max(menubar::HeightOn(hm), desce) + 12 || ctxmenu::IsOpen());
+        if (perto || (g_open >= 0 && g_openBar && MonitorFromWindow(g_openBar, MONITOR_DEFAULTTONULL) == g_barraRevelada)) {
+            fora = 0;
+            return;
+        }
+        if (!fora) fora = agora;
+        if (agora - fora < 400) return;
+        fora = 0;
+        g_barraRevelada = nullptr;
+        AplicaVisibilidade();
+    }
+    bool botao = GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0;
+    bool topo = valid && ((mi.dwFlags & MONITORINFOF_PRIMARY) || !g_extras.empty()) &&
+        PodeRevelar(hm) && pt.y <= mi.rcMonitor.top + 1 && !botao;
+    if (!topo) { pending = nullptr; return; }
+    if (pending != hm) { pending = hm; noTopo = agora; }
+    if (agora - noTopo >= 120) {
+        pending = nullptr;
+        g_barraRevelada = hm;
+        AplicaVisibilidade();
+    }
 }
-void menubar::SetFullscreen(bool on, HMONITOR mon, HWND janela) {
+void menubar::SetFullscreen(bool locked, const std::vector<TelaCheia>& telas) {
     if (!g_bar) return;
-    bool revela = false;
-    if (on && mon && !bloqueio::Active() && shell::Setting(L"barra_tela_cheia", L"1") == L"1") {
-        QUERY_USER_NOTIFICATION_STATE q{};
-        bool d3d = SUCCEEDED(SHQueryUserNotificationState(&q)) && q == QUERY_USER_NOTIFICATION_STATE::QUNS_RUNNING_D3D_FULL_SCREEN;
-        HWND fg = janela ? janela : GetForegroundWindow();  // the fullscreen app, even when another monitor has the focus (issue #126)
-        wchar_t cls[64] = {}, path[MAX_PATH] = {};
-        GetClassNameW(fg, cls, 64);
-        DWORD pid = 0; GetWindowThreadProcessId(fg, &pid);
-        if (HANDLE ph = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) { DWORD n = MAX_PATH; QueryFullProcessImageNameW(ph, 0, path, &n); CloseHandle(ph); }
-        revela = !d3d && !jogos::ClasseDeJogo(cls) && path[0] && !jogos::ProgramaDeJogo(path);
+    // Cache the application classification so foreground/location events don't reopen the same process.
+    static std::vector<TelaCheia> last;
+    static bool lastReveal;
+    const bool reveal = shell::Setting(L"barra_tela_cheia", L"1") == L"1";
+    if (last == telas && g_fsLocked == locked && lastReveal == reveal) return;
+    last = telas;
+    lastReveal = reveal;
+    g_fsLocked = locked;
+    auto previous = std::move(g_barrasCheias);
+    g_barrasCheias.clear();
+    for (const auto& tela : telas)
+        g_barrasCheias.emplace(tela.monitor, BarraTelaCheia{ tela.janela, reveal && tela.revelaBordas });
+    auto atualizarFundo = [&](HWND bar) {
+        bool cheia = g_barrasCheias.count(MonitorFromWindow(bar, MONITOR_DEFAULTTONULL)) != 0;
+        if (cheia == (GetPropW(bar, L"WacOSMenuEmTelaCheia") != nullptr)) return;
+        if (cheia) SetPropW(bar, L"WacOSMenuEmTelaCheia", (HANDLE)1);
+        else RemovePropW(bar, L"WacOSMenuEmTelaCheia");
+        SyncVidro(bar);
+        InvalidateRect(bar, nullptr, FALSE);
+    };
+    atualizarFundo(g_bar);
+    for (HWND bar : g_extras) atualizarFundo(bar);
+    if (auto current = g_barrasCheias.find(g_barraRevelada); current != g_barrasCheias.end()) {
+        auto before = previous.find(g_barraRevelada);
+        if (before == previous.end() || before->second.janela != current->second.janela) g_barraRevelada = nullptr;
     }
-    if (on && (!g_fsOn || g_fsMon != mon || revela != g_fsRevela)) g_revelada = false;  // entrou em tela cheia: começa escondida
-    if (!on && g_fsOn && !Ocultar()) g_revelada = true;
-    g_fsOn = on; g_fsMon = mon; g_fsRevela = revela;
-    if (revela) SetTimer(g_bar, 2, 50, nullptr);
-    std::vector<HWND> all{ g_bar };
-    all.insert(all.end(), g_extras.begin(), g_extras.end());
-    auto alheias = shell::AlheiasNoTopo();  // as "sempre por cima" de outros apps (issue #33) voltam por cima no fim
-    struct Fim { std::vector<HWND>& a; ~Fim() { shell::DevolveAlheias(a); } } fim{ alheias };
-    for (HWND b : all) {
-        bool hide = Escondida(b, MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST));  // só a barra do monitor em tela cheia
-        if (hide == !IsWindowVisible(b)) continue;
-        ShowWindow(b, hide ? SW_HIDE : SW_SHOWNOACTIVATE);
-        if (!hide) SetWindowPos(b, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
+    if (locked || !PodeRevelar(g_barraRevelada)) g_barraRevelada = nullptr;
+    if (!locked && (Ocultar() || !g_barrasCheias.empty())) SetTimer(g_bar, 2, 50, nullptr);
+    AplicaVisibilidade();
 }
 bool shell::Hora12() {
     std::wstring f = shell::Setting(L"relogio_formato", L"auto");
@@ -2863,12 +2892,10 @@ void menubar::Displays() {
         SetWindowPos(g_extras[i], HWND_TOPMOST, r.left, r.top, r.right - r.left, HeightOn(others[i].hm),
                      SWP_NOACTIVATE | (hide ? SWP_HIDEWINDOW : SWP_SHOWWINDOW));
     }
-    if (Ocultar()) { g_revelada = false; if (IsWindowVisible(g_bar)) ShowWindow(g_bar, SW_HIDE); for (HWND b : g_extras) ShowWindow(b, SW_HIDE); SetTimer(g_bar, 2, 50, nullptr); }
-    else {
-        KillTimer(g_bar, 2);
-        g_revelada = false;
-        if (!IsWindowVisible(g_bar) && !Escondida(g_bar, prim.hm)) ShowWindow(g_bar, SW_SHOWNOACTIVATE);
-    }
+    g_barraRevelada = nullptr;
+    AplicaVisibilidade();
+    if (Ocultar() || !g_barrasCheias.empty()) SetTimer(g_bar, 2, 50, nullptr);
+    else KillTimer(g_bar, 2);
     static size_t lastN = (size_t)-1;
     if (lastN != g_extras.size()) { lastN = g_extras.size(); Log(L"barra de menus: %zu monitor(es) a mais", lastN); }
     RenderAll();

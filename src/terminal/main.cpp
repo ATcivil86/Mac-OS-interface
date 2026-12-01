@@ -792,7 +792,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_NCHITTEST: return HitTestNC(h, l);
     case WM_NCLBUTTONDBLCLK:  // duplo clique na barra: a mesma animação do botão verde
-        if (w == HTCAPTION) { ampliacao::Alternar(h); return 0; }
+        if (w == HTCAPTION) { ampliacao::Alternar(h, false); return 0; }
         break;
     case WM_GETMINMAXINFO: { float sc = Scale(); ((MINMAXINFO*)l)->ptMinTrackSize = { (LONG)(320 * sc), (LONG)(160 * sc) }; return 0; }
     case WM_SIZE: if (g_rt) g_rt->Resize(D2D1::SizeU(LOWORD(l), HIWORD(l))); if (g_scr.cols) ApplySize(); Invalidate(); return 0;

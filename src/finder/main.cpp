@@ -1187,7 +1187,10 @@ static void Reload() {
     for (auto& e : g_items) if (e.sel) sel.insert(e.path);
     ReadFolder();
     std::unordered_set<std::wstring> keys;
-    for (auto& e : g_all) keys.insert(e.Key());
+    for (auto& e : g_all) {
+        std::wstring key = e.Key();
+        for (const wchar_t* suffix : { L"", L"|G", L"|I", L"|I|G" }) keys.insert(key + suffix);
+    }
     for (auto it = g_images.begin(); it != g_images.end();) {  // descarta miniaturas de arquivos que mudaram
         if (!keys.count(it->first)) { if (it->second) it->second->Release(); g_requested.erase(it->first); it = g_images.erase(it); }
         else ++it;
@@ -2921,15 +2924,14 @@ static void DrawEntryIcon(ID2D1DeviceContext* dc, const Entry& e, D2D1_RECT_F ir
             bool rem = GetDriveTypeW(e.path.c_str()) == DRIVE_REMOVABLE;
             if (DrawLeoPng(dc, rem ? L"side removivel" : L"side disco", ir)) return;
         }
-        if (!e.dir) { std::wstring n = LeoDocIcon(e.name); if (!n.empty() && DrawLeoPng(dc, n, ir)) return; }
+        if (!e.dir && !thumbs::OfficeDocument(e.path)) { std::wstring n = LeoDocIcon(e.name); if (!n.empty() && DrawLeoPng(dc, n, ir)) return; }
     }
     if (e.dir && e.path.size() == 3 && e.path[1] == L':') { DrawDrive(dc, ir, br); return; }
     if (e.dir && pastacor::Draw(dc, e.path, ir, g_tahoe)) return;  // cor e símbolo escolhidos (Personalizar Pasta)
     if (e.dir && !e.emblem && g_tahoe && pastacor::DrawColor(dc, tahoe::FolderColor(), ir, g_tahoe)) return;  // Aparência > Cor das pastas
     if (e.dir) { DrawFolder(dc, ir, e.emblem, br); return; }
-    if (!g_showThumbs && !IsAppFile(e)) { DrawDocument(dc, ir, e.name, br); return; }  // "Mostrar prévia do ícone" desligado
     float icon = ir.right - ir.left;
-    std::wstring key = e.Key();
+    std::wstring key = g_showThumbs || IsAppFile(e) ? e.Key() : e.Key() + L"|I";
     auto it = g_images.find(key);
     if (it != g_images.end() && it->second) {
         auto sz = it->second->GetPixelSize();
@@ -2944,7 +2946,7 @@ static void DrawEntryIcon(ID2D1DeviceContext* dc, const Entry& e, D2D1_RECT_F ir
         else DrawDocument(dc, ir, e.name, br);
     } else if (!g_requested.count(key)) {
         g_requested.insert(key);
-        thumbs::Request(g_gen, e.path, key, (int)std::lround(ThumbBucket() * g_scale));
+        thumbs::Request(g_gen, e.path, key, (int)std::lround(ThumbBucket() * g_scale), !g_showThumbs);
     }
 }
 
@@ -2957,7 +2959,8 @@ static void DrawBigIcon(ID2D1DeviceContext* dc, const Entry& e, D2D1_RECT_F box,
     if (e.dir && pastacor::Draw(dc, e.path, box, g_tahoe)) return;
     if (e.dir && !e.emblem && g_tahoe && pastacor::DrawColor(dc, tahoe::FolderColor(), box, g_tahoe)) return;
     if (e.dir) { DrawFolder(dc, box, e.emblem, br); return; }
-    std::wstring big = e.Key() + L"|G";
+    std::wstring key = g_showThumbs || IsAppFile(e) ? e.Key() : e.Key() + L"|I";
+    std::wstring big = key + L"|G";
     auto it = g_images.find(big);
     if (it != g_images.end() && it->second) {
         auto sz = it->second->GetPixelSize();
@@ -2969,10 +2972,10 @@ static void DrawBigIcon(ID2D1DeviceContext* dc, const Entry& e, D2D1_RECT_F box,
         return;
     }
     DrawEntryIcon(dc, e, box, br);  // enquanto não chega (ou se não houver miniatura)
-    bool doc = g_kinds.count(e.Key()) > 0 || g_kinds.count(big) > 0;
+    bool doc = g_kinds.count(key) > 0 || g_kinds.count(big) > 0;
     if (!doc && !g_requested.count(big)) {
         g_requested.insert(big);
-        thumbs::Request(g_gen, e.path, big, (int)std::lround(512 * g_scale));
+        thumbs::Request(g_gen, e.path, big, (int)std::lround(512 * g_scale), !g_showThumbs);
     }
 }
 
@@ -3856,7 +3859,7 @@ static std::wstring DefaultAppName(const Entry& e) {
 static void RunVerb(const char* verb);
 
 static ID2D1Bitmap* QlImage(const Entry& e) {  // miniatura grande, se já chegou (senão a pequena)
-    if (e.dir || !g_showThumbs || g_kinds.count(e.Key())) return nullptr;
+    if (e.dir || !g_showThumbs || g_kinds.count(e.Key()) || thumbs::OfficeDocument(e.path)) return nullptr;
     for (auto key : { e.Key() + L"|G", e.Key() }) {
         auto it = g_images.find(key);
         if (it != g_images.end() && it->second) return it->second;
@@ -6617,7 +6620,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_NCHITTEST: return HitTestNC(h, l);
     case WM_NCLBUTTONDBLCLK:  // duplo clique na barra: a mesma animação do botão verde
-        if (w == HTCAPTION) { ampliacao::Alternar(h); return 0; }
+        if (w == HTCAPTION) { ampliacao::Alternar(h, false); return 0; }
         break;
     case WM_NCLBUTTONDOWN:
         if (w == HTCAPTION) {  // no título: Cmd/Ctrl-clique abre o menu do caminho; clique sem arrastar também

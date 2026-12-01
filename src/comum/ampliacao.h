@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <dwmapi.h>
 #include <commctrl.h>
+#include <memory>
 #pragma comment(lib, "comctl32.lib")
 #pragma comment(lib, "dwmapi.lib")
 
@@ -36,9 +37,74 @@ inline void CALLBACK Foto(HWND h, UINT, UINT_PTR id, DWORD) {
     if (HWND s = FindWindowW(L"ShellMensagens", nullptr)) PostMessageW(s, msg, (WPARAM)h, 0);
 }
 
+// A janela guarda a posição de restauração no próprio processo, inclusive quando
+// estava maximizada. As propriedades públicas só sinalizam capacidade e estado.
+struct AntesDaTelaCheia {
+    WINDOWPLACEMENT pos{ sizeof(WINDOWPLACEMENT) };
+    LONG_PTR moldura{};
+};
+
+inline LRESULT CALLBACK Sub(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR);
+
+inline AntesDaTelaCheia* Estado(HWND h) {
+    DWORD_PTR ref = 0;
+    return GetWindowSubclass(h, Sub, SUBCLASS, &ref) ? reinterpret_cast<AntesDaTelaCheia*>(ref) : nullptr;
+}
+
+inline bool TelaCheia(HWND h, bool entrar) {
+    constexpr auto estado = L"MacJanelaAmpliada";
+    constexpr LONG_PTR frame = WS_CAPTION | WS_THICKFRAME;
+    constexpr UINT flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED;
+    auto* antes = Estado(h);
+    if (entrar == (antes != nullptr)) return true;
+    if (entrar) {
+        MONITORINFO mi{ sizeof(mi) };
+        auto novo = std::make_unique<AntesDaTelaCheia>();
+        if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi) ||
+            !GetWindowPlacement(h, &novo->pos)) return false;
+        novo->moldura = GetWindowLongPtrW(h, GWL_STYLE) & frame;
+        if (!SetWindowSubclass(h, Sub, SUBCLASS, reinterpret_cast<DWORD_PTR>(novo.get()))) return false;
+        if (!SetPropW(h, estado, (HANDLE)2)) { SetWindowSubclass(h, Sub, SUBCLASS, 0); return false; }
+        novo.release();
+        if (IsZoomed(h)) ShowWindow(h, SW_RESTORE);
+        SetWindowLongPtrW(h, GWL_STYLE, GetWindowLongPtrW(h, GWL_STYLE) & ~frame);
+        const RECT& r = mi.rcMonitor;
+        if (SetWindowPos(h, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, flags)) return true;
+        TelaCheia(h, false);
+        return false;
+    }
+    std::unique_ptr<AntesDaTelaCheia> guardar(antes);
+    SetWindowSubclass(h, Sub, SUBCLASS, 0);
+    RemovePropW(h, estado);
+    SetWindowLongPtrW(h, GWL_STYLE, (GetWindowLongPtrW(h, GWL_STYLE) & ~frame) | antes->moldura);
+    SetWindowPos(h, nullptr, 0, 0, 0, 0, flags | SWP_NOMOVE | SWP_NOSIZE);
+    return SetWindowPlacement(h, &antes->pos) != FALSE;
+}
+
+inline void Animar(HWND h, bool telaCheia, bool entrar);
+
 // recebe o "MacJanelaMostrar" do Shell sem precisar mexer no WndProc de cada app
 inline LRESULT CALLBACK Sub(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
     static UINT msg = RegisterWindowMessageW(L"MacJanelaMostrar");
+    static const UINT zoom = RegisterWindowMessageW(L"MacJanelaAmpliar");
+    bool cheia = Estado(h) != nullptr;
+    if (zoom && m == zoom && w == 3) {
+        Animar(h, true, !cheia);
+        return (Estado(h) != nullptr) != cheia;
+    }
+    if (cheia && m == WM_NCHITTEST) return HTCLIENT;
+    if (cheia && m == WM_DISPLAYCHANGE) {
+        MONITORINFO mi{ sizeof(mi) };
+        if (GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi))
+            SetWindowPos(h, nullptr, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right-mi.rcMonitor.left,
+                         mi.rcMonitor.bottom-mi.rcMonitor.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (m == WM_NCDESTROY) {
+        delete Estado(h);
+        RemoveWindowSubclass(h, Sub, SUBCLASS);
+        RemovePropW(h, L"WacOSBarraPropria");
+        if (cheia) RemovePropW(h, L"MacJanelaAmpliada");
+    }
     if (m == msg && msg) { Mostrar(h); return 1; }
     return DefSubclassProc(h, m, w, l);
 }
@@ -61,10 +127,31 @@ inline void Verde(HWND h, bool over) {
     else if (RemovePropW(h, L"MacVerdeEspera")) KillTimer(h, T_VERDE);
 }
 
-inline void Alternar(HWND h) {
+inline void Alternar(HWND h, bool botaoVerde = true) {
     Verde(h, false);  // clicou no verde antes do menu aparecer: só amplia
+    bool cheia = Estado(h) != nullptr;
+    if (cheia) { Animar(h, true, false); return; }
+    if (botaoVerde && GetKeyState(VK_MENU) >= 0 && GetPropW(h, L"WacOSBarraPropria")) {
+        static const UINT consulta = RegisterWindowMessageW(L"WacOSVerdeTelaCheia");
+        DWORD_PTR habilitada = 0;
+        HWND shell = FindWindowW(L"ShellMensagens", nullptr);
+        if (shell && consulta && SendMessageTimeoutW(shell, consulta, 0, 0, SMTO_ABORTIFHUNG, 200, &habilitada) &&
+            habilitada) { Animar(h, true, true); return; }
+    }
+    HWND shell = FindWindowW(L"ShellMensagens", nullptr);
+    static UINT preencher = RegisterWindowMessageW(L"WacOSPreencherArea");
+    if (shell && preencher) PostMessageW(shell, preencher, (WPARAM)h, 0);
+    else {
+        MONITORINFO mi{sizeof(mi)};
+        if (!GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mi)) return;
+        if (IsZoomed(h)) ShowWindow(h, SW_RESTORE);
+        const RECT& r = mi.rcWork;
+        SetWindowPos(h, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+inline void Animar(HWND h, bool telaCheia, bool entrar) {
     int cmd = IsZoomed(h) ? SW_RESTORE : SW_MAXIMIZE;
-    SetWindowSubclass(h, Sub, SUBCLASS, 0);
     BOOL noAnim = TRUE;  // sem a animação de maximizar do Windows por baixo da nossa (piscava no fim)
     DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &noAnim, sizeof(noAnim));
     RECT from = Visivel(h);
@@ -79,7 +166,8 @@ inline void Alternar(HWND h) {
         BOOL on = TRUE; DwmSetWindowAttribute(h, DWMWA_CLOAK, &on, sizeof(on));
         SetTimer(h, T_SAFETY, 1500, Seguranca);
     }
-    ShowWindow(h, cmd);
+    if (telaCheia) TelaCheia(h, entrar);
+    else ShowWindow(h, cmd);
     if (anim) {
         UpdateWindow(h);
         SetTimer(h, T_PHOTO, 40, Foto);  // o Shell só mede o retângulo novo
@@ -147,7 +235,10 @@ inline LRESULT CALLBACK SubAbrir(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, D
     if (m == WM_NCDESTROY) RemoveWindowSubclass(h, SubAbrir, SUB_ABRIR);
     return DefSubclassProc(h, m, w, l);
 }
-inline void Janela(HWND h) { if (h) SetWindowSubclass(h, SubAbrir, SUB_ABRIR, 0); }
+inline void Janela(HWND h) { if (h) {
+    SetWindowSubclass(h, SubAbrir, SUB_ABRIR, 0);
+    if (SetWindowSubclass(h, Sub, SUBCLASS, 0)) SetPropW(h, L"WacOSBarraPropria", (HANDLE)1);
+} }
 // Para os apps que se escondem até o primeiro quadro: no lugar de tirar o cloak. Abrindo animado, avisa o
 // Shell (que anima e depois mostra); senão, mostra já.
 inline void Revelar(HWND h) {

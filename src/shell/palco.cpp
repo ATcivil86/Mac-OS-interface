@@ -243,7 +243,7 @@ bool EstacionaUma(HWND h, HWND dono, RECT casa, POINT lugar) {
 }
 
 bool Estaciona(HWND h) {
-    if (g_vagas.count(h) || !IsWindow(h) || IsIconic(h)) return false;
+    if (g_vagas.count(h) || !IsWindow(h) || IsIconic(h) || GetPropW(h, L"MacJanelaAmpliada") == (HANDLE)2) return false;
     RECT r; GetWindowRect(h, &r);
     if (IsRectEmpty(&r) || !NaTela(r)) return false;  // já fora: a vaga viraria a casa e ela nunca voltaria
     RECT casa = NaMesa(r);
@@ -554,10 +554,14 @@ void CALLBACK NoObjeto(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG, DWORD, D
 }
 
 // ---------------------------------------------------------------- a faixa (o desenho de antes)
-std::map<HWND, HTHUMBNAIL> g_thumbs;
+struct Thumbnail {
+    HTHUMBNAIL handle{};
+    RECT destination{};
+};
+std::map<HWND, Thumbnail> g_thumbs;
 struct Tile { int grupo; HWND win; std::vector<App*> apps; D2D1_RECT_F thumb, icon; };
 std::vector<Tile> g_tiles;
-int g_hover = -1;
+HWND g_down;
 bool g_raised = false;  // trazida para a frente pela borda esquerda
 std::map<std::wstring, ID2D1Bitmap*> g_icons;
 
@@ -565,7 +569,7 @@ float Sc() { return ui::Scale(g_strip); }
 
 RECT AreaPrincipal() { MONITORINFO mi{ sizeof(mi) }; GetMonitorInfoW(Principal(), &mi); return mi.rcWork; }
 
-void ClearThumbs() { for (auto& [h, t] : g_thumbs) DwmUnregisterThumbnail(t); g_thumbs.clear(); }
+void ClearThumbs() { for (auto& [h, t] : g_thumbs) DwmUnregisterThumbnail(t.handle); g_thumbs.clear(); }
 
 void PlaceStrip() {  // logo acima da mesa: abaixo de todas as janelas dos apps
     RECT wa = AreaPrincipal();
@@ -579,7 +583,7 @@ void PlaceStrip() {  // logo acima da mesa: abaixo de todas as janelas dos apps
     // miniaturas) piscavam. Só mexe quando o retângulo, a visibilidade ou a ordem de fato mudaram.
     RECT cur{}; GetWindowRect(g_strip, &cur);
     bool mesmoRet = cur.left == wa.left && cur.top == wa.top && cur.right - cur.left == w && cur.bottom - cur.top == wa.bottom - wa.top;
-    bool ordemOk = after ? GetWindow(g_strip, GW_HWNDPREV) == after : true;
+    bool ordemOk = !desk || GetWindow(g_strip, GW_HWNDNEXT) == desk;
     if (mesmoRet && ordemOk && IsWindowVisible(g_strip)) return;
     SetWindowPos(g_strip, after ? after : HWND_BOTTOM, wa.left, wa.top, w, wa.bottom - wa.top, SWP_NOACTIVATE | SWP_SHOWWINDOW | (after ? 0 : SWP_NOZORDER));
 }
@@ -587,7 +591,8 @@ void PlaceStrip() {  // logo acima da mesa: abaixo de todas as janelas dos apps
 void Pinta() {
     if (!g_strip || !g_on) return;
     float sc = Sc();
-    RECT wr; GetWindowRect(g_strip, &wr);
+    if (!g_raised) PlaceStrip();
+    RECT wr; if (!GetWindowRect(g_strip, &wr)) return;
     int wpx = wr.right - wr.left, hpx = wr.bottom - wr.top;
     g_tiles.clear();
     for (int gi = 0; gi < (int)g_grupos.size() && (int)g_tiles.size() < MAX_TILES; gi++) {
@@ -608,27 +613,27 @@ void Pinta() {
         y += THUMB_H + GAP;
     }
     // miniaturas ao vivo (a janela estacionada continua viva fora da tela; o DWM desenha por cima da faixa)
-    std::map<HWND, HTHUMBNAIL> keep;
+    std::map<HWND, Thumbnail> keep;
     for (int i = 0; i < (int)g_tiles.size(); i++) {
         auto& t = g_tiles[i];
-        HTHUMBNAIL th = nullptr;
-        auto f = g_thumbs.find(t.win);
-        if (f != g_thumbs.end()) { th = f->second; g_thumbs.erase(f); }
-        else if (FAILED(DwmRegisterThumbnail(g_strip, t.win, &th))) th = nullptr;
-        if (!th) continue;
-        SIZE src{}; DwmQueryThumbnailSourceSize(th, &src);
+        Thumbnail thumb;
+        auto found = g_thumbs.find(t.win);
+        if (found != g_thumbs.end()) {
+            thumb = found->second;
+            g_thumbs.erase(found);
+        } else if (FAILED(DwmRegisterThumbnail(g_strip, t.win, &thumb.handle))) continue;
+        SIZE src{}; DwmQueryThumbnailSourceSize(thumb.handle, &src);
         float bw = t.thumb.right - t.thumb.left, bh = t.thumb.bottom - t.thumb.top;
         float k = src.cx > 0 && src.cy > 0 ? std::min(bw / src.cx, bh / src.cy) : 1;
         float w = src.cx > 0 ? src.cx * k : bw, h = src.cy > 0 ? src.cy * k : bh;
         float cx = t.thumb.left + bw / 2, cy = t.thumb.top + bh / 2;
-        float grow = i == g_hover ? 1.06f : 1.f;
-        w *= grow; h *= grow;
         DWM_THUMBNAIL_PROPERTIES tp{};
         tp.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY;
         tp.rcDestination = { (LONG)std::lround((cx - w / 2) * sc), (LONG)std::lround((cy - h / 2) * sc), (LONG)std::lround((cx + w / 2) * sc), (LONG)std::lround((cy + h / 2) * sc) };
         tp.fVisible = TRUE; tp.opacity = 255; tp.fSourceClientAreaOnly = FALSE;
-        DwmUpdateThumbnailProperties(th, &tp);
-        keep[t.win] = th;
+        if (!EqualRect(&tp.rcDestination, &thumb.destination) &&
+            SUCCEEDED(DwmUpdateThumbnailProperties(thumb.handle, &tp))) thumb.destination = tp.rcDestination;
+        keep.emplace(t.win, thumb);
     }
     ClearThumbs();
     g_thumbs = keep;
@@ -644,7 +649,6 @@ void Pinta() {
         }
     }
     ui::GpuEnd(g_s);
-    if (!g_raised) PlaceStrip();
 }
 
 int HitTile(LPARAM l) {
@@ -664,11 +668,18 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (w == T_LOGO) { KillTimer(h, T_LOGO); if (!g_raised) Atualiza(); }
         else if (w == T_REFRESH) { if (!g_raised) Atualiza(); else Persegue(); }
         else if (w == T_BORDA) {  // janela grande por cima da faixa: o mouse na borda esquerda traz a faixa (como no Mac)
-            POINT c; GetCursorPos(&c);
-            RECT wa = AreaPrincipal(), sr; GetWindowRect(h, &sr);
-            bool edge = c.x <= wa.left + 1 && c.y >= wa.top && c.y < wa.bottom && GetAsyncKeyState(VK_LBUTTON) >= 0;
+            POINT c{}; if (!GetCursorPos(&c)) return 0;
+            // A faixa não toma o foco. Fora dela, o Windows pode mandar o soltar só ao app que está no palco.
+            if (g_down && GetAsyncKeyState(VK_LBUTTON) >= 0) {
+                POINT local = c;
+                ScreenToClient(h, &local);
+                SendMessageW(h, WM_LBUTTONUP, GetAsyncKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0, MAKELPARAM(local.x, local.y));
+                return 0;
+            }
+            RECT wa = AreaPrincipal(), sr{}; GetWindowRect(h, &sr);
+            bool edge = c.x >= wa.left && c.x <= wa.left + 1 && c.y >= wa.top && c.y < wa.bottom && GetAsyncKeyState(VK_LBUTTON) >= 0;
             if (!g_raised && edge && !g_tiles.empty()) { g_raised = true; SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
-            else if (g_raised && !PtInRect(&sr, c)) { g_raised = false; SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); PlaceStrip(); }
+            else if (g_raised && !g_down && !PtInRect(&sr, c)) { g_raised = false; SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); PlaceStrip(); }
         }
         return 0;
     case WM_NCHITTEST: {
@@ -676,24 +687,39 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return HitTile(MAKELPARAM(p.x, p.y)) >= 0 ? HTCLIENT : HTTRANSPARENT;
     }
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
-    case WM_MOUSEMOVE: {
-        int i = HitTile(l);
-        if (i != g_hover) { g_hover = i; Pinta(); }
-        TRACKMOUSEEVENT t{ sizeof(t), TME_LEAVE, h, 0 }; TrackMouseEvent(&t);
+    case WM_LBUTTONDOWN: {
+        int tile = HitTile(l);
+        if (tile >= 0) { g_down = g_tiles[tile].win; SetCapture(h); }
         return 0;
     }
-    case WM_MOUSELEAVE: if (g_hover >= 0) { g_hover = -1; Pinta(); } return 0;
-    case WM_LBUTTONUP: {  // o cartão vai para o palco; com Shift, entra junto com o que já está (dois apps lado a lado)
-        int i = HitTile(l);
-        if (i < 0 || g_tiles[i].grupo >= (int)g_grupos.size()) return 0;
+    case WM_CAPTURECHANGED:
+        g_down = nullptr;
+        return 0;
+    case WM_LBUTTONUP: {
+        HWND window = g_down;
+        g_down = nullptr;
+        if (GetCapture() == h) ReleaseCapture();
+        if (!window) return 0;
+        auto tile = std::find_if(g_tiles.begin(), g_tiles.end(), [window](const Tile& t) { return t.win == window; });
+        if (tile == g_tiles.end() || tile->grupo >= (int)g_grupos.size()) return 0;
+        int i = (int)(tile - g_tiles.begin());
+        POINT cursor{};
+        if (!GetCursorPos(&cursor)) return 0;
+        RECT work = AreaPrincipal(), strip{};
+        GetWindowRect(h, &strip);
+        const bool ontoStage = PtInRect(&work, cursor) && cursor.x >= strip.right;
+        if (!ontoStage && HitTile(l) != i) return 0;
         Grupo g = g_grupos[g_tiles[i].grupo];
         std::vector<std::wstring> prox = g;
-        if (w & MK_SHIFT) { prox = g_palco; for (auto& a : g) if (!NoPalco(a)) prox.push_back(a); }
-        g_raised = false;
+        if (ontoStage || (w & MK_SHIFT)) { prox = g_palco; for (auto& a : g) if (!NoPalco(a)) prox.push_back(a); }
+        if (g_raised) {
+            g_raised = false;
+            SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         TrocaPalco(prox, g_tiles[i].win, true);
         return 0;
     }
-    case WM_DPICHANGED: case WM_DISPLAYCHANGE: Atualiza(); return 0;
+    case WM_DPICHANGED: case WM_DISPLAYCHANGE: SetTimer(h, T_LOGO, 120, nullptr); return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
@@ -725,6 +751,7 @@ void TurnOn() {
 void TurnOff() {
     if (!g_on) return;
     g_on = false;
+    g_down = nullptr;
     if (g_hookFrente) { UnhookWinEvent(g_hookFrente); g_hookFrente = nullptr; }
     if (g_hookObj) { UnhookWinEvent(g_hookObj); g_hookObj = nullptr; }
     ClearThumbs();

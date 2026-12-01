@@ -288,7 +288,8 @@ void aj::OpenUri(const std::wstring& uri) {
         if (arr) arr->Release();
         if (it) it->Release();
         if (am) am->Release();
-        if (ok) return;
+        if (!ok) MessageBoxW(g_hwnd, Tr(L"Não foi possível abrir este ajuste do Windows."), Tr(L"Ajustes do Sistema"), MB_OK | MB_ICONINFORMATION);
+        return;
     }
     ShellExecuteW(nullptr, L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
@@ -678,6 +679,7 @@ void UpdateSideVisible() {
 
 // ================= Layout do conteúdo
 float RowHeight(const aj::Row& r, float w) {
+    if (r.measure) return r.measure(w);
     if (r.kind == aj::Kind::Custom || r.height > 0) return r.height;
     float h = r.icon ? (Golden() ? 49.f : 42.f) : ROW_H;
     if (r.kind == aj::Kind::Slider && r.hasDef) h += 14;  // espaço para a marca "Padrão" embaixo do trilho
@@ -2148,7 +2150,7 @@ LRESULT CALLBACK WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case WM_NCHITTEST: return HitTestNC(h, l);
     case WM_NCLBUTTONDBLCLK:  // duplo clique na barra: a mesma animação do botão verde
-        if (w == HTCAPTION) { ampliacao::Alternar(h); return 0; }
+        if (w == HTCAPTION) { ampliacao::Alternar(h, false); return 0; }
         break;
     case WM_GETMINMAXINFO: {
         auto* mm = (MINMAXINFO*)l;

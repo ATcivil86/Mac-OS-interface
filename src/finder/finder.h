@@ -37,6 +37,7 @@ ID2D1Bitmap* BitmapFromTexture(IUnknown* texture);   // ID3D11Texture2D BGRA -> 
 // ---- thumbs.cpp: miniaturas e ícones (IShellItemImageFactory) em threads de fundo.
 namespace thumbs {
 enum Kind { KIND_IMAGE, KIND_DOCUMENT, KIND_FOLDER };  // documento sem miniatura / atalho para pasta
+bool OfficeDocument(const std::wstring& path);
 struct Result {
     UINT gen;
     std::wstring key;
@@ -46,7 +47,7 @@ struct Result {
 };
 void Start(HWND notify, UINT msg);  // resultados chegam como PostMessage(notify, msg, 0, Result*)
 void SetGeneration(UINT gen);       // descarta pedidos de pastas anteriores
-void Request(UINT gen, const std::wstring& path, const std::wstring& key, int px);
+void Request(UINT gen, const std::wstring& path, const std::wstring& key, int px, bool iconOnly = false);
 void Stop();
 }
 
