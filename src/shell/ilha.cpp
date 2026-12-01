@@ -200,7 +200,10 @@ HitId g_hoverHit = H_NONE; int g_hoverArg = -1;
 HitId g_pressHit = H_NONE; int g_pressArg = -1; POINT g_pressPt;
 double g_flashAt; int g_flashClip = -1;  // "Copiado" no item clicado
 
-float Sc() { return ui::Scale(g_wnd); }
+// ilha_tamanho (100 a 250 %): a ilha inteira maior (forma, textos, ícones e cliques), para ser notada de longe.
+// Tudo o que desenha e mede passa por Sc(), então basta multiplicar aqui (e no Place, que usa o DPI direto)
+float g_escala = 1;
+float Sc() { return ui::Scale(g_wnd) * g_escala; }
 D2D1_COLOR_F WHITE{ 1, 1, 1, 1 }, GRAY{ 1, 1, 1, 0.55f }, GRAY2{ 1, 1, 1, 0.35f };
 const D2D1_COLOR_F ORANGE{ 1.f, 0.62f, 0.04f, 1 }, GREEN{ 0.2f, 0.84f, 0.29f, 1 }, RED{ 1.f, 0.27f, 0.23f, 1 };
 
@@ -1052,7 +1055,8 @@ void Place() {
     UINT dpi = 96;
     if (HWND mb = menubar::Hwnd()) dpi = GetDpiForWindow(mb);
     float sc = dpi / 96.f;
-    g_barPt = std::max(18.f, menubar::HeightOn(mon) / sc);
+    g_barPt = std::max(18.f, menubar::HeightOn(mon) / sc);  // a altura da barra sem o tamanho da ilha
+    sc *= g_escala;
     int w = (int)std::lround(WMAX * sc), h = (int)std::lround(HMAX * sc);
     int x = mi.rcMonitor.left + (mi.rcMonitor.right - mi.rcMonitor.left - w) / 2, y = mi.rcMonitor.top;
     if (g_canto) {  // canto de baixo à direita da área de trabalho (acima da barra de menus se ela estiver embaixo)
@@ -2225,7 +2229,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 MONITORINFO mi{ sizeof(mi) };
                 GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi);
                 UINT dpi = 96; if (HWND mb = menubar::Hwnd()) dpi = GetDpiForWindow(mb);
-                float sc = dpi / 96.f;
+                float sc = dpi / 96.f * g_escala;
                 int cx = (mi.rcMonitor.left + mi.rcMonitor.right) / 2;
                 int half = (int)std::lround((NotchW() / 2 + 60) * sc), alto = (int)std::lround((NotchH() + 18) * sc);
                 perto = p.x >= cx - half && p.x <= cx + half && p.y >= mi.rcMonitor.top && p.y < mi.rcMonitor.top + alto;
@@ -2463,6 +2467,12 @@ void ilha::Reload() {
     g_auto = shell::Setting(L"ilha_auto_ocultar", L"0") == L"1";
     g_grande = shell::Setting(L"ilha_grande", L"0") == L"1";
     bool canto = shell::Setting(L"ilha_posicao", L"topo") == L"baixo_direita";
+    float escala = std::clamp((float)_wtof(shell::Setting(L"ilha_tamanho", L"100").c_str()), 100.f, 250.f) / 100.f;
+    if (std::fabs(escala - g_escala) > 0.001f) {  // outro tamanho: some e volta já no novo (janela e superfície refeitas)
+        g_escala = escala;
+        if (g_shown) { ShowWindow(g_wnd, SW_HIDE); if (g_back) ShowWindow(g_back, SW_HIDE); g_shown = false; g_rgn = {}; g_mode = M_HIDDEN; }
+        ClearSurface();
+    }
     if (canto != g_canto && g_shown) {  // mudou de lugar: some e volta no outro
         ShowWindow(g_wnd, SW_HIDE);
         if (g_back) ShowWindow(g_back, SW_HIDE);

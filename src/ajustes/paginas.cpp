@@ -1838,6 +1838,8 @@ Page IlhaDinamica() {
         ilha.push_back(Popup(L"Posição da ilha", { L"No topo, ao centro", L"Embaixo, à direita" },
                              [] { return Setting(L"ilha_posicao", L"topo") == L"baixo_direita" ? 1 : 0; },
                              [](int i) { SetSetting(L"ilha_posicao", i == 1 ? L"baixo_direita" : L"topo"); }));
+        // a ilha inteira maior (100 a 250 %): textos, ícones e notificações junto, para ser notada no canto da tela
+        ilha.push_back(Slider(L"Tamanho da ilha", 100, 250, [] { return NumSetting(L"ilha_tamanho", 100); }, SetNum(L"ilha_tamanho"), L"Normal", L"Muito grande"));
         if (Setting(L"ilha_estilo", L"notch") == L"notch") {  // só no estilo notch
             ilha.push_back(Toggle(L"Notch maior", on(L"ilha_grande", L"0"), set(L"ilha_grande")));
             ilha.push_back(Toggle(L"Esconder o notch até o ponteiro chegar perto", on(L"ilha_auto_ocultar", L"0"), set(L"ilha_auto_ocultar"),

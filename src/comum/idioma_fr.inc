@@ -1824,3 +1824,5 @@
 { L"Posição da ilha", L"Position de l’île" },
 { L"No topo, ao centro", L"En haut, au centre" },
 { L"Embaixo, à direita", L"En bas, à droite" },
+{ L"Tamanho da ilha", L"Taille de l’île" },
+{ L"Muito grande", L"Très grande" },

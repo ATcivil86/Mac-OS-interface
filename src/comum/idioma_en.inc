@@ -1838,3 +1838,5 @@
 { L"Posição da ilha", L"Island position" },
 { L"No topo, ao centro", L"Top center" },
 { L"Embaixo, à direita", L"Bottom right" },
+{ L"Tamanho da ilha", L"Island size" },
+{ L"Muito grande", L"Very large" },
