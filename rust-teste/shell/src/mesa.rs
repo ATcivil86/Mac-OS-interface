@@ -1023,7 +1023,9 @@ fn reload() {
             it.name = display_name(&path, &fname);
             it.path = path;
             if let Some(o) = old.get_mut(&it.key) {
-                (it.col, it.row, it.sel, it.loading) = (o.col, o.row, o.sel, o.loading);
+                // o deslocamento livre (Ordenar Por > Nenhum) vem junto: sem ele, o arrange via ox = oy = 0, achava a casa
+                // ocupada, mandava o ícone para a primeira livre (todos numa coluna, parecendo pilhas) e gravava assim
+                (it.col, it.row, it.ox, it.oy, it.sel, it.loading) = (o.col, o.row, o.ox, o.oy, o.sel, o.loading);
                 if o.mtime == it.mtime {
                     it.px = std::mem::take(&mut o.px);
                     (it.iw, it.ih) = (o.iw, o.ih);
@@ -3295,6 +3297,22 @@ fn tick() {
         create_desk();
     }
 }
+// A pasta mudou: relê já. Antes cada aviso (do vigia e do Shell, das duas mesas, LAST_WRITE repetido durante a cópia)
+// recomeçava um timer de 250 ms e o ícone só mudava de lugar depois que os avisos paravam. Agora o primeiro relê na
+// hora e os que vêm logo depois são juntados num só, 100 ms depois.
+static RELEU_AT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+unsafe fn reload_logo(h: HWND) {
+    let now = GetTickCount();
+    if now.wrapping_sub(RELEU_AT.load(Ordering::Relaxed)) > 300 {
+        RELEU_AT.store(now, Ordering::Relaxed);
+        let _ = KillTimer(h, 2);
+        if desk_exists() {
+            reload();
+        }
+    } else {
+        SetTimer(h, 2, 100, None);
+    }
+}
 unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
     let st = s();
     match m {
@@ -3303,6 +3321,7 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
                 1 => tick(),
                 2 => {
                     let _ = KillTimer(h, 2);
+                    RELEU_AT.store(GetTickCount(), Ordering::Relaxed);
                     if desk_exists() {
                         reload();
                     }
@@ -3325,7 +3344,7 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
             return LRESULT(0);
         }
         WM_MS_CHANGED => {
-            SetTimer(h, 2, 250, None);
+            reload_logo(h);
             return LRESULT(0);
         }
         WM_MS_SHN => {
@@ -3340,7 +3359,7 @@ unsafe extern "system" fn ctl_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LR
                 queue_icons();
                 redraw();
             }
-            SetTimer(h, 2, 250, None);
+            reload_logo(h);
             return LRESULT(0);
         }
         WM_MS_ICONS => {
