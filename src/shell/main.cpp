@@ -656,7 +656,9 @@ void shell::Abrir(const wchar_t* verb, const wchar_t* file, const wchar_t* args,
     std::wstring v = verb ? verb : L"", f = file, a = args ? args : L"", d = dir ? dir : L"";
     if (d.empty() && f.size() > 4 && !_wcsicmp(f.c_str() + f.size() - 4, L".exe")) d = shell::PastaDoApp(f);  // a pasta do programa (issue #38)
     bool temVerbo = verb != nullptr;
-    std::thread([v, f, a, d, show, temVerbo] {
+    bool ajusteWin = f.size() > 12 && !_wcsnicmp(f.c_str(), L"ms-settings:", 12);
+    std::thread([v, f, a, d, show, temVerbo, ajusteWin] {
+        if (ajusteWin && a.empty()) { mesa::AbrirAjusteWindows(f); return; }  // sem o Explorador o Ajustes do Windows não abre (0x80040900)
         HRESULT ci = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         SHELLEXECUTEINFOW se{ sizeof(se) };
         se.fMask = SEE_MASK_NOASYNC;
@@ -1308,6 +1310,15 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == jAbrir && jAbrir) { abrir::Open((HWND)w, (HWND)l); return 0; }
     static UINT jFechar = RegisterWindowMessageW(L"ShellJanelaFechar");  // WacOSWindow.dll: a janela vai sumir agora
     if (m == jFechar && jFechar) return ampliar::Fechar((HWND)w, l) ? 1 : 0;
+    if (m == WM_COPYDATA && l && ((COPYDATASTRUCT*)l)->dwData == 0x5453534D /*'MSST'*/) {  // Ajustes do Sistema: abrir uma página ms-settings:
+        auto* cd = (COPYDATASTRUCT*)l;
+        std::wstring uri(cd->lpData ? (const wchar_t*)cd->lpData : L"", cd->cbData / sizeof(wchar_t));
+        while (!uri.empty() && !uri.back()) uri.pop_back();
+        if (uri.size() <= 12 || _wcsnicmp(uri.c_str(), L"ms-settings:", 12) || uri.size() > 512) return FALSE;
+        if (w) { DWORD pid = 0; GetWindowThreadProcessId((HWND)w, &pid); if (pid) AllowSetForegroundWindow(pid); }
+        shell::Abrir(L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL);  // espera o Explorador se ele estiver fechado
+        return TRUE;
+    }
     if (m == WM_COPYDATA && l) {  // o Ajustes do Sistema manda "chave=valor": o Shell grava no arquivo que ele mesmo lê
         // (o Ajustes pode estar num contêiner que desvia o %APPDATA% dele para outra cópia do ajustes.txt)
         auto* cd = (COPYDATASTRUCT*)l;

@@ -73,6 +73,7 @@ bool LerMedidas() {
 std::atomic<bool> g_standalone;  // explorer fechado por nós, a mesa é o shell
 // App da Loja antigo (UWP) pediu o Explorador (mesa::NeedExplorer): o modo sem Explorador fica suspenso
 std::atomic<bool> g_uwpWant;
+std::atomic<int> g_ajustesPendentes{ 0 };  // mesa::AbrirAjusteWindows em andamento: o Explorador emprestado não sai
 std::mutex g_uwpMx;
 std::wstring g_uwpPending;   // app para abrir de novo quando o Explorador estiver pronto
 DWORD g_uwpIdleSince;        // desde quando não há app da Loja aberto
@@ -1947,6 +1948,12 @@ void Tick() {
             else if (key != lastWall) { lastWall = key; Log(L"mesa: papel de parede mudou; recarregando"); LoadWallpapers(); }
         }
     }
+    // Explorador aberto com uma janela da Loja/Ajustes do Windows na tela (aberta por qualquer caminho, ou ao voltar de
+    // explorer=fundo para 0): fechar o Explorador agora derrubaria a janela. Ele fica emprestado até ela fechar.
+    if (want0 && !g_fundo && ex && !g_uwpWant && !g_closeAskedAt && AnyUwpWindow()) {
+        g_uwpWant = true;
+        Log(L"mesa: janela da Loja/Ajustes do Windows aberta; o Explorador fica até ela fechar");
+    }
     if (g_uwpWant) {  // app da Loja antigo aberto: o Explorador fica (escondido; a barra dele o Shell esconde)
         want0 = false;
         if (ex && ProcessAgeSec(PidOf(ex)) > 3) {
@@ -1954,7 +1961,7 @@ void Tick() {
             { std::lock_guard<std::mutex> lk(g_uwpMx); p.swap(g_uwpPending); }
             if (!p.empty()) { Log(L"mesa: Explorador pronto; abrindo de novo %ls", p.c_str()); apps::ActivatePackaged(L"shell:AppsFolder\\" + p); }
             if (ProcessAgeSec(PidOf(ex)) > 20) {
-                if (AnyUwpWindow()) g_uwpIdleSince = 0;
+                if (AnyUwpWindow() || g_ajustesPendentes > 0) g_uwpIdleSince = 0;  // Ajustes do Windows ainda abrindo: fica
                 else if (!g_uwpIdleSince) g_uwpIdleSince = now;
                 else if (now - g_uwpIdleSince > 15000) {
                     g_uwpWant = false; g_uwpIdleSince = 0; g_closeTries = 0; g_closeAskedAt = 0;
@@ -2003,7 +2010,7 @@ void Tick() {
     // explorer=1 (ou desistimos): o Explorador é a mesa
     if (ex) {
         if (g_standalone) LeaveShell();
-        if (g_fundo) {  // Explorador no fundo: a nossa mesa por cima da dele (a barra dele o Shell esconde)
+        if (g_fundo || g_uwpWant) {  // Explorador no fundo (ou só emprestado à Loja/Ajustes): a nossa mesa por cima da dele (a barra dele o Shell esconde)
             if (!DeskExists()) { CreateDesk(); Log(L"mesa: Explorador no fundo; a mesa do Shell fica por cima da dele"); }
             HWND ed = TopExplorerDesk();
             Mon* p = Primary();
@@ -2022,8 +2029,10 @@ void Tick() {
     }
     if (g_standalone) {  // estava sem o Explorador e o ajuste voltou para 1: devolve a mesa a ele
         LeaveShell();
+        // emprestado (Loja/Ajustes do Windows) também: a nossa mesa sai enquanto ele nasce (com ela na tela o Explorador
+        // subia pela metade e o Ajustes do Windows não abria; 25/11/2026) e volta por cima dele logo depois (ramo acima)
         DestroyDesk();
-        StartExplorer(L"ajuste explorer=1", true);
+        StartExplorer(g_uwpWant ? L"emprestado para a Loja/Ajustes do Windows" : L"ajuste explorer=1", true);
         g_weClosed = false;
         return;
     }
@@ -2259,8 +2268,68 @@ void mesa::WallpaperNow(const std::wstring& path) {
 }
 
 void mesa::NeedExplorer(const std::wstring& aumid) {
-    { std::lock_guard<std::mutex> lk(g_uwpMx); g_uwpPending = aumid; }
-    if (!g_uwpWant.exchange(true)) Log(L"mesa: %ls precisa do Explorador; abrindo ele escondido", aumid.c_str());
+    { std::lock_guard<std::mutex> lk(g_uwpMx); if (!aumid.empty()) g_uwpPending = aumid; }
+    if (!g_uwpWant.exchange(true)) Log(L"mesa: %ls precisa do Explorador; abrindo ele escondido", aumid.empty() ? L"(ajuste do Windows)" : aumid.c_str());
+}
+
+// Páginas do Ajustes do Windows (ms-settings:) sem o Explorador: o ativador responde 0x80040900 ("não encontrado")
+// porque quem hospeda a janela dele é o explorer.exe. Chama de uma thread (espera): abre o Explorador escondido (o
+// mesmo caminho dos apps da Loja, que o fecha de novo 15 s depois da última janela da Loja fechar) e espera ele
+// ficar pronto. true = pode abrir.
+bool mesa::PrepararAjustesWindows() {
+    if (!Standalone() && ExplorerProgman() && ProcessAgeSec(PidOf(ExplorerProgman())) > 10) return true;
+    NeedExplorer(L"");
+    // Pronto = ele já é a mesa há uns segundos (o twinui, que cria a moldura dos apps da Loja, sobe depois). Com 1,5 s o
+    // Ajustes abria sem janela ou dava "o app não iniciou no tempo necessário"; com 20 s (explorer=fundo) abriu na hora.
+    // A barra de tarefas dele não serve de sinal: com a bandeja do Shell aberta ela nunca aparece.
+    for (int i = 0; i < 100; i++) {  // até 25 s
+        HWND ex = ExplorerProgman();
+        if (ex && ProcessAgeSec(PidOf(ex)) > 10) return true;
+        Sleep(250);
+    }
+    Log(L"mesa: o Explorador não ficou pronto para o Ajustes do Windows em 25 s");
+    return false;
+}
+
+// Abre uma página do Ajustes do Windows (ms-settings:...) com o Explorador pronto e, se o Windows ainda recusar, tenta
+// de novo em silêncio (sem a caixa de erro "ms-settings:..." do Windows) antes de desistir. Chamar fora da interface.
+bool mesa::AbrirAjusteWindows(const std::wstring& uri) {
+    struct Pendente { Pendente() { ++g_ajustesPendentes; } ~Pendente() { --g_ajustesPendentes; } } pendente;
+    PrepararAjustesWindows();
+    HRESULT ci = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    BOOL ok = FALSE;
+    DWORD err = 0;
+    bool semJanelaJaTratado = false;
+    for (int i = 0; i < 5 && !ok; i++) {
+        if (i) Sleep(2500);
+        SHELLEXECUTEINFOW se{ sizeof(se) };
+        se.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        se.lpFile = uri.c_str();
+        se.nShow = SW_SHOWNORMAL;
+        AllowSetForegroundWindow(ASFW_ANY);
+        ok = ShellExecuteExW(&se);
+        err = ok ? 0 : GetLastError();
+        Log(L"mesa: Ajustes do Windows %ls, tentativa %d: %ls (%lu)", uri.c_str(), i + 1, ok ? L"abriu" : L"recusou", err);
+        if (!ok) continue;
+        // "abriu" sem janela: o SystemSettings.exe ficou vivo sem moldura (aberto cedo demais). Fecha ele e tenta outra vez.
+        bool janela = false;
+        for (int t = 0; t < 40 && !janela; t++) { janela = AnyUwpWindow(); if (!janela) Sleep(250); }
+        if (janela || semJanelaJaTratado) break;
+        semJanelaJaTratado = true;
+        Log(L"mesa: o Ajustes do Windows abriu sem janela; fechando e tentando de novo");
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        PROCESSENTRY32W pe{ sizeof(pe) };
+        if (snap != INVALID_HANDLE_VALUE) {
+            for (BOOL m = Process32FirstW(snap, &pe); m; m = Process32NextW(snap, &pe))
+                if (!_wcsicmp(pe.szExeFile, L"SystemSettings.exe"))
+                    if (HANDLE hp = OpenProcess(PROCESS_TERMINATE, FALSE, pe.th32ProcessID)) { TerminateProcess(hp, 1); CloseHandle(hp); }
+            CloseHandle(snap);
+        }
+        ok = FALSE;
+    }
+    if (!ok) MessageBeep(MB_ICONWARNING);
+    if (SUCCEEDED(ci)) CoUninitialize();
+    return ok != FALSE;
 }
 bool mesa::IconAt(POINT screen) {
     HWND w = WindowFromPoint(screen);

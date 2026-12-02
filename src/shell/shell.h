@@ -465,6 +465,8 @@ void DepoisDoJogo();                    // modo jogo acabou: refaz a mesa se a t
 // que vive no explorer.exe). Abre o Explorador escondido, abre o app de novo e, sem nenhum desses apps
 // aberto por 15 s, volta ao modo sem Explorador. Qualquer thread.
 void NeedExplorer(const std::wstring& aumid);
+bool PrepararAjustesWindows();             // ms-settings: sem o Explorador: abre ele escondido e espera (chamar fora da interface)
+bool AbrirAjusteWindows(const std::wstring& uri);  // abre ms-settings:... (espera o Explorador e tenta de novo; fora da interface)
 bool IsDeskClass(const wchar_t* cls);   // Progman, WorkerW ou a nossa SequoiaMesa
 bool IsDeskWindow(HWND h);
 bool IconAt(POINT screen);              // há um ícone da nossa mesa embaixo do ponto
