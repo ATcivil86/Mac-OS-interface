@@ -2010,10 +2010,13 @@ void Frame() {
         g_running = false;
         ui::FrameClock(g_wnd, WM_IL_FRAME, false);
         if (g_mode == M_HIDDEN) {
+            // Reset window region to empty so clicks pass through when hidden
+            SetWindowRgn(g_wnd, CreateRectRgn(0, 0, 0, 0), FALSE);
+            if (g_back) SetWindowRgn(g_back, CreateRectRgn(0, 0, 0, 0), FALSE);
+            g_rgn = {};
             ShowWindow(g_wnd, SW_HIDE);
             if (g_back) ShowWindow(g_back, SW_HIDE);
             g_shown = false;
-            g_rgn = {};
         }
         UpdateTimers();
     }
@@ -2442,9 +2445,13 @@ void ilha::Reload() {
     if (g_on != was || ns != g_style) Log(L"ilha: %ls (%ls)", g_on ? L"ligada" : L"desligada", st.c_str());
     if (ns != g_style && g_shown) {  // trocou de estilo: some e volta no outro formato
         g_style = ns;
+        // Reset window region so clicks pass through when hidden
+        SetWindowRgn(g_wnd, CreateRectRgn(0, 0, 0, 0), FALSE);
+        if (g_back) SetWindowRgn(g_back, CreateRectRgn(0, 0, 0, 0), FALSE);
+        g_rgn = {};
         ShowWindow(g_wnd, SW_HIDE);
         if (g_back) ShowWindow(g_back, SW_HIDE);
-        g_shown = false; g_rgn = {}; g_mode = M_HIDDEN;
+        g_shown = false; g_mode = M_HIDDEN;
     }
     g_style = ns;
     bool nowGlass = UseGlass();
@@ -2507,9 +2514,13 @@ void ApplyFull(bool on) {
         // jogo da tela cheia (o Shell já viu isso com o Fortnite e os banners)
         KillTimer(g_wnd, TM_EQ); KillTimer(g_wnd, TM_HOVER); KillTimer(g_wnd, TM_LEAVE);
         if (g_running) { g_running = false; ui::FrameClock(g_wnd, WM_IL_FRAME, false); }
+        // Reset window region so clicks pass through when hidden
+        SetWindowRgn(g_wnd, CreateRectRgn(0, 0, 0, 0), FALSE);
+        if (g_back) SetWindowRgn(g_back, CreateRectRgn(0, 0, 0, 0), FALSE);
+        g_rgn = {};
         ShowWindow(g_wnd, SW_HIDE);
         if (g_back) ShowWindow(g_back, SW_HIDE);
-        g_shown = false; g_rgn = {};
+        g_shown = false;
         g_mode = g_prev = M_HIDDEN;
         g_openOn = g_hoverIn = false;
         Size s0 = SizeOf(M_HIDDEN);
