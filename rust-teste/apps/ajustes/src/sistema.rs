@@ -38,7 +38,7 @@ use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::{find_window, from_w, pc, w, wz};
 
-fn reg_str(root: HKEY, key: &str, name: &str) -> String {
+pub(crate) fn reg_str(root: HKEY, key: &str, name: &str) -> String {
     let mut buf = [0u16; 512];
     let mut cb = (buf.len() * 2) as u32;
     let (k, n) = (wz(key), wz(name));
@@ -57,7 +57,7 @@ fn reg_dword(root: HKEY, key: &str, name: &str, def: u32) -> u32 {
     }
     v
 }
-fn reg_set_sz(root: HKEY, key: &str, name: &str, v: &str) {
+pub(crate) fn reg_set_sz(root: HKEY, key: &str, name: &str, v: &str) {
     let (k, n, d) = (wz(key), wz(name), wz(v));
     unsafe {
         let _ = RegSetKeyValueW(root, pc(&k), pc(&n), REG_SZ.0, Some(d.as_ptr() as *const c_void), (d.len() * 2) as u32);
@@ -86,10 +86,10 @@ unsafe trait IPolicyConfig: IUnknown {
 }
 const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 
-fn enumerator() -> Option<IMMDeviceEnumerator> {
+pub(crate) fn enumerator() -> Option<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok() }
 }
-fn endpoint_volume(flow: EDataFlow) -> Option<IAudioEndpointVolume> {
+pub(crate) fn endpoint_volume(flow: EDataFlow) -> Option<IAudioEndpointVolume> {
     unsafe {
         let d = enumerator()?.GetDefaultAudioEndpoint(flow, eConsole).ok()?;
         d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
@@ -133,8 +133,16 @@ pub struct AudioDev {
     pub id: String,
     pub name: String,
     pub is_default: bool,
+    pub state: DEVICE_STATE,
+    pub form: u32,
 }
 pub fn audio_devices(output: bool) -> Vec<AudioDev> {
+    enum_audio_devices(output, DEVICE_STATE_ACTIVE)
+}
+pub fn all_audio_devices(output: bool) -> Vec<AudioDev> {
+    enum_audio_devices(output, DEVICE_STATE(DEVICE_STATEMASK_ALL))
+}
+fn enum_audio_devices(output: bool, states: DEVICE_STATE) -> Vec<AudioDev> {
     let mut r = Vec::new();
     let Some(e) = enumerator() else { return r };
     let flow = if output { eRender } else { eCapture };
@@ -144,21 +152,29 @@ pub fn audio_devices(output: bool) -> Vec<AudioDev> {
             CoTaskMemFree(Some(p.0 as *const c_void));
             s
         });
-        let Ok(col) = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) else { return r };
+        let Ok(col) = e.EnumAudioEndpoints(flow, states) else { return r };
         for i in 0..col.GetCount().unwrap_or(0) {
             let Ok(d) = col.Item(i) else { continue };
             let Ok(idp) = d.GetId() else { continue };
             let id = from_w(idp.as_wide());
             CoTaskMemFree(Some(idp.0 as *const c_void));
             let mut name = String::new();
+            let mut form = 0;
             if let Ok(ps) = d.OpenPropertyStore(STGM_READ) {
                 let ps: IPropertyStore = ps;
                 if let Ok(pv) = ps.GetValue(&comum::windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName) {
                     name = pv.to_string();
-
                 }
+                let key = comum::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY {
+                    fmtid: GUID::from_u128(0x1da5d803_d492_4edd_8c23_e0c0ffee7f0e), pid: 0,
+                };
+                form = prop_u64(&ps, &key) as u32;
             }
-            r.push(AudioDev { is_default: def.as_deref() == Some(id.as_str()), id, name });
+            if name.is_empty() {
+                name = id.clone();
+            }
+            let state = d.GetState().unwrap_or(DEVICE_STATE_NOTPRESENT);
+            r.push(AudioDev { is_default: def.as_deref() == Some(id.as_str()), id, name, state, form });
         }
     }
     r

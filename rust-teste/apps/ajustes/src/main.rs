@@ -89,6 +89,7 @@ fn liga_relogio(h: HWND) {
 const T_CARET: usize = 3;
 const T_FRENTE: usize = 4;
 const T_BARRA: usize = 5;
+const T_AUDIO_METER: usize = 0x534D;
 const T_SLIDE: usize = 0x534C;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -910,8 +911,19 @@ fn show_page() {
         Some((t, b)) => (b.clone(), t.clone()),
     };
     let mut p = b();
+    let meter = t == "Som" && paginas3::sound_input_selected();
     p.title = t;
     a().page = p;
+    let h = a().hwnd;
+    if !h.0.is_null() {
+        unsafe {
+            if meter {
+                SetTimer(h, T_AUDIO_METER, 80, None);
+            } else {
+                let _ = KillTimer(h, T_AUDIO_METER);
+            }
+        }
+    }
 }
 fn select_side(i: usize) {
     if i >= sidebar_items().len() {
@@ -3043,6 +3055,11 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_TIMER => {
                 match w_.0 {
                     T_SLIDE => flush_slide(),
+                    T_AUDIO_METER => {
+                        if !IsIconic(h).as_bool() {
+                            invalidate();
+                        }
+                    }
                     T_BARRA => {
                         let _ = KillTimer(h, T_BARRA);
                         invalidate(); // o indicador de rolagem some
