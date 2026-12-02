@@ -1482,7 +1482,7 @@ struct RevealWallpaper {
 };
 RevealWallpaper g_revealWallpaper;
 
-bool DrawRevealWallpaper(ID2D1DeviceContext* dc, HWND bar, float W, float H) {
+bool DrawRevealWallpaper(ID2D1RenderTarget* dc, HWND bar, float W, float H) {
     if (bar != g_bar || !Ocultar() || !g_revelada) return false;
     static bool warned;
     void* key = g_revealWallpaper.key;
@@ -1508,7 +1508,7 @@ bool DrawRevealWallpaper(ID2D1DeviceContext* dc, HWND bar, float W, float H) {
     if (right <= left || bottom <= top) return false;
     D2D1_RECT_F src = D2D1::RectF(left, top, right, bottom);
     dc->DrawBitmap(g_revealWallpaper.bitmap, D2D1::RectF(0, 0, W, H), 1,
-                   D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &src);
+                   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &src);
     return true;
 }
 
