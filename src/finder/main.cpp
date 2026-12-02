@@ -2360,8 +2360,9 @@ static void DrawFolder(ID2D1DeviceContext* dc, D2D1_RECT_F box, wchar_t emblem, 
         if (!g_tfEmblem || g_tfEmblemSize != size) {
             if (g_tfEmblem) g_tfEmblem->Release();
             IDWriteTextFormat* tf = nullptr;
-            cjk::Format(gfx::dw, g_iconFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                      DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf);
+            // Não usar cjk::Format para fontes de ícones (Private Use Area E700-E7E8)
+            gfx::dw->CreateTextFormat(g_iconFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &tf);
             tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             tf->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             g_tfEmblem = tf;
@@ -2486,7 +2487,9 @@ static void DrawDocument(ID2D1DeviceContext* dc, D2D1_RECT_F box, const std::wst
         float gs = std::round(0.34f * S);
         if (!tfGlyph || tfGlyphSize != gs) {
             if (tfGlyph) tfGlyph->Release();
-            cjk::Format(gfx::dw, g_iconFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, gs, L"pt-br", &tfGlyph);
+            // Não usar cjk::Format para fontes de ícones (Private Use Area E700-E7E8)
+            gfx::dw->CreateTextFormat(g_iconFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                      DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, gs, L"", &tfGlyph);
             tfGlyph->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             tfGlyph->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             tfGlyphSize = gs;
@@ -7560,6 +7563,24 @@ static void MoveFavorite(int from, int to) {  // `to` = posição de inserção 
     BuildSidebar();
 }
 
+// Para fontes de ícones (Segoe Fluent Icons / Segoe MDL2 Assets), não usar a reserva CJK
+// pois os glifos estão na Private Use Area (E700-E7E8) e a reserva CJK tenta mapeá-los para fontes CJK.
+static IDWriteTextFormat* FormatIcon(const wchar_t* family, float size, DWRITE_FONT_WEIGHT weight,
+                                     DWRITE_TEXT_ALIGNMENT align, DWRITE_PARAGRAPH_ALIGNMENT para, bool wrap) {
+    IDWriteTextFormat* tf = nullptr;
+    gfx::dw->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &tf);
+    if (!tf) return nullptr;
+    tf->SetTextAlignment(align);
+    tf->SetParagraphAlignment(para);
+    tf->SetWordWrapping(wrap ? (DWRITE_WORD_WRAPPING)2 /*EMERGENCY_BREAK*/ : DWRITE_WORD_WRAPPING_NO_WRAP);
+    IDWriteInlineObject* ell = nullptr;
+    gfx::dw->CreateEllipsisTrimmingSign(tf, &ell);
+    DWRITE_TRIMMING trim{ DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 };
+    tf->SetTrimming(&trim, ell);
+    if (ell) ell->Release();
+    return tf;
+}
+
 static IDWriteTextFormat* Format(const wchar_t* family, float size, DWRITE_FONT_WEIGHT weight,
                                  DWRITE_TEXT_ALIGNMENT align, DWRITE_PARAGRAPH_ALIGNMENT para, bool wrap) {
     IDWriteTextFormat* tf = nullptr;
@@ -7628,14 +7649,14 @@ static void CreateFormats() {
     g_tfPreviewInfo = Format(ui.c_str(), 11.5f, DWRITE_FONT_WEIGHT_NORMAL, C, M, false);
     g_tfQlTitle = Format(ui.c_str(), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, C, M, false);
     g_tfQlButton = Format(ui.c_str(), 12, DWRITE_FONT_WEIGHT_NORMAL, C, M, false);
-    g_tfQlGlyph = Format(icons.c_str(), 15, DWRITE_FONT_WEIGHT_NORMAL, C, M, false);
+    g_tfQlGlyph = FormatIcon(icons.c_str(), 15, DWRITE_FONT_WEIGHT_NORMAL, C, M, false);
     g_tfQlTime = Format(ui.c_str(), 11, DWRITE_FONT_WEIGHT_NORMAL, C, M, false);
     g_tfQlArtist = Format(ui.c_str(), 13, DWRITE_FONT_WEIGHT_NORMAL, C, M, false);
     std::wstring mono = PickFamily({ L"SF Mono", L"Cascadia Mono", L"Consolas" });
     g_tfMono = Format(mono.c_str(), 12, DWRITE_FONT_WEIGHT_NORMAL, L, N, false);
     g_tfSearch = Format(ui.c_str(), 13, DWRITE_FONT_WEIGHT_NORMAL, L, M, false);
     g_tfRename = Format(ui.c_str(), 12, DWRITE_FONT_WEIGHT_NORMAL, L, M, false);
-    g_tfGlyph = Format(icons.c_str(), 14, DWRITE_FONT_WEIGHT_NORMAL, C, M, false);
+    g_tfGlyph = FormatIcon(icons.c_str(), 14, DWRITE_FONT_WEIGHT_NORMAL, C, M, false);
     DWRITE_TRIMMING none{ DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0 };  // campos de texto rolam; sem reticências
     g_tfSearch->SetTrimming(&none, nullptr);
     g_tfRename->SetTrimming(&none, nullptr);

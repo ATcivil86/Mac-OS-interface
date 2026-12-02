@@ -313,12 +313,25 @@ void FreeMon(Mon& m) {
 // ---- desenho
 float Clamp01(float v) { return std::clamp(v, 0.f, 1.f); }
 
+// Glyph para ícones (Segoe Fluent Icons / Segoe MDL2 Assets): usa o font diretamente sem a reserva CJK
+// pois os glifos estão na Private Use Area (E700-E7E8) e a reserva CJK tenta mapeá-los para fontes CJK.
 void Glyph(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const wchar_t* g, float size, D2D1_POINT_2F c) {
-    if (auto* l = Lay(g, ui::iconFamily.c_str(), size, DWRITE_FONT_WEIGHT_NORMAL, 60)) {
-        DWRITE_TEXT_METRICS tm{}; l->GetMetrics(&tm);
-        dc->DrawTextLayout({ c.x - 30, c.y - tm.height / 2 }, l, br);
-        l->Release();
-    }
+    IDWriteTextFormat* tf = nullptr;
+    HRESULT hr = ui::dw->CreateTextFormat(ui::iconFamily.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                          DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &tf);
+    if (FAILED(hr) || !tf) return;
+    tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+    IDWriteTextLayout* l = nullptr;
+    ui::dw->CreateTextLayout(g, 1, tf, 60, 2000, &l);
+    tf->Release();
+    if (!l) return;
+
+    DWRITE_TEXT_METRICS tm{};
+    l->GetMetrics(&tm);
+    dc->DrawTextLayout({ c.x - 30, c.y - tm.height / 2 }, l, br);
+    l->Release();
 }
 
 // Tahoe (vídeo do macOS 26): o relógio é de vidro: algarismos finos (Regular), translúcidos (o papel de
