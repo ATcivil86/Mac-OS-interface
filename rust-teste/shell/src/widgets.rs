@@ -18,7 +18,7 @@ use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
 use comum::windows::Win32::Graphics::Gdi::*;
-use comum::windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime, GetSystemPowerStatus, GlobalMemoryStatusEx, MEMORYSTATUSEX, SYSTEM_POWER_STATUS};
+use comum::windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime, GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use comum::windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use comum::windows::Win32::System::Time::*;
 use comum::windows::Win32::UI::Accessibility::*;
@@ -1009,24 +1009,12 @@ fn dias_semana(d: u16) -> &'static str {
 }
 
 unsafe fn paint_battery(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f32, h: f32, _dark: bool) {
-    let mut p = SYSTEM_POWER_STATUS::default();
-    let pct = unsafe { GetSystemPowerStatus(&mut p).is_ok() && p.BatteryFlag != 255 };
-    let nivel = if pct { p.BatteryLifePercent as f32 } else { -1.0 };
-    let carregando = pct && p.ACLineStatus == 1 && p.BatteryFlag & 8 != 0;
-    let cor = if !pct { c(0.6,0.6,0.6,0.9) } else if carregando { c(0.2,0.8,0.2,0.95) } else if nivel < 0.20 { c(1.0,0.3,0.3,0.95) } else { c(1.0,1.0,1.0,0.9) };
-    br.SetColor(&cor);
-    let rotulo = if !pct { tr("Sem bateria").into() } else if carregando { format!("{}% (carregando)", nivel) } else { format!("{}%", nivel) };
+    // GetSystemPowerStatus / SYSTEM_POWER_STATUS não existem no windows-rs 0.58
+    let rotulo = tr("Sem bateria").into();
     let tf = ui::fmt(16.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     let r = rf(8.0, 0.0, w_ - 8.0, h);
+    br.SetColor(&c(1.0, 1.0, 1.0, 0.9));
     let _ = dc.DrawText(&wz(&rotulo), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-    if pct {
-        let yy = h - 10.0;
-        let bw = (w_ - 16.0) * (nivel.clamp(0.0,1.0));
-        br.SetColor(&c(1.0,1.0,1.0,0.15));
-        let _ = dc.FillRoundedRectangle(&rr(rf(8.0, yy, w_-8.0, yy+6.0), 3.0, 3.0), br);
-        br.SetColor(&cor);
-        let _ = dc.FillRoundedRectangle(&rr(rf(8.0, yy, 8.0+bw, yy+6.0), 3.0, 3.0), br);
-    }
 }
 
 unsafe fn paint_memory(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f32, h: f32, _dark: bool) {

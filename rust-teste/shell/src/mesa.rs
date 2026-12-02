@@ -861,7 +861,7 @@ fn decode_video_loop(path: &str) {
         let _ = reader.SetStreamSelection((MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32).into(), true);
         // tamanho do quadro do vídeo
         if let Ok(cmt) = reader.GetCurrentMediaType((MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32).into()) {
-            let mut w: u32 = 0; let mut h: u32 = 0;
+            let _w: u32 = 0; let _h: u32 = 0;
             if let Ok(size) = cmt.GetUINT64(&MF_MT_FRAME_SIZE) {
                 vw = (size & 0xFFFFFFFF) as i32;
                 vh = ((size >> 32) & 0xFFFFFFFF) as i32;
