@@ -2310,7 +2310,18 @@ void Click(D2D1_POINT_2F p) {
     case H_WIFI: if (Tahoe()) { OpenDetail(D_WIFI, hit->r); Paint(); return; } OpenSettings(L"wifi"); return;
     case H_BT: if (Tahoe()) { OpenDetail(D_BT, hit->r); Paint(); return; } OpenSettings(L"bluetooth"); return;
     case H_FOCUS_TEXT: OpenDetail(D_FOCO, hit->r); Paint(); return;
-    case H_AIRDROP: Close(); shell::Abrir(L"open", L"ms-settings:crossdevice", nullptr, nullptr, SW_SHOWNORMAL); return;
+    case H_AIRDROP: {  // AirDrop = Compartilhamento por Proximidade: liga/desliga aqui mesmo (o mesmo valor que o Ajustes
+        // do Windows grava; ele nem sempre abre sem o Explorador). Ligar volta ao último modo (Meus Dispositivos ou
+        // Todos, guardado em airdrop_modo); o modo se escolhe no Ajustes do Sistema > Geral > AirDrop.
+        DWORD v = 0;
+        if (st.airdrop > 0) shell::SetSetting(L"airdrop_modo", std::to_wstring(st.airdrop));
+        else v = shell::Setting(L"airdrop_modo", L"1") == L"2" ? 2 : 1;
+        RegSetKeyValueW(HKEY_CURRENT_USER, CDP, L"NearShareChannelUserAuthzPolicy", REG_DWORD, &v, sizeof(v));
+        Log(L"central: AirDrop (Compartilhamento por Proximidade) = %lu", v);
+        std::lock_guard<std::mutex> l(g_mx);
+        g_st.airdrop = (int)v;
+        break;
+    }
     case H_FOCUS: {  // Foco = notificações silenciadas
         DWORD v = st.focus ? 1 : 0;
         RegSetKeyValueW(HKEY_CURRENT_USER, PUSH, L"ToastEnabled", REG_DWORD, &v, sizeof(v));
