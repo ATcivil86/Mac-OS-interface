@@ -44,6 +44,10 @@ set LFLAGS=/link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED %LIBS%
 if /i "%1"=="dialogo" (
   cl %CFLAGS% /LD src\dialogo\dialogo.cpp /Fe:bin\DialogoMac.dll /link /IMPLIB:bin\obj\DialogoMac.lib %LIBS% || exit /b 1
   cl %CFLAGS% src\tools\dialogo_teste.cpp /Fe:bin\ferramentas\DialogoTeste.exe %LFLAGS% || exit /b 1
+  rem a de 32 bits (programas de 32 bits; tools\dialogo-ligar.ps1 registra em WOW6432Node)
+  call "%VSDIR%\VC\Auxiliary\Build\vcvarsall.bat" x86 >nul || exit /b 1
+  if not exist bin\obj32 mkdir bin\obj32
+  cl /nologo /EHsc /O2 /W3 /std:c++20 /utf-8 /DUNICODE /D_UNICODE /Fo:bin\obj32\ /LD src\dialogo\dialogo.cpp /Fe:bin\DialogoMac32.dll /link /IMPLIB:bin\obj32\DialogoMac32.lib %LIBS% || exit /b 1
   exit /b 0
 )
 
