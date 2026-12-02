@@ -108,6 +108,7 @@ void Settle() { g_pageFrom = (float)g_page; g_pageAt = 0; }  // troca sem anima�
 
 // modo tremendo (segurar um ícone): os ícones balançam e ganham um "×" que tira o app do Launchpad
 bool g_jiggle;
+bool g_jiggleSoltar;  // o botão que ligou o modo tremendo ainda está apertado: o soltar dele não é um clique
 double g_jiggleAt;
 const UINT_PTR T_LP_HOLD = 10;
 bool Hidden(const std::wstring& name) {
@@ -677,7 +678,9 @@ void Paint() {
                     float ang = 2.0f * std::sin(tt * 6.2832f * 3.4f + k * 1.7f);
                     dc->SetTransform(D2D1::Matrix3x2F::Rotation(ang, c) * base);
                 }
-                if (a.bmp) dc->DrawBitmap(a.bmp, dr, 1, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+                // tremendo, a tela inteira é redesenhada a cada quadro: o cúbico de alta qualidade em ~35 ícones girados
+                // engasgava o Launchpad em notebook com duas GPUs; girando, o linear não se vê a diferença
+                if (a.bmp) dc->DrawBitmap(a.bmp, dr, 1, g_jiggle ? D2D1_INTERPOLATION_MODE_LINEAR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
                 if (g_jiggle) {  // o "×" no canto de cima à esquerda
                     float r = 12 * g.k;
                     D2D1_POINT_2F xc{ dr.left + art * 0.12f, dr.top + art * 0.12f };
@@ -796,6 +799,7 @@ Composicao g_ime;   // sílaba ainda em composição no fim da busca (composicao
 void Close() {
     g_ime.Cancela(g_wnd, g_query);
     if (!g_open || g_closing) return;
+    g_jiggle = false;  // fechar também sai do modo tremendo (o relógio de quadros não fica ligado à toa)
     g_closing = true;
     g_closingAt = anim::Now();
     if (g_comp) {
@@ -869,7 +873,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (w == T_LP_HOLD) {  // segurou o ícone: modo tremendo
             KillTimer(h, T_LP_HOLD);
             if (g_press >= 0 && !g_jiggle && !liquid::On()) {
-                g_jiggle = true; g_jiggleAt = anim::Now(); g_press = -1;
+                g_jiggle = true; g_jiggleSoltar = true; g_jiggleAt = anim::Now(); g_press = -1;
                 ui::FrameClock(h, WM_LP_FRAME, true);
                 Paint();
             }
@@ -881,6 +885,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_LP_FRAME: {
+        // Mensagem postada passa na frente do clique e da tecla. Tremendo, a tela inteira leva mais que um quadro para
+        // desenhar: quando acabava, o próximo WM_LP_FRAME já estava na fila e o clique nunca era lido (o Launchpad
+        // travava até o Win fechá-lo). Com clique ou tecla esperando, este quadro fica para depois.
+        if (HIWORD(GetQueueStatus(QS_MOUSEBUTTON | QS_KEY))) return 0;
+        // tremendo: um quadro sim, um não (o balanço é lento; metade do trabalho da GPU)
+        static unsigned pula;
+        if (g_jiggle && !g_closing && (++pula & 1)) return 0;
         double now = anim::Now();
         if (g_closing && now - g_closingAt >= ANIM_MS) {
             ui::FrameClock(h, WM_LP_FRAME, false);
@@ -925,6 +936,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         }
         KillTimer(h, T_LP_HOLD);
+        if (g_jiggle && g_jiggleSoltar) { g_jiggleSoltar = false; g_press = -1; Paint(); return 0; }  // soltou o aperto longo: fica tremendo
         if (g_jiggle) {  // tremendo: o "×" tira o app; clique fora de um ícone sai do modo
             auto pt = Pt(l);
             int removed = -1, onIcon = -1;
@@ -946,7 +958,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     Filter();
                 }
             }
-            if (removed < 0 && onIcon < 0) g_jiggle = false;
+            // fora do "×", qualquer clique sai do modo (antes só o clique fora dos ícones: com a tela cheia de ícones,
+            // nada respondia e o Launchpad parecia travado, issue #505)
+            (void)onIcon;
+            if (removed < 0) { g_jiggle = false; Log(L"launchpad: saiu do modo tremendo (clique)"); }
             g_press = -1;
             Paint();
             return 0;
@@ -976,7 +991,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_RBUTTONUP: {  // botão direito num app: o menu do Windows (Executar como administrador, Abrir local do arquivo...) no visual do Mac
-        if (g_jiggle) return 0;
+        if (g_jiggle) { g_jiggle = false; Paint(); return 0; }  // o botão direito também sai do modo tremendo (antes era ignorado)
         auto pt = Pt(l);
         int idx = -1;
         if (liquid::On()) { for (auto& hh : g_apHits) if (hh.kind == 0 && pt.x >= hh.r.left && pt.x < hh.r.right && pt.y >= hh.r.top && pt.y < hh.r.bottom) idx = hh.v; }
