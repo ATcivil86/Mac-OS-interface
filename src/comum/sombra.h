@@ -81,6 +81,12 @@ struct Sombra {
             vis.left <= mi.rcMonitor.left && vis.top <= mi.rcMonitor.top && vis.right >= mi.rcMonitor.right && vis.bottom >= mi.rcMonitor.bottom) {
             ShowWindow(wnd, SW_HIDE); return;
         }
+        // Ocupando toda a área de trabalho (a ampliada pelo botão verde, ou maximizada sem o estado do Windows): no Mac não
+        // há sombra, e aqui ela passava por cima da barra de menus e do Dock como um marco escuro atrás de tudo
+        if (GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mi) &&
+            vis.left <= mi.rcWork.left + 2 && vis.right >= mi.rcWork.right - 2 && vis.top <= mi.rcWork.top + 2 && vis.bottom >= mi.rcWork.bottom - 2) {
+            ShowWindow(wnd, SW_HIDE); return;
+        }
         float scale = GetDpiForWindow(owner) / 96.f;
         if (scale <= 0) scale = 1;
         int m = (int)(64 * scale), mb = (int)(90 * scale);
