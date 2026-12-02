@@ -27,10 +27,14 @@ struct S {
     timer: usize,
     feitas: Vec<isize>,
     antes: HashMap<isize, (RECT, i32, u32)>,
+    era_max: Vec<isize>,
+    // acabou de sair de maximizada: com barra de título e do tamanho do monitor não é tela cheia (é o tamanho "normal" que o
+    // app guardou), então volta para a área de trabalho mesmo cobrindo o monitor inteiro. Vale até o tique guardado.
+    saiu_max: HashMap<isize, u32>,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
-    SS.get().get_or_insert_with(|| S { hook_move: HWINEVENTHOOK::default(), hook_show: HWINEVENTHOOK::default(), rechecks: Vec::new(), timer: 0, feitas: Vec::new(), antes: HashMap::new() })
+    SS.get().get_or_insert_with(|| S { hook_move: HWINEVENTHOOK::default(), hook_show: HWINEVENTHOOK::default(), rechecks: Vec::new(), timer: 0, feitas: Vec::new(), antes: HashMap::new(), era_max: Vec::new(), saiu_max: HashMap::new() })
 }
 fn candidate(h: HWND) -> bool {
     unsafe {
@@ -105,7 +109,8 @@ fn clamp(h: HWND, na_hora: bool) {
             return;
         }
         let (wa, mon) = (principal::work_area_for(hm), mi.rcMonitor);
-        if vis.left <= mon.left && vis.top <= mon.top && vis.right >= mon.right && vis.bottom >= mon.bottom {
+        let saiu_max = s().saiu_max.get(&(h.0 as isize)).is_some_and(|t| (GetTickCount().wrapping_sub(*t) as i32) < 0);
+        if !saiu_max && vis.left <= mon.left && vis.top <= mon.top && vis.right >= mon.right && vis.bottom >= mon.bottom {
             return; // tela cheia
         }
         if wa == mon {
@@ -274,6 +279,26 @@ pub fn maximizada(h: HWND) {
     unsafe {
         if h.0.is_null() {
             return;
+        }
+        // Saindo de maximizada (duplo clique na barra, botão de restaurar): a janela volta para o tamanho "normal" que o app
+        // guardou, e esse tamanho pode ser o monitor inteiro (o Chrome guardava 0,0-2560x1440: restaurada, ficava atrás da
+        // barra de menus como se estivesse maximizada). O clamp só olhava ao soltar um arraste e ao aparecer; agora olha aqui também.
+        if IsZoomed(h).as_bool() && !IsIconic(h).as_bool() {
+            if !st.era_max.contains(&k) {
+                if st.era_max.len() > 64 {
+                    st.era_max.clear();
+                }
+                st.era_max.push(k);
+            }
+        } else if !IsIconic(h).as_bool() && st.era_max.contains(&k) {
+            st.era_max.retain(|x| *x != k);
+            if GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
+                if st.saiu_max.len() > 64 {
+                    st.saiu_max.clear();
+                }
+                st.saiu_max.insert(k, GetTickCount().wrapping_add(1500));
+                later(k, &[150, 700]);
+            }
         }
         if !IsZoomed(h).as_bool() || IsIconic(h).as_bool() {
             st.feitas.retain(|x| *x != k);
