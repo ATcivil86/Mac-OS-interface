@@ -392,6 +392,20 @@ static LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
                 g_macKeyVk = k->vkCode;
                 g_winCombo = g_winEaten = true;
                 return 1;
+            } else if (k->vkCode == VK_SNAPSHOT && g_capturaExe && GetAsyncKeyState(VK_MENU) >= 0 &&
+                       shell::Setting(L"prtsc_captura", L"0") == L"1") {
+                // Print Screen (as teclas do Windows também): a nossa Captura de Tela. Sem o Explorador, o PrtSc do Windows 11
+                // abre a Ferramenta de Captura (app da Loja) e o Win+PrtSc salva por ele: nenhum dos dois funcionava.
+                //   PrtSc = escolher área/janela (o recorte do Windows), Win+PrtSc = tela inteira salva, Ctrl = só a área de
+                //   transferência. Alt+PrtSc segue para o Windows (copia a janela da frente sem precisar do Explorador).
+                //   prtsc_captura=1 liga (Ajustes do Sistema > Teclado > Capturas de Tela); desligado, a tecla segue para o Windows.
+                if (down && g_capKey != k->vkCode) {
+                    g_capKey = k->vkCode;
+                    if (g_winDown) { g_winCombo = g_winEaten = true; Inject(0xE8, false); Inject(0xE8, true); }
+                    PostMessageW(g_msg, WM_APP_CAPTURA, g_winDown ? 3 : 4, GetAsyncKeyState(VK_CONTROL) < 0 ? 1 : 0);
+                }
+                if (!down) g_capKey = 0;
+                return 1;
             } else if (g_macKeys && g_winDown && down && k->vkCode == 'F' && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 &&
                        [] { wchar_t c[32] = {}; HWND f = GetForegroundWindow(); return f && GetClassNameW(f, c, 32) && !wcscmp(c, L"QuickTimeJanela"); }()) {
                 // issue #155: Cmd+F e Ctrl+Cmd+F (Win+F e Ctrl+Win+F) põem o QuickTime em tela cheia; antes o Windows

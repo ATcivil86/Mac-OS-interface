@@ -2655,7 +2655,10 @@ Page Teclado() {
                                          } else CapturaGravar(d, nullptr);
                                          Rebuild();
                                      }),
-                               Note(L"Win+Shift+3 tela inteira, Win+Shift+4 região, Win+Shift+5 a barra de Captura de Tela (com as mesmas opções em Opções). Segure Ctrl para copiar em vez de salvar.") },
+                               Note(L"Win+Shift+3 tela inteira, Win+Shift+4 região, Win+Shift+5 a barra de Captura de Tela (com as mesmas opções em Opções). Segure Ctrl para copiar em vez de salvar."),
+                               Toggle(L"Tecla Print Screen abre a Captura de Tela", [] { return Setting(L"prtsc_captura", L"0") == L"1"; },
+                                      [](bool on) { SetSetting(L"prtsc_captura", on ? L"1" : L"0"); }),
+                               Note(L"Print Screen escolhe uma região ou janela e Win+Print Screen salva a tela inteira. Segure Ctrl para copiar. Alt+Print Screen continua com o Windows.") },
                              L"Capturas de Tela"));
     }
     p.groups.push_back(G({
