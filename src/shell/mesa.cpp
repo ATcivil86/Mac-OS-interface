@@ -256,7 +256,12 @@ void CloseGhostExplorers(double minAge, const wchar_t* why) {
         DWORD pid = PidOf(h);
         wchar_t cls[32] = {}; GetClassNameW(h, cls, 32);
         if (!wcscmp(cls, L"WorkerW") || !wcscmp(cls, L"Progman")) m[pid].desk = true;
-        else if (IsWindowVisible(h)) m[pid].visible = true;
+        else if (IsWindowVisible(h) && wcscmp(cls, L"ThumbnailDeviceHelperWnd")) {
+            // ajudantes "visíveis" de tamanho zero (ThumbnailDeviceHelperWnd...) não contam: com eles um Explorador
+            // que saiu (explorer=fundo → 0) ficava vivo no fundo com ~330 MB, sem ser a mesa (24/11/2026)
+            RECT r{};
+            if (GetWindowRect(h, &r) && r.right - r.left > 1 && r.bottom - r.top > 1) m[pid].visible = true;
+        }
         return TRUE;
     }, (LPARAM)&procs);
     for (auto& [pid, info] : procs) {
