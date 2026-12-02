@@ -173,6 +173,23 @@ fn comp_animate(closing: bool) {
     }
 }
 const T_LP_HOLD: usize = 10;
+/// arrastando um app e parado na borda da tela: troca de página (como no Mac)
+const T_LP_BORDA: usize = 11;
+/// um app sendo arrastado para o Dock
+struct Arr {
+    /// índice em view (a cela fica apagada)
+    vi: usize,
+    parsing: String,
+    name: String,
+    /// do ponteiro ao meio do ícone (pt)
+    off: Ponto,
+    /// lado do ícone arrastado (pt)
+    lado: f32,
+    /// já está no Dock: não abre espaço nem fixa de novo
+    no_dock: bool,
+    /// perto da borda da tela, com o relógio de trocar de página ligado
+    borda: bool,
+}
 
 /// a lista lida na thread; a janela troca em WM_LP_READY
 struct Lista {
@@ -212,6 +229,10 @@ struct S {
     ime: Composicao,
     /// modo foto: tamanho da tela (DIP)
     foto: Option<(f32, f32)>,
+    /// app sendo arrastado (para o Dock) e a janela em camadas com o ícone dele, que segue o ponteiro por cima do Dock
+    arr: Option<Arr>,
+    fant: HWND,
+    fant_s: ui::Surface,
 }
 static SS: Global<Option<S>> = Global::new(None);
 fn s() -> &'static mut S {
@@ -240,6 +261,9 @@ fn s() -> &'static mut S {
         tf: None,
         ime: Composicao::default(),
         foto: None,
+        arr: None,
+        fant: HWND::default(),
+        fant_s: ui::Surface::default(),
     })
 }
 fn page_now() -> f32 {
@@ -635,15 +659,19 @@ fn bmp(rt: &ID2D1RenderTarget, i: usize) -> Option<ID2D1Bitmap> {
     }
     if st.bmps[i].is_none() && !st.all[i].px.is_empty() {
         let a = &st.all[i];
-        let mut c = a.px.clone();
-        dock::cela(a.w, a.h, &mut c); // issue #45: o quadrado cinza, como no Dock
-        let sty = ui::icon_style();
-        if sty != "padrao" {
-            ui::style_icon(a.w, a.h, &mut c, &sty);
-        }
-        st.bmps[i] = ui::bitmap(rt, a.w, a.h, &c);
+        st.bmps[i] = ui::bitmap(rt, a.w, a.h, &icone_px(a));
     }
     st.bmps[i].clone()
+}
+/// os pixels do ícone como na grade
+fn icone_px(a: &LApp) -> Vec<u8> {
+    let mut c = a.px.clone();
+    dock::cela(a.w, a.h, &mut c); // issue #45: o quadrado cinza, como no Dock
+    let sty = ui::icon_style();
+    if sty != "padrao" {
+        ui::style_icon(a.w, a.h, &mut c, &sty);
+    }
+    c
 }
 pub fn paint() {
     let st = s();
@@ -781,8 +809,10 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
                 }
                 if let Some(b) = bmp(&rt, ai) {
                     // PR #518 (Enesuygurs): tremendo, a tela inteira é redesenhada a cada quadro e o cúbico de alta
-                    // qualidade em ~35 ícones girados engasgava em notebook com duas GPUs; girando, o linear não se vê
-                    dc.DrawBitmap(&b, Some(&dr), 1.0, if st.jiggle { D2D1_INTERPOLATION_MODE_LINEAR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC }, None, None);
+                    // qualidade em ~35 ícones girados engasgava em notebook com duas GPUs; girando, o linear não se vê.
+                    // O app sendo arrastado para o Dock fica apagado no lugar dele.
+                    let op = if st.arr.as_ref().is_some_and(|a| a.vi == first + k) { 0.3 } else { 1.0 };
+                    dc.DrawBitmap(&b, Some(&dr), op, if st.jiggle { D2D1_INTERPOLATION_MODE_LINEAR } else { D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC }, None, None);
                 }
                 if st.jiggle {
                     let r = 12.0 * g.k;
@@ -836,6 +866,7 @@ fn close() {
     let mut q = std::mem::take(&mut st.query);
     st.ime.cancela(st.wnd, &mut q);
     st.query = q;
+    cancela_arraste();
     if !st.open || st.closing {
         return;
     }
@@ -923,6 +954,95 @@ fn screen_pt(h: HWND, l: LPARAM) -> POINT {
     }
     sp
 }
+/// o app (parsing de shell:AppsFolder) já está fixo no Dock
+fn no_dock(parsing: &str) -> bool {
+    let exe = exe_de(parsing);
+    apps::list().iter().any(|a| a.pinned && (a.id == format!("aumid:{}", parsing.to_lowercase()) || (!exe.is_empty() && a.exe.eq_ignore_ascii_case(&exe))))
+}
+// ---- arrastar um app para o Dock (como no Mac): o ícone segue o ponteiro numa janela em camadas (por cima do Dock); no
+// Dock os fixos abrem espaço e, solto ali, o app fica fixo nesse lugar e o Launchpad continua aberto. Solto em outro
+// lugar, nada acontece.
+/// o ícone arrastado sob o ponteiro (sp: tela, px); na primeira vez desenha o app `desenha` (índice em all)
+fn move_fantasma(sp: POINT, desenha: Option<usize>) {
+    let st = s();
+    let Some(a) = st.arr.as_ref() else { return };
+    let k = ui::scale(st.wnd);
+    let px = (a.lado * k).ceil() as i32;
+    let pos = POINT { x: sp.x + (a.off.x * k).round() as i32 - px / 2, y: sp.y + (a.off.y * k).round() as i32 - px / 2 };
+    if let Some(ai) = desenha {
+        let lado = a.lado;
+        let app = &st.all[ai];
+        let Some(rt) = ui::begin(&mut st.fant_s, px, px, k) else { return };
+        if !app.px.is_empty() {
+            if let Some(b) = ui::bitmap(&rt, app.w, app.h, &icone_px(app)) {
+                let r = rf(0.0, 0.0, lado, lado);
+                unsafe {
+                    match rt.cast::<ID2D1DeviceContext>() {
+                        Ok(dc) => dc.DrawBitmap(&b, Some(&r), 1.0, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, None, None),
+                        Err(_) => rt.DrawBitmap(&b, Some(&r), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None),
+                    }
+                }
+            }
+        }
+        ui::end(&mut st.fant_s, true, pos);
+    }
+    unsafe {
+        let _ = SetWindowPos(st.fant, HWND_TOPMOST, pos.x, pos.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+/// apertou o ícone vi (de view) em p0 e mexeu além do limite de arrasto do Windows
+fn comeca_arraste(h: HWND, vi: usize, p0: Ponto, l: LPARAM) {
+    let st = s();
+    let g = layout();
+    let ai = st.view[vi];
+    let c = cell_center(&g, vi.saturating_sub(st.page * PER_PAGE));
+    let art = if st.all[ai].mac { g.icon } else { g.icon * 0.80 };
+    let (parsing, name) = (st.all[ai].parsing.clone(), st.all[ai].name.clone());
+    let no_dock = no_dock(&parsing);
+    log!("launchpad: arrastando {name}{}", if no_dock { " (já está no Dock)" } else { "" });
+    st.arr = Some(Arr { vi, parsing, name, off: pt(c.x - p0.x, c.y - p0.y), lado: art * 1.1, no_dock, borda: false });
+    move_fantasma(screen_pt(h, l), Some(ai));
+    arrasta(h, l);
+}
+/// o ponteiro andou com o app: o ícone vai junto, o Dock abre espaço; parado perto da borda da tela, troca de página
+fn arrasta(h: HWND, l: LPARAM) {
+    let st = s();
+    let sp = screen_pt(h, l);
+    move_fantasma(sp, None);
+    let Some(a) = st.arr.as_mut() else { return };
+    let sobre = !a.no_dock && dock::external_drag(Some(sp));
+    let (p, g) = (lp_pt(l), layout());
+    let borda = !sobre && (p.x < 40.0 * g.k || p.x > g.w - 40.0 * g.k);
+    if borda != a.borda {
+        a.borda = borda;
+        unsafe {
+            if borda {
+                SetTimer(h, T_LP_BORDA, 600, None);
+            } else {
+                let _ = KillTimer(h, T_LP_BORDA);
+            }
+        }
+    }
+}
+/// o app volta para o lugar e nada acontece (fechou, perdeu o mouse...)
+fn cancela_arraste() {
+    let st = s();
+    if st.arr.take().is_none() {
+        return;
+    }
+    unsafe {
+        let _ = KillTimer(st.wnd, T_LP_BORDA);
+        let _ = ShowWindow(st.fant, SW_HIDE);
+    }
+    dock::external_drag(None);
+}
+unsafe extern "system" fn fant_proc(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESULT {
+    match m {
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        _ => DefWindowProcW(h, m, wp, l),
+    }
+}
 /// botão direito: num app, o menu do shell do Windows (no visual do Mac) com Ocultar/Alterar Ícone/Restaurar/Renomear;
 /// no fundo, Ocultar Apps do Sistema e Trazer de Volta
 fn right_click(h: HWND, l: LPARAM) {
@@ -972,8 +1092,7 @@ fn right_click(h: HWND, l: LPARAM) {
     extra.push(MItem::new(tr("Renomear…"), 5).icon(0xE8AC)); // pedido no Discord
     // issue #556: fixar no Dock direto do Launchpad, sem abrir o app antes
     let parsing = st.all[i].parsing.clone();
-    let no_dock = apps::list().iter().any(|a| a.pinned && (a.id == format!("aumid:{}", parsing.to_lowercase()) || (!exe.is_empty() && a.exe.eq_ignore_ascii_case(&exe))));
-    if !no_dock {
+    if !no_dock(&parsing) {
         extra.push(MItem::new(tr("Manter no Dock"), 6).icon(0xE718));
     }
     let path = format!("shell:AppsFolder\\{}", st.all[i].parsing);
@@ -1002,7 +1121,7 @@ fn right_click(h: HWND, l: LPARAM) {
             apps::renomear(&name, &exe);
         }
         6 => {
-            let ok = apps::pin_apps_folder(&parsing, &name);
+            let ok = apps::pin_apps_folder(&parsing, &name, -1);
             log!("launchpad: {name} {} no Dock", if ok { "fixado" } else { "não pôde ser fixado" });
             if ok {
                 dock::update();
@@ -1046,6 +1165,23 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                     st.closing = false;
                     st.open = false;
                     let _ = ShowWindow(h, SW_HIDE);
+                }
+                return LRESULT(0);
+            }
+            if wp.0 == T_LP_BORDA {
+                // arrastando um app, parado perto da borda: a página do lado (e de novo a cada 600 ms)
+                let mut c = POINT::default();
+                let mut wr = RECT::default();
+                let _ = GetCursorPos(&mut c);
+                let _ = GetWindowRect(h, &mut wr);
+                let (k, g) = (ui::scale(h), layout());
+                let x = (c.x - wr.left) as f32 / k;
+                if st.arr.is_none() {
+                    let _ = KillTimer(h, T_LP_BORDA);
+                } else if x < 40.0 * g.k {
+                    go_page(st.page as i32 - 1);
+                } else if x > g.w - 40.0 * g.k {
+                    go_page(st.page as i32 + 1);
                 }
                 return LRESULT(0);
             }
@@ -1111,12 +1247,25 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
             return LRESULT(0);
         }
         WM_MOUSEMOVE => {
+            if GetCapture() == h && st.arr.is_some() {
+                arrasta(h, l);
+                return LRESULT(0);
+            }
             // issue #505: arrastar para o lado (dedo no tablet, ou o mouse) troca de página, como no Mac
             if GetCapture() == h && !st.jiggle {
                 if let Some((p0, false)) = *ARRASTE.get() {
                     let p = lp_pt(l);
                     let (dx, dy) = (p.x - p0.x, p.y - p0.y);
-                    if dx.abs() > 60.0 && dx.abs() > dy.abs() * 1.5 {
+                    // apertou um ícone e mexeu além do limite de arrasto do Windows: o app vai junto (para o Dock)
+                    let lim = (GetSystemMetrics(SM_CXDRAG).max(GetSystemMetrics(SM_CYDRAG)) as f32 / ui::scale(h)).max(6.0);
+                    if st.press >= 0 && (st.press as usize) < st.view.len() && dx.abs().max(dy.abs()) > lim {
+                        *ARRASTE.get() = Some((p0, true)); // o soltar não é clique (nem fecha o Launchpad)
+                        let _ = KillTimer(h, T_LP_HOLD);
+                        let vi = st.press as usize;
+                        st.press = -1;
+                        comeca_arraste(h, vi, p0, l);
+                        paint();
+                    } else if dx.abs() > 60.0 && dx.abs() > dy.abs() * 1.5 {
                         *ARRASTE.get() = Some((p0, true));
                         let _ = KillTimer(h, T_LP_HOLD);
                         st.press = -1;
@@ -1128,8 +1277,28 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
             return LRESULT(0);
         }
         WM_LBUTTONUP => {
+            let arr = st.arr.take(); // antes do ReleaseCapture: o WM_CAPTURECHANGED dele não cancela o arraste
             let _ = ReleaseCapture();
             let _ = KillTimer(h, T_LP_HOLD);
+            if let Some(a) = arr {
+                // soltou o app arrastado: no Dock fica fixo onde o espaço abriu; em outro lugar, nada
+                let _ = KillTimer(h, T_LP_BORDA);
+                let _ = ShowWindow(st.fant, SW_HIDE);
+                *ARRASTE.get() = None;
+                DESCEU.store(false, std::sync::atomic::Ordering::Relaxed);
+                st.press = -1;
+                if !a.no_dock {
+                    if let Some(at) = dock::external_drop(screen_pt(h, l)) {
+                        let ok = apps::pin_apps_folder(&a.parsing, &a.name, at);
+                        log!("launchpad: {} {} no Dock pelo arraste (lugar {at})", a.name, if ok { "fixado" } else { "não pôde ser fixado" });
+                        if ok {
+                            dock::update();
+                        }
+                    }
+                }
+                paint();
+                return LRESULT(0);
+            }
             if matches!(ARRASTE.get().take(), Some((_, true))) {
                 // foi um arrasto de página: não abre app nem fecha o Launchpad
                 DESCEU.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -1202,6 +1371,14 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, mut l: LPARAM) -> L
                 }
             }
             paint();
+            return LRESULT(0);
+        }
+        WM_CAPTURECHANGED => {
+            // outra janela tomou o mouse no meio do arraste: o app volta e nada acontece
+            if st.arr.is_some() && l.0 != h.0 as isize {
+                cancela_arraste();
+                paint();
+            }
             return LRESULT(0);
         }
         WM_RBUTTONUP => {
@@ -1311,6 +1488,13 @@ pub fn create(hi: HINSTANCE) -> bool {
         let _ = SetPropW(st.wnd, w!("MicrosoftTabletPenServiceProperty"), HANDLE(0x0001_0001 as *mut _));
     }
     apps::ours().push(st.wnd);
+    unsafe {
+        // o ícone do app arrastado para o Dock (por cima dele; não pega o mouse nem o foco)
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(fant_proc), hInstance: hi, lpszClassName: w!("ShellLaunchpadArraste"), ..Default::default() });
+        st.fant = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, w!("ShellLaunchpadArraste"), w!(""), WS_POPUP, 0, 0, 10, 10, None, None, hi, None).unwrap_or_default();
+    }
+    st.fant_s.hwnd = st.fant;
+    apps::ours().push(st.fant);
     st.s.hwnd = st.wnd;
     ui::gpu_soltar_escondida(&mut st.s); // escondido há 2 min: solta os buffers da tela cheia
     scan();

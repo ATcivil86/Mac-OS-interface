@@ -265,6 +265,12 @@ struct D {
     dragging: bool,
     drag_out: bool,
     drag_to: i32,
+    /// app arrastado do Launchpad por cima do Dock: onde está o ponteiro ao longo do Dock (pt; -1 = nenhum)
+    ext_x: f32,
+    /// depois que ele sai (ou é solto): até quando os ícones ainda deslizam de volta
+    ext_ate: f64,
+    /// onde ele ficaria fixo: antes do app deste índice em apps::list() (-1 = no fim dos fixos)
+    ext_at: i32,
     press_pt: POINT,
     glass: bool,
     fullscreen: bool,
@@ -412,6 +418,9 @@ fn new_d() -> D {
         dragging: false,
         drag_out: false,
         drag_to: -1,
+        ext_x: -1.0,
+        ext_ate: 0.0,
+        ext_at: -1,
         press_pt: POINT::default(),
         glass: false,
         fullscreen: false,
@@ -959,11 +968,54 @@ fn layout() {
             };
         }
     }
+    // app arrastado do Launchpad por cima do Dock: os fixos abrem um espaço onde ele ficaria (como no Mac)
+    st.ext_at = -1;
+    let mut vao = usize::MAX;
+    if drag < 0 && st.ext_x >= 0.0 {
+        let mut xx = (w - total - slot) / 2.0 + pad_x();
+        let (mut p, mut first_pinned, mut last_pinned, mut depois_finder) = (-1i32, -1i32, -1i32, 0i32);
+        for (k, &oi) in order.iter().enumerate() {
+            let it = &st.items[oi];
+            let app = it.kind == Kind::App && it.app >= 0 && (it.app as usize) < l.len();
+            let pinned = app && l[it.app as usize].pinned && !l[it.app as usize].finder;
+            if pinned {
+                if first_pinned < 0 {
+                    first_pinned = k as i32;
+                }
+                last_pinned = k as i32;
+            }
+            // sem fixos, o lugar é logo depois do Finder (e do Launchpad ao lado dele)
+            if (app && l[it.app as usize].finder) || (it.kind == Kind::Launchpad && k as i32 == depois_finder) {
+                depois_finder = k as i32 + 1;
+            }
+            if p < 0 && pinned && st.ext_x < xx + wv[oi] / 2.0 {
+                p = k as i32;
+            }
+            xx += wv[oi];
+        }
+        if first_pinned < 0 {
+            first_pinned = depois_finder;
+            last_pinned = depois_finder - 1;
+        }
+        if p < 0 {
+            p = last_pinned + 1;
+        }
+        p = p.clamp(first_pinned, last_pinned + 1);
+        vao = p as usize;
+        total += slot;
+        if vao < order.len() && vao as i32 <= last_pinned {
+            st.ext_at = order[vao..=last_pinned as usize].iter().map(|&oi| st.items[oi]).find(|it| it.kind == Kind::App).map(|it| it.app).unwrap_or(-1);
+        }
+    }
+    let desliza = st.dragging || st.ext_x >= 0.0 || anim::now() < st.ext_ate;
     let mut x = (w - total) / 2.0 + pad_x();
-    for &i in &order {
+    for (k, &i) in order.iter().enumerate() {
+        if k == vao {
+            x += slot;
+        }
         let target = x + wv[i] / 2.0;
         let it = &mut st.items[i];
-        it.cx = if st.dragging && it.cx > 0.0 { it.cx + (target - it.cx) * 0.35 } else { target };
+        it.cx = if desliza && it.cx > 0.0 { it.cx + (target - it.cx) * 0.35 } else { target };
         x += wv[i];
     }
     if drag >= 0 && st.drag_out {
@@ -1453,7 +1505,7 @@ fn want_hidden() -> bool {
         d().cover_at = now;
         d().covered = window_over_dock();
     }
-    (!d().smart || d().covered) && !near_edge && d().press < 0
+    (!d().smart || d().covered) && !near_edge && d().press < 0 && d().ext_x < 0.0
 }
 fn animating() -> bool {
     let now = unsafe { GetTickCount() };
@@ -1477,6 +1529,9 @@ fn animating() -> bool {
     }
     if d().items.iter().any(|it| it.kind == Kind::MinWin && (it.leaving || slot_factor(it) < 0.999 || genio::busy(it.win))) {
         return true;
+    }
+    if d().ext_x >= 0.0 || nw < d().ext_ate {
+        return true; // app do Launchpad por cima: o espaço abre e fecha deslizando
     }
     d().dragging || (d().autohide && ((d().hidden && d().reveal > 0.0) || (!d().hidden && d().reveal < 1.0)))
 }
@@ -3692,6 +3747,61 @@ pub fn open_downloads_stack() {
     if let Some(it) = d().items.iter().find(|it| it.kind == Kind::Downloads) {
         pilhas::show(to_screen(it.cx, d().bg.top - 4.0));
     }
+}
+/// o ponto (tela, px) está no Dock principal ou logo acima dele (com folga para soltar um app arrastado)
+fn sobre_dock(p: POINT) -> bool {
+    let st = d();
+    if st.icons.0.is_null() || st.desligado || st.fullscreen || st.foto.is_some() {
+        return false;
+    }
+    let s = strip();
+    if p.x < s.left || p.x >= s.right || p.y < s.top || p.y >= s.bottom {
+        return false;
+    }
+    let q = screen_to_local(p);
+    q.y >= st.bg.top - st.tile * 0.5 && q.x >= st.bg.left - slot() && q.x <= st.bg.right + slot()
+}
+/// um app arrastado do Launchpad (ponto de tela, px; None = saiu ou acabou): por cima do Dock principal, os fixos abrem
+/// um espaço onde ele ficaria. Devolve se o ponto está no Dock.
+pub fn external_drag(p: Option<POINT>) -> bool {
+    let _g = UseView::new(0);
+    let st = d();
+    let x = match p {
+        Some(sp) if sobre_dock(sp) => screen_to_local(sp).x.max(0.0),
+        _ => -1.0,
+    };
+    if x == st.ext_x {
+        return x >= 0.0;
+    }
+    if x < 0.0 {
+        st.ext_ate = anim::now() + SLOT_MS; // o espaço fecha deslizando
+    }
+    st.ext_x = x;
+    st.last_frame = 0.0;
+    ui::frame_clock(st.icons, WM_DOCKFRAME, true);
+    paint();
+    x >= 0.0
+}
+/// o app arrastado do Launchpad foi solto em `p` (tela, px): no Dock, devolve onde ele fica fixo (antes do app deste
+/// índice em apps::list(); -1 = no fim dos fixos). O espaço aberto fecha de qualquer jeito.
+pub fn external_drop(p: POINT) -> Option<i32> {
+    let _g = UseView::new(0);
+    let st = d();
+    let r = if sobre_dock(p) {
+        st.ext_x = screen_to_local(p).x.max(0.0);
+        layout();
+        Some(st.ext_at)
+    } else {
+        None
+    };
+    if st.ext_x >= 0.0 {
+        st.ext_x = -1.0;
+        st.ext_ate = anim::now() + SLOT_MS;
+        st.last_frame = 0.0;
+        ui::frame_clock(st.icons, WM_DOCKFRAME, true);
+        paint();
+    }
+    r
 }
 /// por cima de janelas de tela inteira nossas (Launchpad)
 pub fn raise() {
