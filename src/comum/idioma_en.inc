@@ -1073,6 +1073,7 @@
 { L"Faltam %ls", L"%ls remaining" },
 { L"Faltam %ls — %ls", L"%ls remaining — %ls" },
 { L"Atalhos do Mac para apps", L"Mac shortcuts for apps" },
+{ L"Win+R abre o Spotlight para executar comandos", L"Win+R opens Spotlight to run commands" },
 { L"Win+Q encerra o app, Win+H oculta o app e Win+W fecha a janela, como Command no Mac. Desligado, esses atalhos voltam ao Windows.", L"Win+Q quits the app, Win+H hides the app and Win+W closes the window, like Command on a Mac. When off, these shortcuts go back to Windows." },
 { L"Atalhos", L"Shortcuts" },
 { L"Janelas do Aplicativo", L"Application Windows" },

@@ -2337,6 +2337,8 @@ void mesa::WinKey(UINT vk) {
         if (!usaFinder && !Standalone()) { shell::Abrir(L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL); return; }
         AllowSetForegroundWindow(ASFW_ANY);
         shell::Abrir(L"open", finder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (vk == 'R' && shell::Setting(L"executar_spotlight", L"0") == L"1") {
+        spotlight::OpenRun();  // o Spotlight no lugar da caixa Executar do Windows (desligado, a caixa Executar do Windows)
     } else if (vk == 'R') {  // Executar (shell32 #61), no próprio Shell
         typedef void(WINAPI * RunFileDlgFn)(HWND, HICON, LPCWSTR, LPCWSTR, LPCWSTR, UINT);
         auto f = (RunFileDlgFn)GetProcAddress(GetModuleHandleW(L"shell32.dll"), MAKEINTRESOURCEA(61));
