@@ -95,9 +95,18 @@ inline bool Pixels(const std::wstring& name, int px, UINT& w, UINT& h, std::vect
         std::wstring ext = Ext(name);
         auto is = [&](std::initializer_list<const wchar_t*> l) { for (auto x : l) if (ext == x) return true; return false; };
         float mx = (pg.left + pg.right) / 2;
+// Para fontes de ícones (Segoe Fluent Icons / Segoe MDL2 Assets), não usar a reserva CJK
+// pois os glifos estão na Private Use Area (E700-E7E8) e a reserva CJK tenta mapeá-los para fontes CJK.
+        auto IsIconFont = [](const wchar_t* fam) {
+            return fam && (wcsstr(fam, L"Segoe Fluent Icons") || wcsstr(fam, L"Segoe MDL2 Assets"));
+        };
         auto text = [&](const std::wstring& t, const wchar_t* fam, float size, DWRITE_FONT_WEIGHT wt, D2D1_RECT_F box) {
             IDWriteTextFormat* tf = nullptr;
-            if (FAILED(cjk::Format(dw, fam, nullptr, wt, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf)) || !tf) return;
+            if (IsIconFont(fam)) {
+                if (FAILED(dw->CreateTextFormat(fam, nullptr, wt, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &tf)) || !tf) return;
+            } else {
+                if (FAILED(cjk::Format(dw, fam, nullptr, wt, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf)) || !tf) return;
+            }
             tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             tf->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);

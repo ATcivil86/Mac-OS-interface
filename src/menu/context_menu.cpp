@@ -866,7 +866,9 @@ static void OpenLevel(Session& s, std::vector<MItem>* items, POINT anchor, const
     }
     if (maxShort > 0) maxW += maxShort + 28 * sc;  // atalhos alinhados à direita, como na barra de menus do Mac
     if (hasIcon) {  // ícones do Tahoe: coluna de ícones à esquerda, texto depois dela
-        cjk::Format(g_dw, L"Segoe Fluent Icons", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 13 * sc, L"", &L.tfIcon);
+        // Não usar cjk::Format para fontes de ícones (Private Use Area E700-E7E8)
+        g_dw->CreateTextFormat(L"Segoe Fluent Icons", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                               DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 13 * sc, L"", &L.tfIcon);
         if (L.tfIcon) { L.tfIcon->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER); L.tfIcon->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER); }
     }
     L.textL = (hasIcon ? (Golden() ? 41.f : Tahoe() ? 33.f : ICON_TEXT_L) : hasCheck ? 26.f : Golden() ? 16.f : Tahoe() ? 14.f : 16.f) * sc;

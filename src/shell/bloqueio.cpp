@@ -65,15 +65,17 @@ std::wstring g_user, g_display, g_avatarPath;
 std::wstring g_msa;               // e-mail da conta Microsoft ligada à conta do Windows (vazio = conta local)
 UINT g_aw, g_ah; std::vector<BYTE> g_apx;
 ID2D1Bitmap* g_avatar;
+// Shared state protected by g_lock
+std::mutex g_lock;
 std::wstring g_pw;                // só enquanto digita; zerado ao conferir/sair
-bool g_checking, g_menuOpen, g_demo, g_preview;  // preview: Shell.exe --testar-bloqueio (sem senha, sai sozinho)
-int g_fails, g_menuHover = -1;
-double g_shakeAt = -1e9, g_caretAt;
-ULONGLONG g_waitUntil;
+bool g_checking = false, g_menuOpen = false, g_demo = false, g_preview = false;
+int g_fails = 0, g_menuHover = -1;
+double g_shakeAt = -1e9, g_caretAt = 0;
+ULONGLONG g_waitUntil = 0;
 std::wstring g_msg;               // texto embaixo do campo (erro / espera)
 std::atomic<bool> g_helloOk{ false }, g_helloBusy{ false };
-HANDLE g_endEvent, g_lockedEvent;  // para o vigia: o Shell saiu direito / a tela está travada
-bool g_policySet;                  // fomos nós que ligamos o DisableLockWorkstation (desligar ao sair)
+HANDLE g_endEvent = nullptr, g_lockedEvent = nullptr;  // para o vigia: o Shell saiu direito / a tela está travada
+bool g_policySet = false;                  // fomos nós que ligamos o DisableLockWorkstation (desligar ao sair)
 
 // O Windows trata o Win+L antes de qualquer gancho de teclado. Para o Win+L chegar ao Shell, a política do
 // usuário DisableLockWorkstation fica ligada SÓ enquanto o Shell roda (com a permissão do usuário); ao sair,
@@ -201,7 +203,10 @@ IDWriteTextLayout* Lay(const std::wstring& s, const wchar_t* fam, float size, DW
     tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     tf->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
     IDWriteTextLayout* l = nullptr;
-    ui::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, boxW, 2000, &l);
+    if (FAILED(ui::dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), tf, boxW, 2000, &l)) || !l) {
+        tf->Release();
+        return nullptr;
+    }
     tf->Release();
     return l;
 }
@@ -324,9 +329,11 @@ void Glyph(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const wchar_t* g, f
     tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
 
     IDWriteTextLayout* l = nullptr;
-    ui::dw->CreateTextLayout(g, 1, tf, 60, 2000, &l);
+    if (FAILED(ui::dw->CreateTextLayout(g, 1, tf, 60, 2000, &l)) || !l) {
+        tf->Release();
+        return;
+    }
     tf->Release();
-    if (!l) return;
 
     DWRITE_TEXT_METRICS tm{};
     l->GetMetrics(&tm);
@@ -400,8 +407,13 @@ Geo GeoOf(float W, float H) { return { W, H, W / 2, H - 164, H - 115, H - 100.5f
 const float FIELD_W = 120, FIELD_H = 20.5f, AVATAR = 53;
 
 void Draw(ID2D1DeviceContext* dc, Mon& m, float W, float H, double now) {
-    int ph = g_phase;
-    float t = (float)(now - g_phaseAt);
+    // Copy shared state under lock to avoid races with background threads
+    int ph; double phaseAt; bool menuOpen, checking; std::wstring pw, msg; int fails; ULONGLONG waitUntil; double shakeAt, caretAt; bool helloOk;
+    {
+        std::lock_guard<std::mutex> lk(g_lock);
+        ph = g_phase; phaseAt = g_phaseAt; menuOpen = g_menuOpen; checking = g_checking; pw = g_pw; msg = g_msg; fails = g_fails; waitUntil = g_waitUntil; shakeAt = g_shakeAt; caretAt = g_caretAt; helloOk = g_helloOk;
+    }
+    float t = (float)(now - phaseAt);
     // fundo: entra suave; sai suave revelando a mesa (o mesmo papel de parede)
     float bgA = 1, topA = 1, topDy = 0, topSc = 1, botA = 1, botDy = 0;
     if (ph == LOCKING) {
@@ -450,7 +462,7 @@ void Draw(ID2D1DeviceContext* dc, Mon& m, float W, float H, double now) {
     // canto de cima: fonte de entrada, bateria (se houver), energia
     {
         float y = 10, x = W - 25;
-        br->SetColor(D2D1::ColorF(1, 1, 1, (g_menuOpen ? 1.f : 0.92f) * topA));
+        br->SetColor(D2D1::ColorF(1, 1, 1, (menuOpen ? 1.f : 0.92f) * topA));
         Glyph(dc, br, L"\xE7E8", 13, { x, y + 1 });
         g_powerRc = D2D1::RectF(x - 11, 0, x + 11, 22);
         x -= 28;
@@ -499,32 +511,32 @@ void Draw(ID2D1DeviceContext* dc, Mon& m, float W, float H, double now) {
     if (auto* l = Lay(g_display, L"SF Pro Text", 13, DWRITE_FONT_WEIGHT_BOLD, 400)) { DrawAt(dc, l, g.cx, g.nameBase, br); l->Release(); }
 
     // campo da senha (chacoalha quando erra)
-    float st = (float)(now - g_shakeAt) / (float)SHAKE_MS, sx = 0;
+    float st = (float)(now - shakeAt) / (float)SHAKE_MS, sx = 0;
     if (st >= 0 && st < 1) sx = 15 * std::sin(st * 2 * 3.14159265f * 3.5f) * std::pow(1 - st, 1.6f);
     D2D1_RECT_F f = D2D1::RectF(g.cx - FIELD_W / 2 + sx, g.fieldTop, g.cx + FIELD_W / 2 + sx, g.fieldTop + FIELD_H);
-    bool waiting = GetTickCount64() < g_waitUntil;
+    bool waiting = GetTickCount64() < waitUntil;
     br->SetColor(D2D1::ColorF(1, 1, 1, (waiting ? 0.22f : 0.36f) * botA));
     dc->FillRoundedRectangle(D2D1::RoundedRect(f, FIELD_H / 2, FIELD_H / 2), br);
     float cy = (f.top + f.bottom) / 2;
-    if (!g_pw.empty()) {  // bolinhas
+    if (!pw.empty()) {  // bolinhas
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.95f * botA));
         float x = f.left + 11;
-        for (size_t i = 0; i < g_pw.size() && x < f.right - 26; i++, x += 7.2f) dc->FillEllipse(D2D1::Ellipse({ x, cy }, 2.6f, 2.6f), br);
-        if (!g_checking && std::fmod(now - g_caretAt, 1060.0) < 530) dc->FillRectangle(D2D1::RectF(x - 1.5f, cy - 6, x - 0.5f, cy + 6), br);
+        for (size_t i = 0; i < pw.size() && x < f.right - 26; i++, x += 7.2f) dc->FillEllipse(D2D1::Ellipse({ x, cy }, 2.6f, 2.6f), br);
+        if (!checking && std::fmod(now - caretAt, 1060.0) < 530) dc->FillRectangle(D2D1::RectF(x - 1.5f, cy - 6, x - 0.5f, cy + 6), br);
     } else if (auto* l = Lay(waiting ? Tr(L"Aguarde…") : Tr(L"Digite a Senha"), L"SF Pro Text", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, 300)) {
         DWRITE_TEXT_METRICS tm{}; l->GetMetrics(&tm);
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.55f * botA));
         DrawAt(dc, l, f.left + 10 + tm.width / 2, cy + 4, br); l->Release();
-        if (!g_checking && !waiting && std::fmod(now - g_caretAt, 1060.0) < 530) {
+        if (!checking && !waiting && std::fmod(now - caretAt, 1060.0) < 530) {
             br->SetColor(D2D1::ColorF(1, 1, 1, 0.9f * botA));
             dc->FillRectangle(D2D1::RectF(f.left + 9, cy - 6, f.left + 10, cy + 6), br);
         }
     }
     if (GetKeyState(VK_CAPITAL) & 1) {  // Caps Lock ligado, como no Mac
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.8f * botA));
-        if (auto* l = Lay(L"⇪", L"SF Pro Text", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, 30)) { DrawAt(dc, l, f.right - (g_pw.empty() ? 11 : 27), cy + 4, br); l->Release(); }
+        if (auto* l = Lay(L"⇪", L"SF Pro Text", 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, 30)) { DrawAt(dc, l, f.right - (pw.empty() ? 11 : 27), cy + 4, br); l->Release(); }
     }
-    if (g_checking) {  // girando enquanto confere
+    if (checking) {  // girando enquanto confere
         D2D1_POINT_2F c{ f.right - 11, cy };
         float a0 = (float)std::fmod(now / 1000.0 * 6.283, 6.283);  // uma volta por segundo
         for (int i = 0; i < 8; i++) {
@@ -532,7 +544,7 @@ void Draw(ID2D1DeviceContext* dc, Mon& m, float W, float H, double now) {
             br->SetColor(D2D1::ColorF(1, 1, 1, (0.2f + 0.8f * i / 7) * botA));
             dc->DrawLine({ c.x + 3 * std::cos(a), c.y + 3 * std::sin(a) }, { c.x + 6 * std::cos(a), c.y + 6 * std::sin(a) }, br, 1.3f);
         }
-    } else if (!g_pw.empty()) {  // botão de entrar (seta no círculo)
+    } else if (!pw.empty()) {  // botão de entrar (seta no círculo)
         D2D1_POINT_2F c{ f.right - 11, cy };
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.38f * botA));
         dc->FillEllipse(D2D1::Ellipse(c, 7.5f, 7.5f), br);
@@ -541,8 +553,8 @@ void Draw(ID2D1DeviceContext* dc, Mon& m, float W, float H, double now) {
         dc->DrawLine({ c.x + 0.5f, c.y - 3 }, { c.x + 3.6f, c.y }, br, 1.4f);
         dc->DrawLine({ c.x + 0.5f, c.y + 3 }, { c.x + 3.6f, c.y }, br, 1.4f);
     }
-    std::wstring hint = g_msg;
-    if (hint.empty() && g_helloOk && g_pw.empty()) hint = Tr(L"Pressione Enter para usar o Windows Hello");
+    std::wstring hint = msg;
+    if (hint.empty() && helloOk && pw.empty()) hint = Tr(L"Pressione Enter para usar o Windows Hello");
     if (!hint.empty()) if (auto* l = Lay(hint, L"SF Pro Text", 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, 190, true)) {
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.80f * botA));
         DrawAt(dc, l, g.cx, f.bottom + 15, br); l->Release();
@@ -550,7 +562,7 @@ void Draw(ID2D1DeviceContext* dc, Mon& m, float W, float H, double now) {
     dc->SetTransform(D2D1::Matrix3x2F::Identity());
 
     // menu de energia
-    if (g_menuOpen && ph == LOCKED) {
+    if (menuOpen && ph == LOCKED) {
         const wchar_t* items[] = { Tr(L"Suspender"), Tr(L"Reiniciar…"), Tr(L"Desligar…") };
         float mw = 150, ih = 22, mx = std::min(W - mw - 6, g_powerRc.left), my = 26;
         g_menuRc = D2D1::RectF(mx, my, mx + mw, my + 10 + ih * 3);
@@ -589,7 +601,9 @@ Mon* Primary() { for (auto& m : g_mons) if (m.primary) return &m; return g_mons.
 
 // ---- foco: a tela de bloqueio fica por cima de tudo e com o teclado
 void Assert(bool focus) {
-    if (g_helloBusy) return;  // a janela do Windows Hello precisa ficar na frente
+    bool helloBusy;
+    { std::lock_guard<std::mutex> lk(g_lock); helloBusy = g_helloBusy; }
+    if (helloBusy) return;  // a janela do Windows Hello precisa ficar na frente
     for (auto& m : g_mons) if (m.h) SetWindowPos(m.h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     Mon* p = Primary();
     if (focus && p && GetForegroundWindow() != p->h) {
@@ -612,15 +626,19 @@ void Finish() {  // fim da animação de desbloquear
 void Unlock(const wchar_t* why) {
     if (g_phase != LOCKED && g_phase != LOCKING) return;
     Log(L"bloqueio: desbloqueado (%ls)", why);
-    Wipe(g_pw);
-    g_menuOpen = false; g_msg.clear(); g_fails = 0; g_waitUntil = 0;
-    g_phase = UNLOCKING; g_phaseAt = anim::Now();
+    {
+        std::lock_guard<std::mutex> lk(g_lock);
+        Wipe(g_pw);
+        g_menuOpen = false; g_msg.clear(); g_fails = 0; g_waitUntil = 0;
+        g_phase = UNLOCKING; g_phaseAt = anim::Now();
+        g_demo = false;
+    }
     if (!g_preview) { dock::SetFullscreen(false); menubar::SetFullscreen(false); }
     if (Mon* p = Primary()) ui::FrameClock(p->h, WM_BQ_FRAME, true);
-    g_demo = false;
 }
 
 void Fail() {
+    std::lock_guard<std::mutex> lk(g_lock);
     g_fails++;
     g_shakeAt = anim::Now();
     MessageBeep(0xFFFFFFFF);
@@ -634,8 +652,11 @@ void Fail() {
 
 // Windows Hello (o "Touch ID" daqui): rosto, digital ou o PIN, na janela do próprio Windows
 void StartHello(HWND h) {
-    if (!g_helloOk || g_helloBusy) return;
-    g_helloBusy = true;
+    {
+        std::lock_guard<std::mutex> lk(g_lock);
+        if (!g_helloOk || g_helloBusy) return;
+        g_helloBusy = true;
+    }
     std::thread([h] {
         bool ok = false;
         try {
@@ -653,12 +674,16 @@ void StartHello(HWND h) {
 }
 
 void Submit(HWND h) {
-    if (g_checking || g_phase != LOCKED || g_preview) return;
-    if (GetTickCount64() < g_waitUntil) { g_shakeAt = anim::Now(); return; }
-    if (g_pw.empty()) { StartHello(h); return; }
-    g_checking = true;
-    std::wstring pw = g_pw;  // cópia só para a thread, zerada logo depois
-    Wipe(g_pw);
+    std::wstring pw;
+    {
+        std::lock_guard<std::mutex> lk(g_lock);
+        if (g_checking || g_phase != LOCKED || g_preview) return;
+        if (GetTickCount64() < g_waitUntil) { g_shakeAt = anim::Now(); return; }
+        if (g_pw.empty()) { StartHello(h); return; }
+        pw = g_pw;
+        Wipe(g_pw);
+        g_checking = true;
+    }
     std::wstring user = g_user, msa = g_msa;
     std::thread([h, pw, user, msa]() mutable {
         int own = HasOwnPassword() ? CheckOwnPassword(pw) : -1;  // senha própria da tela, se definida
@@ -692,7 +717,7 @@ void Submit(HWND h) {
 }
 
 void Power(int i) {
-    g_menuOpen = false;
+    { std::lock_guard<std::mutex> lk(g_lock); g_menuOpen = false; }
     if (i == 0) { Log(L"bloqueio: suspender"); SetSuspendState(FALSE, FALSE, FALSE); return; }
     HANDLE tok;
     if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tok)) {
@@ -707,7 +732,9 @@ void Power(int i) {
 }
 
 int MenuHit(D2D1_POINT_2F p) {
-    if (!g_menuOpen || p.x < g_menuRc.left || p.x > g_menuRc.right) return -1;
+    bool menuOpen;
+    { std::lock_guard<std::mutex> lk(g_lock); menuOpen = g_menuOpen; }
+    if (!menuOpen || p.x < g_menuRc.left || p.x > g_menuRc.right) return -1;
     int i = (int)((p.y - g_menuRc.top - 5) / 22);
     return p.y >= g_menuRc.top + 5 && i >= 0 && i < 3 ? i : -1;
 }
@@ -726,15 +753,25 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_TIMER:
         if (w == 1) { if (g_phase == LOCKED || g_phase == LOCKING) Assert(true); }
-        if (w == 2 && g_waitUntil && GetTickCount64() >= g_waitUntil) { g_waitUntil = 0; g_msg.clear(); }
+        if (w == 2) {
+            std::lock_guard<std::mutex> lk(g_lock);
+            if (g_waitUntil && GetTickCount64() >= g_waitUntil) { g_waitUntil = 0; g_msg.clear(); }
+        }
         return 0;
     case WM_BQ_RESULT: {
-        g_checking = false;
+        {
+            std::lock_guard<std::mutex> lk(g_lock);
+            g_checking = false;
+        }
         DWORD err = (DWORD)l & 0x3FFFFFFF; bool hadText = (l & 0x80000000) != 0, pinLike = (l & 0x40000000) != 0;
         if (w) { Unlock(L"senha"); return 0; }
-        if (err == ERROR_LOGON_FAILURE && pinLike && g_helloOk && !g_helloBusy) {
+        bool helloOk = g_helloOk, helloBusy = g_helloBusy;
+        if (err == ERROR_LOGON_FAILURE && pinLike && helloOk && !helloBusy) {
             Log(L"bloqueio: não era a senha e parece um PIN: Windows Hello");
-            g_msg = Tr(L"Para usar o PIN, confirme no Windows Hello.");
+            {
+                std::lock_guard<std::mutex> lk(g_lock);
+                g_msg = Tr(L"Para usar o PIN, confirme no Windows Hello.");
+            }
             StartHello(h);
             PaintAll();
             return 0;
@@ -742,8 +779,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (err == ERROR_LOGON_FAILURE || (err == ERROR_ACCOUNT_RESTRICTION && !hadText)) { Log(L"bloqueio: senha incorreta"); Fail(); return 0; }
         if (err == ERROR_ACCOUNT_LOCKED_OUT) {
             Log(L"bloqueio: conta travada pelo Windows (1909)");
-            g_shakeAt = anim::Now();
-            g_msg = Tr(L"O Windows travou a conta por tentativas. Use Ctrl⁠+⁠Alt⁠+⁠Del → Bloquear e o PIN.");
+            {
+                std::lock_guard<std::mutex> lk(g_lock);
+                g_shakeAt = anim::Now();
+                g_msg = Tr(L"O Windows travou a conta por tentativas. Use Ctrl⁠+⁠Alt⁠+⁠Del → Bloquear e o PIN.");
+            }
             return 0;
         }
         // issue #78 (segurança): qualquer outro erro do LogonUserW (sem servidor de logon, conta desativada, tipo de logon
@@ -751,8 +791,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         // (falha fechada): o campo treme e mostra o erro; o Windows Hello continua valendo, e Ctrl+Alt+Del → Bloquear é a
         // saída do Windows. Não conta para a espera das senhas erradas.
         Log(L"bloqueio: LogonUserW falhou com %lu (não é senha errada): continua travado", err);
-        g_shakeAt = anim::Now();
         {
+            std::lock_guard<std::mutex> lk(g_lock);
+            g_shakeAt = anim::Now();
             wchar_t m[200];
             swprintf_s(m, Tr(L"O Windows não confirmou a senha (erro %lu). Tente de novo ou use Ctrl⁠+⁠Alt⁠+⁠Del → Bloquear."), err);
             g_msg = m;
@@ -761,48 +802,69 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         PaintAll();
         return 0;
     }
-    case WM_BQ_HELLO:
+    case WM_BQ_HELLO: {
+        std::lock_guard<std::mutex> lk(g_lock);
         g_helloBusy = false;
         if (w) Unlock(L"Windows Hello");
+        break;
+    }
         else Assert(true);
         return 0;
     case WM_CLOSE: return 0;
     case WM_SYSCOMMAND: if ((w & 0xFFF0) == SC_CLOSE || (w & 0xFFF0) == SC_KEYMENU) return 0; break;
     case WM_SETCURSOR: SetCursor(LoadCursorW(nullptr, IDC_ARROW)); return TRUE;
     case WM_MOUSEACTIVATE: return MA_ACTIVATE;
-    case WM_MOUSEMOVE: if (me && me->primary && g_menuOpen) {
-        float sc = ui::Scale(h); int hv = MenuHit({ (short)LOWORD(l) / sc, (short)HIWORD(l) / sc });
-        if (hv != g_menuHover) { g_menuHover = hv; PaintAll(); }
-    } return 0;
+    case WM_MOUSEMOVE: {
+        bool menuOpen; int menuHover;
+        { std::lock_guard<std::mutex> lk(g_lock); menuOpen = g_menuOpen; menuHover = g_menuHover; }
+        if (me && me->primary && menuOpen) {
+            float sc = ui::Scale(h); int hv = MenuHit({ (short)LOWORD(l) / sc, (short)HIWORD(l) / sc });
+            if (hv != menuHover) { std::lock_guard<std::mutex> lk(g_lock); g_menuHover = hv; PaintAll(); }
+        }
+        return 0;
+    }
     case WM_LBUTTONDOWN: {
         Mon* p = Primary();
         if (!me || !me->primary) { if (p) SetForegroundWindow(p->h); return 0; }
         float sc = ui::Scale(h);
         D2D1_POINT_2F pt{ (short)LOWORD(l) / sc, (short)HIWORD(l) / sc };
-        if (g_menuOpen) { int i = MenuHit(pt); g_menuOpen = false; if (i >= 0) Power(i); PaintAll(); return 0; }
-        if (pt.x >= g_powerRc.left && pt.x <= g_powerRc.right && pt.y <= g_powerRc.bottom) { g_menuOpen = true; g_menuHover = -1; PaintAll(); return 0; }
+        bool menuOpen;
+        { std::lock_guard<std::mutex> lk(g_lock); menuOpen = g_menuOpen; }
+        if (menuOpen) { int i = MenuHit(pt); { std::lock_guard<std::mutex> lk(g_lock); g_menuOpen = false; } if (i >= 0) Power(i); PaintAll(); return 0; }
+        if (pt.x >= g_powerRc.left && pt.x <= g_powerRc.right && pt.y <= g_powerRc.bottom) { std::lock_guard<std::mutex> lk(g_lock); g_menuOpen = true; g_menuHover = -1; PaintAll(); return 0; }
         RECT rc; GetClientRect(h, &rc);
         Geo g = GeoOf(rc.right / sc, rc.bottom / sc);
-        if (!g_pw.empty() && std::fabs(pt.x - (g.cx + FIELD_W / 2 - 11)) < 10 && std::fabs(pt.y - (g.fieldTop + FIELD_H / 2)) < 10) Submit(h);
+        bool pwEmpty;
+        { std::lock_guard<std::mutex> lk(g_lock); pwEmpty = g_pw.empty(); }
+        if (!pwEmpty && std::fabs(pt.x - (g.cx + FIELD_W / 2 - 11)) < 10 && std::fabs(pt.y - (g.fieldTop + FIELD_H / 2)) < 10) Submit(h);
         return 0;
     }
-    case WM_KEYDOWN: case WM_SYSKEYDOWN:
-        if (g_phase != LOCKED && g_phase != LOCKING) return 0;
-        if (g_menuOpen && w == VK_ESCAPE) { g_menuOpen = false; PaintAll(); return 0; }
-        if (w == VK_ESCAPE) { Wipe(g_pw); PaintAll(); }
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: {
+        int phase;
+        { std::lock_guard<std::mutex> lk(g_lock); phase = g_phase; }
+        if (phase != LOCKED && phase != LOCKING) return 0;
+        bool menuOpen;
+        { std::lock_guard<std::mutex> lk(g_lock); menuOpen = g_menuOpen; }
+        if (menuOpen && w == VK_ESCAPE) { std::lock_guard<std::mutex> lk(g_lock); g_menuOpen = false; PaintAll(); return 0; }
+        if (w == VK_ESCAPE) { std::lock_guard<std::mutex> lk(g_lock); Wipe(g_pw); PaintAll(); }
         if (w == VK_RETURN) Submit(h);
         if (w == VK_CAPITAL) PaintAll();
         return 0;
-    case WM_CHAR:
-        if (g_phase != LOCKED && g_phase != LOCKING) return 0;
-        if (g_checking || GetTickCount64() < g_waitUntil) return 0;
-        if (w == 8) { if (!g_pw.empty()) { g_pw.back() = 0; g_pw.pop_back(); } }
-        else if (w >= 32 && g_pw.size() < 256) g_pw += (wchar_t)w;
+    }
+    case WM_CHAR: {
+        int phase;
+        { std::lock_guard<std::mutex> lk(g_lock); phase = g_phase; }
+        if (phase != LOCKED && phase != LOCKING) return 0;
+        bool checking; ULONGLONG waitUntil;
+        { std::lock_guard<std::mutex> lk(g_lock); checking = g_checking; waitUntil = g_waitUntil; }
+        if (checking || GetTickCount64() < waitUntil) return 0;
+        if (w == 8) { std::lock_guard<std::mutex> lk(g_lock); if (!g_pw.empty()) { g_pw.back() = 0; g_pw.pop_back(); } }
+        else if (w >= 32) { std::lock_guard<std::mutex> lk(g_lock); if (g_pw.size() < 256) g_pw += (wchar_t)w; }
         else return 0;
-        if (g_fails < 2 && !g_waitUntil) g_msg.clear();
-        g_caretAt = anim::Now();
+        { std::lock_guard<std::mutex> lk(g_lock); if (g_fails < 2 && !g_waitUntil) g_msg.clear(); g_caretAt = anim::Now(); }
         PaintAll();
         return 0;
+    }
     case WM_SYSCHAR: return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -812,20 +874,28 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     static UINT lockMsg = RegisterWindowMessageW(L"ShellBloquearTela");
     if (m == lockMsg && lockMsg) {
-        if (w == 9) { if (g_phase == LOCKED) { g_demo = true; Unlock(L"teste"); } }      // fecha o teste
-        else if (w == 8) { if (g_phase == LOCKED) { g_shakeAt = anim::Now(); g_fails++; g_msg = g_fails >= 2 ? Tr(L"Senha incorreta. Esqueceu? Ctrl⁠+⁠Alt⁠+⁠Del → Bloquear usa o PIN do Windows.") : L""; } }  // teste do chacoalho, sem senha
+        int phase;
+        { std::lock_guard<std::mutex> lk(g_lock); phase = g_phase; }
+        if (w == 9) { if (phase == LOCKED) { std::lock_guard<std::mutex> lk(g_lock); g_demo = true; Unlock(L"teste"); } }      // fecha o teste
+        else if (w == 8) { if (phase == LOCKED) { std::lock_guard<std::mutex> lk(g_lock); g_shakeAt = anim::Now(); g_fails++; g_msg = g_fails >= 2 ? Tr(L"Senha incorreta. Esqueceu? Ctrl⁠+⁠Alt⁠+⁠Del → Bloquear usa o PIN do Windows.") : L""; } }  // teste do chacoalho, sem senha
         else bloqueio::Lock();
         return 0;
     }
     switch (m) {
     case WM_WTSSESSION_CHANGE:
-        if (w == WTS_SESSION_UNLOCK && (g_phase == LOCKED || g_phase == LOCKING)) Unlock(L"Windows desbloqueado (PIN/senha do Windows)");
+        if (w == WTS_SESSION_UNLOCK) {
+            int phase;
+            { std::lock_guard<std::mutex> lk(g_lock); phase = g_phase; }
+            if (phase == LOCKED || phase == LOCKING) Unlock(L"Windows desbloqueado (PIN/senha do Windows)");
+        }
         return 0;
     case WM_POWERBROADCAST:
         if (w == PBT_POWERSETTINGCHANGE) {
             auto* ps = (POWERBROADCAST_SETTING*)l;
+            int phase;
+            { std::lock_guard<std::mutex> lk(g_lock); phase = g_phase; }
             if (ps && ps->PowerSetting == GUID_CONSOLE_DISPLAY_STATE && ps->DataLength >= 4 && *(DWORD*)ps->Data == 0 &&
-                shell::Setting(L"bloqueio_ao_apagar", L"1") == L"1" && Enabled() && g_phase == HIDDEN) {
+                shell::Setting(L"bloqueio_ao_apagar", L"1") == L"1" && Enabled() && phase == HIDDEN) {
                 Log(L"bloqueio: tela apagou");
                 bloqueio::Lock();
             }
@@ -858,24 +928,33 @@ void StartWatchdog() {
 // ---- imagem em arquivo (testes sem cobrir a tela de ninguém)
 bool SavePng(ID2D1Bitmap1* bmp, int w, int h, const std::wstring& path) {
     auto* dc = ui::Gpu();
+    if (!dc) return false;
     ID2D1Bitmap1* cpu = nullptr;
-    dc->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+    HRESULT hr = dc->CreateBitmap(D2D1::SizeU(w, h), nullptr, 0,
+                     D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
                      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &cpu);
-    if (!cpu) return false;
+    if (FAILED(hr) || !cpu) return false;
     cpu->CopyFromBitmap(nullptr, bmp, nullptr);
     D2D1_MAPPED_RECT mr{};
     bool ok = false;
     if (SUCCEEDED(cpu->Map(D2D1_MAP_OPTIONS_READ, &mr))) {
         IWICImagingFactory* wic = nullptr; IWICStream* st = nullptr; IWICBitmapEncoder* enc = nullptr; IWICBitmapFrameEncode* fr = nullptr;
-        if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) &&
-            SUCCEEDED(wic->CreateStream(&st)) && SUCCEEDED(st->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
-            SUCCEEDED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) && SUCCEEDED(enc->Initialize(st, WICBitmapEncoderNoCache)) &&
-            SUCCEEDED(enc->CreateNewFrame(&fr, nullptr)) && SUCCEEDED(fr->Initialize(nullptr))) {
+        hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+        if (SUCCEEDED(hr)) hr = wic->CreateStream(&st);
+        if (SUCCEEDED(hr)) hr = st->InitializeFromFilename(path.c_str(), GENERIC_WRITE);
+        if (SUCCEEDED(hr)) hr = wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc);
+        if (SUCCEEDED(hr)) hr = enc->Initialize(st, WICBitmapEncoderNoCache);
+        if (SUCCEEDED(hr)) hr = enc->CreateNewFrame(&fr, nullptr);
+        if (SUCCEEDED(hr)) hr = fr->Initialize(nullptr);
+        if (SUCCEEDED(hr)) {
             WICPixelFormatGUID fmt = GUID_WICPixelFormat32bppPBGRA;
             fr->SetSize(w, h); fr->SetPixelFormat(&fmt);
             ok = SUCCEEDED(fr->WritePixels(h, mr.pitch, mr.pitch * h, mr.bits)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
         }
-        if (fr) fr->Release(); if (enc) enc->Release(); if (st) st->Release(); if (wic) wic->Release();
+        if (fr) fr->Release();
+        if (enc) enc->Release();
+        if (st) st->Release();
+        if (wic) wic->Release();
         cpu->Unmap();
     }
     cpu->Release();
@@ -903,7 +982,9 @@ void bloqueio::Create(HINSTANCE hi) {
         try {
             winrt::init_apartment(winrt::apartment_type::multi_threaded);
             using namespace winrt::Windows::Security::Credentials::UI;
-            g_helloOk = UserConsentVerifier::CheckAvailabilityAsync().get() == UserConsentVerifierAvailability::Available;
+            bool ok = UserConsentVerifier::CheckAvailabilityAsync().get() == UserConsentVerifierAvailability::Available;
+            std::lock_guard<std::mutex> lk(g_lock);
+            g_helloOk = ok;
         } catch (...) {}
     }).detach();
     if (!g_preview && Enabled() && shell::Setting(L"tecla_windows_launchpad", L"1") == L"1" && shell::Setting(L"bloqueio_winl", L"1") != L"0") {

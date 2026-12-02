@@ -79,11 +79,21 @@ inline bool Dark() {
 }
 inline float Sc() { return GetDpiForWindow(wnd) / 96.f; }
 
+// Para fontes de ícones (Segoe Fluent Icons / Segoe MDL2 Assets), não usar a reserva CJK
+// pois os glifos estão na Private Use Area (E700-E7E8) e a reserva CJK tenta mapeá-los para fontes CJK.
+inline bool IsIconFont(const wchar_t* fam) {
+    return fam && (wcsstr(fam, L"Segoe Fluent Icons") || wcsstr(fam, L"Segoe MDL2 Assets"));
+}
+
 inline IDWriteTextFormat* Fmt(float size, DWRITE_FONT_WEIGHT w = DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT a = DWRITE_TEXT_ALIGNMENT_LEADING,
                               bool wrap = false, const wchar_t* fam = nullptr) {
     IDWriteTextFormat* f = nullptr;
-    cjk::Format(dw, fam ? fam : family.c_str(), nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &f);
-    if (!f) return nullptr;
+    const wchar_t* useFam = fam ? fam : family.c_str();
+    // Skip CJK fallback for icon fonts
+    HRESULT hr = IsIconFont(useFam)
+        ? dw->CreateTextFormat(useFam, nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &f)
+        : cjk::Format(dw, useFam, nullptr, w, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &f);
+    if (FAILED(hr) || !f) return nullptr;
     f->SetTextAlignment(a);
     f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     f->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -98,8 +108,7 @@ inline const wchar_t* IconFamily() { static const wchar_t* f = HasFont(L"Segoe F
 
 inline float TextW(IDWriteTextFormat* f, const std::wstring& s) {
     IDWriteTextLayout* l = nullptr;
-    dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, 10000, 100, &l);
-    if (!l) return 0;
+    if (FAILED(dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), f, 10000, 100, &l)) || !l) return 0;
     DWRITE_TEXT_METRICS m{}; l->GetMetrics(&m); l->Release();
     return m.widthIncludingTrailingWhitespace;
 }
