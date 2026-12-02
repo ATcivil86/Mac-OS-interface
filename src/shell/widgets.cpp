@@ -31,7 +31,7 @@ inline float WidgetRadius() { return liquid::On() ? 26.f : RADIUS_SEQ; }  // Tah
 const UINT WM_WX_READY = WM_APP + 60;
 const float PI = 3.14159265f;
 
-enum Kind { K_WORLD, K_WEATHER, K_CLOCK, K_CALENDAR, K_SUN };
+enum Kind { K_WORLD, K_WEATHER, K_CLOCK, K_DIGITAL, K_CALENDAR, K_SUN, K_BATTERY, K_MEMORY };
 struct Widget {
     Kind kind; const wchar_t* id; const wchar_t* name; float w, h;
     HWND wnd = nullptr, back = nullptr;
@@ -241,10 +241,22 @@ D2D1_COLOR_F C(float r, float g, float b, float a = 1) { return D2D1::ColorF(r, 
 const D2D1_COLOR_F WHITE = { 1, 1, 1, 1 }, ORANGE = { 1, 0.584f, 0, 1 }, RED = { 1, 0.231f, 0.188f, 1 };
 
 void Txt(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& s, float size, DWRITE_FONT_WEIGHT wgt,
-         DWRITE_TEXT_ALIGNMENT al, D2D1_RECT_F r, D2D1_COLOR_F c, bool display = false) {
+         DWRITE_TEXT_ALIGNMENT al, D2D1_RECT_F r, D2D1_COLOR_F c, bool display = false, const wchar_t* family = nullptr) {
     IDWriteTextFormat* tf = nullptr;
-    if (FAILED(cjk::Format(ui::dw, display ? L"SF Pro Display" : ui::family.c_str(), nullptr, wgt, DWRITE_FONT_STYLE_NORMAL,
-                                        DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf)) || !tf) return;
+    const wchar_t* font = family ? family : display ? L"SF Pro Display" : ui::family.c_str();
+    HRESULT hr = cjk::Format(ui::dw, font, nullptr, wgt, DWRITE_FONT_STYLE_NORMAL,
+                             DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf);
+    if ((FAILED(hr) || !tf) && family) {
+        if (tf) { tf->Release(); tf = nullptr; }
+        hr = cjk::Format(ui::dw, ui::family.c_str(), nullptr, wgt, DWRITE_FONT_STYLE_NORMAL,
+                         DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf);
+        if (FAILED(hr) || !tf) {
+            if (tf) { tf->Release(); tf = nullptr; }
+            hr = cjk::Format(ui::dw, L"Segoe UI", nullptr, wgt, DWRITE_FONT_STYLE_NORMAL,
+                             DWRITE_FONT_STRETCH_NORMAL, size, L"pt-br", &tf);
+        }
+    }
+    if (FAILED(hr) || !tf) return;
     tf->SetTextAlignment(al);
     tf->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     tf->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -576,6 +588,96 @@ void PaintClock(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, ID2D1StrokeSty
     Txt(dc, br, idioma::Date(t, 1), 13, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING, D2D1::RectF(h + 6, 116, w - 12, 134), sub);
 }
 
+std::wstring DigitalClockFont() {
+    std::wstring f = shell::Setting(L"widget.relogio_digital.fonte", L"sf-display");
+    if (f == L"sf-rounded") return L"SF Pro Rounded";
+    if (f == L"segoe") return L"Segoe UI";
+    if (f == L"bahnschrift") return L"Bahnschrift";
+    if (f == L"georgia") return L"Georgia";
+    if (f == L"consolas") return L"Consolas";
+    return L"SF Pro Display";
+}
+
+void PaintDigitalClock(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
+    SYSTEMTIME t; GetLocalTime(&t);
+    std::wstring font = DigitalClockFont();
+    std::wstring time = shell::Hora(t, shell::Setting(L"widget.relogio_digital.segundos", L"0") == L"1");
+    std::wstring date = idioma::Cap(idioma::DayName(t.wDayOfWeek)) + L", " + idioma::Date(t, 1);
+    float timeSize = w < SMALL + 1 ? 36.f : h > SMALL + 1 ? 86.f : 64.f;
+    if (time.size() > 5) timeSize *= w < SMALL + 1 ? 0.82f : h > SMALL + 1 ? 0.86f : 0.88f;
+    float timeTop = h > SMALL + 1 ? 82.f : 45.f;
+    float dateTop = h > SMALL + 1 ? 184.f : w < SMALL + 1 ? 108.f : 132.f;
+    D2D1_COLOR_F ink = dark ? C(1, 1, 1, 0.96f) : C(0.10f, 0.10f, 0.12f, 0.96f);
+    D2D1_COLOR_F shadow = C(0, 0, 0, dark ? 0.28f : 0.18f);
+    D2D1_RECT_F tr = D2D1::RectF(8, timeTop - 2, w - 8, timeTop + timeSize + 12);
+    Txt(dc, br, time, timeSize, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER,
+        D2D1::RectF(tr.left, tr.top + 2, tr.right, tr.bottom + 2), shadow, false, font.c_str());
+    Txt(dc, br, time, timeSize, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER, tr, ink, false, font.c_str());
+    Txt(dc, br, date, h > SMALL + 1 ? 18.f : 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        DWRITE_TEXT_ALIGNMENT_CENTER, D2D1::RectF(10, dateTop, w - 10, dateTop + 26),
+        dark ? C(1, 1, 1, 0.76f) : C(0.12f, 0.12f, 0.14f, 0.74f), false, font.c_str());
+}
+
+void PaintBattery(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
+    SYSTEM_POWER_STATUS ps{};
+    bool statusAvailable = GetSystemPowerStatus(&ps) != FALSE;
+    bool statusKnown = statusAvailable && ps.BatteryFlag != 255;
+    bool hasBattery = statusKnown && ps.BatteryFlag != 128 && ps.BatteryLifePercent <= 100;
+    D2D1_COLOR_F ink = dark ? WHITE : C(0.10f, 0.10f, 0.12f);
+    Txt(dc, br, Tr(L"Bateria"), 12, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING,
+        D2D1::RectF(18, 18, w - 18, 38), dark ? C(1, 1, 1, 0.75f) : C(0, 0, 0, 0.55f));
+    if (!statusKnown) {
+        Txt(dc, br, Tr(L"Indisponível"), 20, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER,
+            D2D1::RectF(8, 60, w - 8, 110), ink);
+        return;
+    }
+    if (!hasBattery) {
+        Txt(dc, br, Tr(L"Sem bateria"), 22, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER,
+            D2D1::RectF(8, 58, w - 8, 108), ink);
+        Txt(dc, br, Tr(L"Este dispositivo não tem bateria"), 12, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER,
+            D2D1::RectF(10, 112, w - 10, 144), dark ? C(1, 1, 1, 0.65f) : C(0, 0, 0, 0.55f));
+        return;
+    }
+    wchar_t pct[16]; swprintf_s(pct, L"%u%%", (unsigned)ps.BatteryLifePercent);
+    Txt(dc, br, pct, 40, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER,
+        D2D1::RectF(8, 46, w - 8, 102), ink, true);
+    D2D1_RECT_F track = D2D1::RectF(24, 112, w - 24, 124);
+    br->SetColor(dark ? C(1, 1, 1, 0.18f) : C(0, 0, 0, 0.12f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(track, 6, 6), br);
+    float fill = (track.right - track.left) * ps.BatteryLifePercent / 100.f;
+    br->SetColor(ps.BatteryLifePercent <= 20 ? RED : C(0.30f, 0.83f, 0.46f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(track.left, track.top, track.left + fill, track.bottom), 6, 6), br);
+    Txt(dc, br, ps.ACLineStatus == 1 ? Tr(L"Carregando") : Tr(L"Na bateria"), 12, DWRITE_FONT_WEIGHT_MEDIUM,
+        DWRITE_TEXT_ALIGNMENT_CENTER, D2D1::RectF(12, 132, w - 12, 152), dark ? C(1, 1, 1, 0.70f) : C(0, 0, 0, 0.55f));
+}
+
+void PaintMemory(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
+    MEMORYSTATUSEX ms{ sizeof(ms) };
+    bool ok = GlobalMemoryStatusEx(&ms) != FALSE && ms.ullTotalPhys != 0;
+    D2D1_COLOR_F ink = dark ? WHITE : C(0.10f, 0.10f, 0.12f);
+    Txt(dc, br, Tr(L"Memória"), 12, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING,
+        D2D1::RectF(18, 18, w - 18, 38), dark ? C(1, 1, 1, 0.75f) : C(0, 0, 0, 0.55f));
+    if (!ok) {
+        Txt(dc, br, Tr(L"Indisponível"), 20, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER,
+            D2D1::RectF(8, 60, w - 8, 110), ink);
+        return;
+    }
+    wchar_t pct[16], amount[64];
+    swprintf_s(pct, L"%u%%", (unsigned)ms.dwMemoryLoad);
+    swprintf_s(amount, L"%.1f / %.1f GB", (ms.ullTotalPhys - ms.ullAvailPhys) / 1073741824.0,
+               ms.ullTotalPhys / 1073741824.0);
+    Txt(dc, br, pct, 40, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER,
+        D2D1::RectF(8, 46, w - 8, 102), ink, true);
+    D2D1_RECT_F track = D2D1::RectF(24, 112, w - 24, 124);
+    br->SetColor(dark ? C(1, 1, 1, 0.18f) : C(0, 0, 0, 0.12f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(track, 6, 6), br);
+    float fill = (track.right - track.left) * ms.dwMemoryLoad / 100.f;
+    br->SetColor(ui::Accent());
+    dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(track.left, track.top, track.left + fill, track.bottom), 6, 6), br);
+    Txt(dc, br, amount, 12, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER,
+        D2D1::RectF(12, 132, w - 12, 152), dark ? C(1, 1, 1, 0.70f) : C(0, 0, 0, 0.55f));
+}
+
 // ---------------------------------------------------------------- calendário
 void PaintCalendar(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
     if (!dark) { br->SetColor(WHITE); dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0, 0, w, h), WidgetRadius(), WidgetRadius()), br); }
@@ -692,8 +794,11 @@ void Paint(Widget& wd) {
         case K_WORLD: PaintWorld(dc, br, st, wd.w, wd.h, dark); break;
         case K_WEATHER: PaintWeather(dc, br, wd.w, wd.h, dark); break;
         case K_CLOCK: PaintClock(dc, br, st, wd.w, wd.h, dark); break;
+        case K_DIGITAL: PaintDigitalClock(dc, br, wd.w, wd.h, dark); break;
         case K_CALENDAR: PaintCalendar(dc, br, wd.w, wd.h, dark); break;
         case K_SUN: PaintSun(dc, br, st, wd.w, wd.h, dark); break;
+        case K_BATTERY: PaintBattery(dc, br, wd.w, wd.h, dark); break;
+        case K_MEMORY: PaintMemory(dc, br, wd.w, wd.h, dark); break;
         }
         if (liquid::On()) liquid::Rim(dc, D2D1::RectF(0, 0, wd.w, wd.h), WidgetRadius(), dark, 0.9f);  // Tahoe: contorno especular
         else if (dark) {  // borda clarinha do vidro
@@ -705,7 +810,8 @@ void Paint(Widget& wd) {
     if (st) st->Release();
     ui::GpuEnd(wd.s);
     D2D1_COLOR_F tint = dark ? C(0.10f, 0.10f, 0.11f, 0.38f)
-                      : wd.kind == K_CLOCK ? C(0.96f, 0.95f, 1.0f, 0.30f) : C(1, 1, 1, 0);
+                      : wd.kind == K_CLOCK || wd.kind == K_DIGITAL || wd.kind == K_BATTERY || wd.kind == K_MEMORY
+                          ? C(0.96f, 0.95f, 1.0f, 0.30f) : C(1, 1, 1, 0);
     if (g_vidroWidgets) {  // vidro claro (Transparente) ou na cor de destaque (Tingido), o papel de parede aparece
         if (est == L"tingido") { D2D1_COLOR_F a = ui::Accent(); tint = C(a.r, a.g, a.b, 0.42f); }
         else tint = C(1, 1, 1, g_dark ? 0.12f : 0.22f);
@@ -800,6 +906,9 @@ void DefaultCell(const Widget& wd, int& rc, int& row) {
     case K_CLOCK: rc = 1; row = 1; break;
     case K_CALENDAR: rc = 0; row = 1; break;
     case K_SUN: rc = 2; row = 1; break;
+    case K_DIGITAL: rc = 0; row = 2; break;
+    case K_BATTERY: rc = 2; row = 2; break;
+    case K_MEMORY: rc = 2; row = 3; break;
     }
 }
 
@@ -915,7 +1024,7 @@ void Show(Widget& wd, bool on) {
 // Tamanho (issue #39): widget.<id>.tam = p, m ou g. O Nascer do Sol não tem o grande.
 const float LARGE = MEDIUM;
 bool TemTamanho(const Widget& wd, wchar_t t) { return !(wd.kind == K_SUN && t == L'g'); }
-wchar_t TamanhoPadrao(const Widget& wd) { return wd.kind == K_WEATHER || wd.kind == K_WORLD ? L'm' : L'p'; }
+wchar_t TamanhoPadrao(const Widget& wd) { return wd.kind == K_WEATHER || wd.kind == K_WORLD || wd.kind == K_DIGITAL ? L'm' : L'p'; }
 void AplicaTamanho(Widget& wd, wchar_t t) {
     if (!TemTamanho(wd, t)) t = TamanhoPadrao(wd);
     wd.w = t == L'p' ? SMALL : MEDIUM;
@@ -936,7 +1045,9 @@ void Click(Widget& wd) {
         for (auto& c : url) if (c == L' ') c = L'+';
         target = url.c_str(); break;
     }
-    case K_CLOCK: case K_WORLD: target = L"ms-clock:"; break;
+    case K_CLOCK: case K_DIGITAL: case K_WORLD: target = L"ms-clock:"; break;
+    case K_BATTERY: target = L"ms-settings:batterysaver"; break;
+    case K_MEMORY: target = L"resmon.exe"; break;
     case K_CALENDAR: {  // o app Calendário do WacOS (o "outlookcal:" dá erro sem o Outlook)
         std::wstring app = shell::dir + L"\\" EXE_CALENDAR;
         if (GetFileAttributesW(app.c_str()) != INVALID_FILE_ATTRIBUTES) { shell::Abrir(L"open", app.c_str(), nullptr, shell::dir.c_str(), SW_SHOWNORMAL); return; }
@@ -1105,7 +1216,8 @@ LRESULT CALLBACK TimerProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         for (auto& w : g_w) {
             if (!w.on) continue;
             if (below) PlaceAtDesktop(w);
-            if (all || w.kind == K_CLOCK || w.kind == K_WORLD) Paint(w);
+            if (all || w.kind == K_CLOCK || w.kind == K_WORLD || w.kind == K_DIGITAL ||
+                (tick % 5 == 0 && (w.kind == K_BATTERY || w.kind == K_MEMORY))) Paint(w);
         }
         return 0;
     }
@@ -1140,6 +1252,7 @@ void widgets::SettingsChanged() {
         if (!wd.wnd) continue;
         bool want = shell::Setting((std::wstring(L"widget.") + wd.id + L".on").c_str(), L"1") != L"0";
         if (want != wd.on) Show(wd, want);
+        else if (wd.kind == K_DIGITAL && wd.on) Paint(wd);
     }
 }
 
@@ -1162,9 +1275,12 @@ void widgets::Create(HINSTANCE hi) {
 
     g_w = { { K_WEATHER, L"tempo", L"Tempo", MEDIUM, SMALL },
             { K_CLOCK, L"relogio", L"Relógio", SMALL, SMALL },
+            { K_DIGITAL, L"relogio_digital", L"Relógio Digital", MEDIUM, SMALL },
             { K_CALENDAR, L"calendario", L"Calendário", SMALL, SMALL },
             { K_WORLD, L"mundial", L"Relógio Mundial", MEDIUM, SMALL },
-            { K_SUN, L"sol", L"Nascer do Sol", SMALL, SMALL } };
+            { K_SUN, L"sol", L"Nascer do Sol", SMALL, SMALL },
+            { K_BATTERY, L"bateria", L"Bateria", SMALL, SMALL },
+            { K_MEMORY, L"memoria", L"Memória", SMALL, SMALL } };
     g_w.reserve(g_w.size());
     g_dark = ui::Dark();
     LoadCache();

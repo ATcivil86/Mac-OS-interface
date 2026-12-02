@@ -235,7 +235,17 @@ Lista viva: o que ainda não funciona como no macOS, ou que é limitação do Wi
     menu de boot da placa (F8 na ASUS) e desinstale.
   - Cópia da configuração de boot antes de tudo: `%APPDATA%\Shell\bcd-backup-antes-bootux`.
 
-## Tela de bloqueio (src/shell/bloqueio.cpp)
+## Tela de bloqueio
+
+- **Comportamento atual:** o Shell normal usa somente o bloqueio seguro do Windows para Win+L e "Bloquear Tela".
+  A tela de entrada do Windows aparece ao iniciar; WacOS só pode iniciar depois do login. O Shell não substitui
+  `WindowsLockScreen.exe` nem desenha sobre o desktop seguro. Isso evita mostrar duas telas de bloqueio.
+- As chaves antigas `bloqueio`, `bloqueio_winl`, `bloqueio_ao_apagar`, `bloqueio_desfoque` e `bloqueio_fundo`
+  não são usadas pelo Shell normal. As opções de início de sessão ficam nas Configurações do Windows.
+
+### Histórico do protótipo de sobreposição
+
+Os detalhes abaixo descrevem a implementação experimental mantida para pré-visualização e não o comportamento do Shell normal.
 
 - Win+L, "Bloquear Tela" no menu da Apple e a tela apagando/suspensão mostram a tela de bloqueio do macOS.
   Golden Gate/Tahoe usam o relógio de vidro; Sequoia mantém o estilo anterior. Papel de parede em todos os monitores,
@@ -262,13 +272,16 @@ Lista viva: o que ainda não funciona como no macOS, ou que é limitação do Wi
   em HKCU para encaminhar Win+L à sua tela; se a gravação falhar, Win+L continua abrindo a tela do Windows.
 - **Win+L**: o Windows trata o atalho antes de qualquer gancho de teclado, então ele só chega ao Shell com a
   política `DisableLockWorkstation=1` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System`.
-  O Shell tenta ligá-la ao abrir e apagá-la ao sair (também pelo vigia), mas essa chave só aceita escrita de
+  Com **Usar Win+L para abrir a tela do WacOS** ligado, o Shell tenta ligá-la ao abrir e apagá-la ao sair
+  (também pelo vigia), e encaminha a tecla para a tela do WacOS. Essa chave só aceita escrita de
   administrador: numa conta padrão a escrita falha (`bloqueio: ... ERRO ao ligar` no shell.log) e o Win+L
   continua com a tela do Windows. Neste PC ela foi ligada pelo administrador em 07/11/2026 (pedido do usuário): fica permanente (o Shell não consegue
   apagar): sem o Shell o Win+L não faz nada, o "Bloquear" some do Ctrl+Alt+Del, e o bloqueio de segurança passa
   a desconectar a sessão (`WTSDisconnectSession`: tela de login do Windows, volta com o PIN). Desfazer (admin):
   `reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System" /v DisableLockWorkstation /f`.
   `bloqueio_winl=0` faz o Shell nem tentar. Precisa do gancho da tecla Windows (`tecla_windows_launchpad=1`).
+  A tela do WacOS é uma janela protegida dentro da sessão, não substitui `WindowsLockScreen.exe` nem a tela segura
+  de entrada do Windows; Ctrl+Alt+Del e o fallback continuam sendo do Windows.
 - Ajustes em `%APPDATA%\Shell\ajustes.txt`:
   - `bloqueio=0` desliga: Win+L e "Bloquear Tela" voltam a usar o bloqueio do Windows.
   - `bloqueio_ao_apagar=0`: não trava quando a tela apaga ou o PC suspende (padrão: trava, como o Mac).

@@ -1952,10 +1952,32 @@ Page PersonalizarMesa() {
                            Toggle(L"Alinhar à grade", [] { return Setting(L"mesa_grade", L"0") == L"1"; }, [](bool on) { SetSetting(L"mesa_grade", on ? L"1" : L"0"); }),
                            Toggle(L"Usar Pilhas", [] { return Setting(L"mesa_pilhas", L"0") == L"1"; }, [](bool on) { SetSetting(L"mesa_pilhas", on ? L"1" : L"0"); },
                                   L"Agrupa os arquivos da mesa por tipo.") }, L"Ícones da Mesa"));
-    p.groups.push_back(G({ Flag(L"Tempo", L"widget.tempo.on", L"1"), Flag(L"Relógio", L"widget.relogio.on", L"1"), Flag(L"Calendário", L"widget.calendario.on", L"1"),
-                           Flag(L"Relógio Mundial", L"widget.mundial.on", L"1"), Flag(L"Nascer do Sol", L"widget.sol.on", L"1") }, L"Widgets na Mesa"));
+    p.groups.push_back(G({ Flag(L"Tempo", L"widget.tempo.on", L"1"), Flag(L"Relógio", L"widget.relogio.on", L"1"),
+                           Flag(L"Relógio Digital", L"widget.relogio_digital.on", L"1"), Flag(L"Calendário", L"widget.calendario.on", L"1"),
+                           Flag(L"Relógio Mundial", L"widget.mundial.on", L"1"), Flag(L"Nascer do Sol", L"widget.sol.on", L"1"),
+                           Flag(L"Bateria", L"widget.bateria.on", L"0"), Flag(L"Memória", L"widget.memoria.on", L"0") }, L"Widgets na Mesa"));
+    p.groups.push_back(G({
+        Popup(L"Fonte do Relógio Digital", { L"SF Pro Display", L"SF Pro Rounded", L"Segoe UI", L"Bahnschrift", L"Georgia", L"Consolas" },
+              [] {
+                  std::wstring f = Setting(L"widget.relogio_digital.fonte", L"sf-display");
+                  if (f == L"sf-rounded") return 1;
+                  if (f == L"segoe") return 2;
+                  if (f == L"bahnschrift") return 3;
+                  if (f == L"georgia") return 4;
+                  if (f == L"consolas") return 5;
+                  return 0;
+              },
+              [](int i) {
+                  static const wchar_t* fonts[] = { L"sf-display", L"sf-rounded", L"segoe", L"bahnschrift", L"georgia", L"consolas" };
+                  SetSetting(L"widget.relogio_digital.fonte", fonts[std::clamp(i, 0, 5)]);
+              }),
+        Toggle(L"Mostrar segundos", [] { return Setting(L"widget.relogio_digital.segundos", L"0") == L"1"; },
+               [](bool on) { SetSetting(L"widget.relogio_digital.segundos", on ? L"1" : L"0"); }),
+        Note(L"O Relógio Digital usa o vidro e o contorno do tema atual. A fonte pode ser escolhida independentemente do tema.")
+    }, L"Relógio Digital"));
     p.groups.push_back(Plain(Buttons({ { L"Restaurar o Padrão", [] {
         for (auto k : { L"mesa_icone_tamanho", L"mesa_espaco", L"mesa_texto" }) SetSetting(k, L"");
+        for (auto k : { L"widget.relogio_digital.fonte", L"widget.relogio_digital.segundos" }) SetSetting(k, L"");
         Rebuild();
     } } })));
     return p;
@@ -2553,6 +2575,10 @@ Page TempoUso() {
 // ================= Tela Bloqueada
 Page TelaBloqueada() {
     Page p;
+    p.groups.push_back(G({
+        Note(L"O WacOS não substitui a tela segura de entrada do Windows. Para evitar duas telas de bloqueio, o Shell usa apenas o bloqueio do Windows para Win+L e Bloquear Tela."),
+        Uri(L"Opções de Início de Sessão do Windows", L"ms-settings:signinoptions", 0xE928, C_BLUE)
+    }, L"Tela de Bloqueio"));
     // Opções de energia e do protetor de tela do Windows.
     p.groups.push_back(G({
         Popup(L"Desligar a tela quando inativo", MinuteLabels(L"Após "), [] { return MinuteIndex(sys::DisplayOffMinutes()); }, [](int i) { sys::SetDisplayOffMinutes(MINUTES[i]); }),

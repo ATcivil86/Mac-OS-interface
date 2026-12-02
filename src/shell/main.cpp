@@ -1642,7 +1642,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     ctxmenu::Init(hi, nullptr);  // sem log: o menu gravava e esperava o disco na thread da interface (mesma trava do arquivo do Log)
     if (!ui::Init()) { Log(L"erro: Direct2D/DirectWrite"); return 1; }
     LoadSettings();
-    if (!shell::SoDock()) bloqueio::Create(hi);  // tela própria só com o gancho de teclado ativo; no modo nativo, AuthUX
+    // O Shell não cria uma segunda tela de bloqueio; Win+L e Bloquear usam o bloqueio seguro do Windows.
     migrar::Registro();  // caminhos com o nome velho (Sequoia) no registro do Windows (depois dos ajustes: grava um)
     // Voltando depois de "Desligar o WacOS" (Ajustes > Geral): o desligar mandou as pastas e o Win+E de volta para o
     // Explorador (finder_padrao=0). Abrir o WacOS de novo devolve ao Finder; antes o 0 ficava e o Win+E abria o
@@ -1753,7 +1753,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
 // A MacBarra chama numa thread própria quando o explorer cria a barra (ITrayUI::OnCreate) e esta função só
 // volta quando a barra é destruída. Mesmas peças do WacOSShell.exe, menos as que são de processo:
 // mutex de instância única, DPI do processo, tela de inicialização, filtro de falhas, TerminateProcess,
-// mesa própria (a mesa é do explorer), tela de bloqueio própria (é o AuthUX), ganchos com DLL nos outros
+// mesa própria (a mesa é do explorer), bloqueio seguro do Windows (AuthUX), ganchos com DLL nos outros
 // programas (janelas.cpp) e esconder a barra do Windows (ela somos nós).
 int shell::RodarNativo(HINSTANCE hi, const std::wstring& dirBin, const std::wstring& logPath) {
     nativo = true;
