@@ -15,6 +15,9 @@
 namespace {
 
 HWINEVENTHOOK g_move, g_show;
+// acabou de sair de maximizada: com barra de título e do tamanho do monitor não é tela cheia (é o tamanho "normal" que o app
+// guardou), então volta para a área de trabalho mesmo cobrindo o monitor inteiro. Vale até o tique guardado.
+std::map<HWND, DWORD> g_saiuMax;
 
 bool Candidate(HWND h) {
     if (!IsWindow(h) || GetAncestor(h, GA_ROOT) != h || !IsWindowVisible(h) || IsIconic(h) || IsZoomed(h)) return false;
@@ -74,7 +77,9 @@ void Clamp(HWND h, bool naHora = false) {
     HMONITOR hm = MonitorFromRect(&vis, MONITOR_DEFAULTTONEAREST);
     if (!GetMonitorInfoW(hm, &mi)) return;
     RECT wa = shell::WorkAreaFor(hm), mon = mi.rcMonitor;  // a do Shell: a do Windows pode estar trocada por um instante (issue #1)
-    if (vis.left <= mon.left && vis.top <= mon.top && vis.right >= mon.right && vis.bottom >= mon.bottom) return;  // tela cheia
+    auto sm = g_saiuMax.find(h);
+    bool saiuMax = sm != g_saiuMax.end() && (int)(GetTickCount() - sm->second) < 0;
+    if (!saiuMax && vis.left <= mon.left && vis.top <= mon.top && vis.right >= mon.right && vis.bottom >= mon.bottom) return;  // tela cheia
     if (EqualRect(&wa, &mon)) return;  // sem barra nem Dock reservando espaço (Dock escondido, monitor sem barra)
     int w = vis.right - vis.left, hh = vis.bottom - vis.top;
     if (w < 120 || hh < 80) return;
@@ -187,6 +192,16 @@ void limites::Maximizada(HWND h) {
     static std::set<HWND> feitas;
     static std::map<HWND, std::pair<RECT, int>> antes;  // onde estava antes da última correção, e quantas foram
     if (!h) return;
+    // Saindo de maximizada (duplo clique na barra, botão de restaurar): a janela volta para o tamanho "normal" que o app
+    // guardou, e esse tamanho pode ser o monitor inteiro (o Chrome guardava 0,0-2560x1440: restaurada, ficava atrás da barra
+    // de menus como se estivesse maximizada). O Clamp só olhava ao soltar um arraste e ao aparecer; agora olha aqui também.
+    static std::set<HWND> eramMax;
+    if (IsZoomed(h) && !IsIconic(h)) { if (eramMax.size() > 64) eramMax.clear(); eramMax.insert(h); }
+    else if (!IsIconic(h) && eramMax.erase(h) && (GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) {
+        if (g_saiuMax.size() > 64) g_saiuMax.clear();
+        g_saiuMax[h] = GetTickCount() + 1500;
+        Later(h, { 150, 700 });
+    }
     if (!IsZoomed(h) || IsIconic(h)) { feitas.erase(h); antes.erase(h); return; }
     if (!IsWindowVisible(h) || apps::IsShellWindow(h) || feitas.count(h)) return;
     if ((GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) != WS_CAPTION || GetPropW(h, L"MacJanela")) return;  // a da DLL usa o ampliar
