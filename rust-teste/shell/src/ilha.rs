@@ -18,7 +18,7 @@ use comum::windows::Win32::Graphics::Direct2D::Common::*;
 use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
-use comum::windows::Win32::Graphics::Gdi::{BeginPaint, CreateRectRgn, EndPaint, GetMonitorInfoW, IntersectRect, MonitorFromPoint, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
+use comum::windows::Win32::Graphics::Gdi::{BeginPaint, CreateRectRgn, EndPaint, GetMonitorInfoW, IntersectRect, MonitorFromPoint, ScreenToClient, SetWindowRgn, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
 use comum::windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use comum::windows::Win32::Media::Audio::*;
 use comum::windows::Win32::NetworkManagement::IpHelper::*;
@@ -7004,6 +7004,18 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
             return LRESULT(0);
         }
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        WM_NCHITTEST => {
+            if !st.shown || st.mode == Mode::Hidden {
+                return LRESULT(HTTRANSPARENT as isize);
+            }
+            let mut p = POINT { x: get_x_lparam(l), y: get_y_lparam(l) };
+            let _ = ScreenToClient(h, &mut p);
+            let k = sc();
+            if !inside(&shape_rect(), pt(p.x as f32 / k, p.y as f32 / k)) {
+                return LRESULT(HTTRANSPARENT as isize);
+            }
+            return LRESULT(HTCLIENT as isize);
+        }
         WM_IL_PCINFO | WM_IL_CC => {
             // chegaram a GPU e os discos, ou o estado da Central de Controle (ilha_painel.rs)
             if st.shown && st.mode == Mode::Open && !st.running {
@@ -7781,7 +7793,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, l: LPARAM) -> LRESU
                 if let Some(c) = click {
                     c();
                 }
-            } else if st.mode != Mode::Open {
+            } else if !matches!(st.mode, Mode::Open | Mode::Hidden) {
                 let _ = KillTimer(h, TM_HOVER);
                 st.open_on = true;
                 update();
