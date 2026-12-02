@@ -2358,3 +2358,21 @@ Compilado (tudo), instalado, Shell e reserva do Finder reiniciados às 23:07 sem
 02/12/2026 - build-64 publicada (Rust, edição única) do 8700bb7: correções das regressões da build-63, atalhos
   personalizáveis, PRs portados; AuthUX 3e254e3 anexado (.tar.gz); notas com a explicação do falso positivo do Defender
   (dist/notas-64.md). Código público do main sincronizado (dba7084). DESFAZER: não apagar a release; publicar outra.
+
+[2026-12-02 23:35 PC] Central de Controle: Hotspot Móvel (Rust)
+  - O "Ponto de acesso móvel" do Windows virou controle da Central (Windows.Networking.NetworkOperators; features
+    Networking_Connectivity e Networking_NetworkOperators em comum/Cargo.toml). Tahoe: cápsula 2×1 na grade, categoria
+    Conectividade, já no cc_layout padrão (quem tem cc_layout salvo põe pelo "Editar Controles"); Sequoia/Leopard: bloco
+    de 64 entre a conectividade e a Tela, e o painel fica 74 pt mais alto.
+  - O círculo liga/desliga (Start/StopTetheringAsync) e o estado é relido no fim; o nome abre
+    ms-settings:network-mobilehotspot, onde ficam o nome e a senha da rede. Sem placa Wi-Fi (ou sem rede) fica
+    "Indisponível", como o Bluetooth. Lido ao criar a janela, ao abrir a Central e no modo foto. O subtítulo mostra os
+    clientes conectados e o limite do Windows ("Ativado · 1/8", ClientCount/MaxClientCount), relido junto com o estado.
+  - Conferido no modo foto (build em C:\wacos-build, 02/12 23:37): bloco no Sequoia e cápsula no Tahoe no lugar, e o
+    estado lido do Windows bate (o hotspot do PC estava ligado: "On"). O ligar/desligar foi testado de
+    verdade (03/12 00:00) pelo mesmo caminho do clique, com uma entrada temporária --teste-hotspot (já removida):
+    desligou (1 -> 0, o IP 192.168.137.1 sumiu) e religou (0 -> 1, IP de volta); o hotspot do PC ficou como estava,
+    ligado. Sem janela nesse teste, o aviso à Central (WM_CC_UPDATE) não foi exercitado.
+  - Conferido de novo no modo foto (03/12 00:18, build em C:\wacos-build): o Sequoia mostra "Hotspot Móvel / On ·
+    1/8" e o Tahoe "Hotspot… / On · 1/8"; no Tahoe o título ainda trunca na cápsula 2×1.
+  DESFAZER: git checkout rust-teste/shell/src/central.rs rust-teste/comum/Cargo.toml (ou git revert).
