@@ -381,6 +381,7 @@ pub fn inteligencia() -> Page {
             }
         }
     }
+    rows.push(toggle("Sons da Siri e do Spotlight", is1("siri_sons", "0"), flag_set("siri_sons"), "Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes)."));
     p.groups.push(g(rows, "Siri", &nota));
     {
         // issue #38: instruções personalizadas (o que a Siri sabe sobre você e como responder), num .txt editável

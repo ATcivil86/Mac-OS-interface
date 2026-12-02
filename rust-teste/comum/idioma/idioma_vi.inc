@@ -252,3 +252,5 @@
 { L"Aperte o novo atalho…", L"Nhấn phím tắt mới…" },
 { L"Esc cancela", L"Esc để hủy" },
 { L"Clique num atalho e aperte as teclas novas (Esc cancela). O atalho escolhido vale antes dos atalhos fixos do WacOS e dos apps.", L"Nhấp vào một phím tắt rồi nhấn các phím mới (Esc để hủy). Phím tắt đã chọn được ưu tiên hơn phím tắt có sẵn của WacOS và ứng dụng." },
+{ L"Sons da Siri e do Spotlight", L"Âm thanh cho Siri và Spotlight" },
+{ L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Phát hiệu ứng âm thanh khi mở hoặc sử dụng Siri và Spotlight (dùng tệp sons\\siri\\*.wav nếu có)." },

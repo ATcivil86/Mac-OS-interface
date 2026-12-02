@@ -3302,6 +3302,9 @@ fn open_row(rowi: i32, reveal: bool) {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
     }
     close(false);
+    if r.kind != Kind::Ai {
+        shell::siri_sound("spotlight_enter", Some("Pop"));
+    }
     crate::apps::espera_abrir(); // o app aberto fica na frente quando o Spotlight some (issue #268)
     match r.kind {
         Kind::App => {
@@ -4406,6 +4409,9 @@ fn open_with(mode: i32) {
         st.prev_fg = if !fg.0.is_null() && pid != GetCurrentProcessId() { fg } else { HWND::default() };
         st.regrabs = 0;
         let _ = ShowWindow(st.wnd, SW_SHOW);
+    }
+    if !was_visible {
+        shell::siri_sound("spotlight_open", Some("Tink"));
     }
     grab(st.wnd);
     st.caret_on = true;
