@@ -10,6 +10,7 @@
 #include "shell.h"
 #include "../comum/simbolos.h"
 #include <dwmapi.h>
+#include <shellscalingapi.h>
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 #include <audiopolicy.h>
@@ -920,9 +921,11 @@ void som::Toggle(RECT icon) {
     g_open = true;
     g_openAt = anim::Now();
     g_hover = -1; g_press = 0; g_stretch = 0;
+    HMONITOR mon = MonitorFromPoint({ icon.left, icon.bottom }, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{ sizeof(mi) };
-    GetMonitorInfoW(MonitorFromPoint({ icon.left, icon.bottom }, MONITOR_DEFAULTTOPRIMARY), &mi);
-    float sc = ui::Scale(menubar::Hwnd());
+    GetMonitorInfoW(mon, &mi);
+    UINT dx = 96, dy = 96;
+    float sc = (SUCCEEDED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy)) && dx) ? dx / 96.f : ui::Scale(menubar::Hwnd());
     int w = (int)std::lround(MW * sc), h = (int)std::lround(MenuH() * sc);
     int x = std::clamp((int)icon.left, (int)mi.rcMonitor.left + (int)(5 * sc), (int)mi.rcMonitor.right - w - (int)(5 * sc));
     int y = icon.bottom + (int)std::lround((liquid::On() ? 3 : 1) * sc);

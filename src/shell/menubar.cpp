@@ -2195,7 +2195,7 @@ void Click(D2D1_POINT_2F p, bool right) {
         break;
     case K_TRAY: tray::Click(h.index, right ? WM_RBUTTONUP : WM_LBUTTONUP, spt); break;
     case K_CC:
-        if (!right) { central::Toggle(); break; }
+        if (!right) { central::Toggle(MonitorFromWindow(Cur(), MONITOR_DEFAULTTONEAREST)); break; }
         [[fallthrough]];  // botão direito: a lista dos ícones guardados (a setinha fica desligada, como no Mac)
     case K_MORE: {  // lista dos ícones guardados: abrir, menu do app, mostrar na barra e personalizar ícone
         std::vector<ctxmenu::Item> items;

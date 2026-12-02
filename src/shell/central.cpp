@@ -1,4 +1,4 @@
-﻿// Central de Controle no visual do macOS Sequoia: painel de vidro embaixo do ícone da barra de menus,
+// Central de Controle no visual do macOS Sequoia: painel de vidro embaixo do ícone da barra de menus,
 // com Wi-Fi/Bluetooth/AirDrop, Foco, Mission Control, Espelhamento de Tela, brilho, volume e o que está
 // tocando. Medidas tiradas de capturas do Sequoia (painel de 320 pt, blocos com 10 pt de margem).
 #include "shell.h"
@@ -13,6 +13,7 @@
 #include <highlevelmonitorconfigurationapi.h>
 #include <wincodec.h>
 #include <shcore.h>
+#include <shellscalingapi.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Devices.Radios.h>
@@ -63,6 +64,7 @@ const UINT_PTR T_POLL = 1;
 const ULONG_PTR KEY_MARK = 0x53484C4C;
 
 HWND g_wnd, g_back;
+HMONITOR g_mon = nullptr;
 ui::GpuSurface g_s;
 bool g_open, g_glass, g_menu;
 double g_openAt;   // ms de anim::Now
@@ -129,7 +131,22 @@ bool StepKnobs() {  // true enquanto algum botão ainda mexe
     return moving;
 }
 
-float Sc() { return ui::Scale(g_wnd); }
+HMONITOR TargetMonitor() {
+    MONITORINFO mi{ sizeof(mi) };
+    if (g_mon && GetMonitorInfoW(g_mon, &mi)) return g_mon;
+    POINT pt{};
+    if (GetCursorPos(&pt)) return MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    return MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+}
+
+float Sc() {
+    if (g_mon) {
+        UINT dx = 96, dy = 96;
+        if (SUCCEEDED(GetDpiForMonitor(g_mon, MDT_EFFECTIVE_DPI, &dx, &dy)) && dx)
+            return dx / 96.f;
+    }
+    return ui::Scale(g_wnd);
+}
 
 // ---- Tahoe (Tema nos Ajustes): sem painel; cada módulo é uma peça de vidro solta sobre a mesa.
 // Medidas das capturas do macOS 26 (2x): coluna de 135 pt, cápsulas e círculos de 60 pt, 12 pt entre eles,
@@ -390,10 +407,11 @@ void Create(HINSTANCE hi) {
 
 void Show(RECT cc, HWND below) {
     if (!ok) return;
+    HMONITOR mon = MonitorFromPoint({ cc.right - 1, cc.top }, MONITOR_DEFAULTTOPRIMARY);
     MONITORINFO mi{ sizeof(mi) };
-    GetMonitorInfoW(MonitorFromPoint({ cc.right - 1, cc.top }, MONITOR_DEFAULTTOPRIMARY), &mi);
+    GetMonitorInfoW(mon, &mi);
     int ww = cc.right - cc.left, hh = cc.bottom - cc.top;
-    int top = mi.rcMonitor.top + (int)std::lround(menubar::TopInset() * GetDpiForWindow(w) / 96.0);  // não cobre a barra de menus
+    int top = mi.rcMonitor.top + (menubar::Embaixo() ? 0 : menubar::HeightOn(mon));  // não cobre a barra de menus
     RECT r{ std::max(mi.rcMonitor.left, cc.left - ww * 3 / 2), top, mi.rcMonitor.right, std::min(mi.rcMonitor.bottom, cc.bottom + hh * 2 / 3) };
     SetWindowPos(w, below, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
@@ -498,7 +516,7 @@ std::vector<Out> Outputs() {
 }
 
 template <class F> void WithMonitor(F f) {
-    HMONITOR mon = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    HMONITOR mon = (g_open && g_mon) ? g_mon : MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
     DWORD n = 0;
     if (!GetNumberOfPhysicalMonitorsFromHMONITOR(mon, &n) || !n) return;
     std::vector<PHYSICAL_MONITOR> pm(n);
@@ -1123,15 +1141,18 @@ void Paint() {
 }
 
 void Place() {
+    HMONITOR mon = TargetMonitor();
+    g_mon = mon;
     float sc = Sc();
     int wpx = (int)std::lround(PanelW() * sc), hpx = (int)std::lround(PanelH() * sc);
     MONITORINFO mi{ sizeof(mi) };
-    GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi);
-    int x = mi.rcMonitor.right - wpx - (int)std::lround(8 * sc), y = mi.rcMonitor.top + menubar::Height() + (int)std::lround(6 * sc);
+    GetMonitorInfoW(mon, &mi);
+    int barH = menubar::Embaixo() ? 0 : menubar::HeightOn(mon);
+    int x = mi.rcMonitor.right - wpx - (int)std::lround(8 * sc), y = mi.rcMonitor.top + barH + (int)std::lround(6 * sc);
     // Tahoe (guia, seção 40): os módulos começam 12 abaixo da barra e terminam a 14 da borda direita
-    if (Tahoe()) { x = mi.rcMonitor.right - wpx - (int)std::lround((14 - T_M) * sc); y = mi.rcMonitor.top + menubar::Height() + (int)std::lround((12 - T_M) * sc); }
-    if (liquid::Leopard()) y = mi.rcMonitor.top + menubar::Height();  // Leopard: o menu sai colado na barra
-    if (int baixo = menubar::ReservedBottom(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY)))  // barra embaixo: sobe dela
+    if (Tahoe()) { x = mi.rcMonitor.right - wpx - (int)std::lround((14 - T_M) * sc); y = mi.rcMonitor.top + barH + (int)std::lround((12 - T_M) * sc); }
+    if (liquid::Leopard()) y = mi.rcMonitor.top + barH;  // Leopard: o menu sai colado na barra
+    if (int baixo = menubar::ReservedBottom(mon))  // barra embaixo: sobe dela
         y = std::max<int>(mi.rcMonitor.top, mi.rcMonitor.bottom - baixo - hpx - (int)std::lround(6 * sc));
     SetWindowPos(g_wnd, HWND_TOPMOST, x, y, wpx, hpx, SWP_NOACTIVATE);
     SetWindowPos(g_back, g_wnd, x, y, wpx, hpx, SWP_NOACTIVATE | (liquid::Leopard() ? 0 : SWP_SHOWWINDOW));
@@ -2552,9 +2573,15 @@ void central::BrilhoPasso(int dir) {
     }).detach();
 }
 
-void central::Toggle() {
+void central::Toggle(HMONITOR mon) {
     if (g_open) { Close(); return; }
     if (GetTickCount() - g_closedAt < 300) return;  // o clique no ícone acabou de fechar (perdeu o foco): não reabre
+    if (!mon) {
+        POINT pt{};
+        mon = GetCursorPos(&pt) ? MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+                                : MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    }
+    g_mon = mon;
     ReadFast();
     ReadMedia();
     // brilho: lido numa thread (DDC/CI demora); o painel abre já e o controle aparece quando chegar
