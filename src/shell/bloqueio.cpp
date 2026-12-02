@@ -31,6 +31,7 @@
 #include <atomic>
 #include <cmath>
 #include <thread>
+#include <mutex>
 
 #pragma comment(lib, "netapi32.lib")
 #pragma comment(lib, "wtsapi32.lib")

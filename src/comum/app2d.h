@@ -21,6 +21,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <cwchar>
 #include "idioma.h"
 #include "semaforo.h"  // semaforo::Aqua(): tema macOS Golden Gate
 #include "barra_mac.h"  // a WacOSWindow.dll carregada pelo próprio app (barra do Mac sem o Shell)

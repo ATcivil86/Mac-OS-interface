@@ -27,6 +27,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cwctype>
+#include <cwchar>
 #include <share.h>
 #include <sddl.h>
 #include <unordered_map>
