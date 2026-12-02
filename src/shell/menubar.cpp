@@ -59,6 +59,7 @@ const float PAD_SEQUOIA = 10;     // espaço de cada lado de um ícone de status
 // Tahoe (guia, seção 35): cada item da direita = o ícone + ~8 pt de respiro de cada lado (31–42 pt por item)
 #define PAD (liquid::On() ? 8.f : PAD_SEQUOIA)
 
+std::vector<std::pair<HWND, UINT>> g_naBarra;  // ícones da bandeja desenhados na barra no último quadro: a lista não repete esses
 bool g_overflow;  // macOS 27: algum ícone da bandeja não coube na barra (mostra a »)
 enum Kind { K_LOGO, K_APP, K_MENU, K_TRAY, K_NET, K_SPOT, K_CC, K_CLOCK, K_LETRA, K_MORE, K_BATT, K_SOUND, K_BT, K_INPUT, K_SIRI, K_STATS };
 struct Hit { D2D1_RECT_F r; Kind kind; int index; };
@@ -1830,11 +1831,13 @@ void Render() {
     }
     UINT px = (UINT)std::lround(17 * sc);
     auto visTray = OrderedVisibleTrayIndices();
+    g_naBarra.clear();
     for (int k = (int)visTray.size() - 1; k >= 0; k--) {
         int i = visTray[k];
         auto& t = tray::icons[i];
         if (r - 37 < (limD > 0 ? limD + 34 : leftEnd + 60)) { g_overflow = true; break; }  // sem espaço: some, como no Mac (macOS 27: aparece a »)
         auto bx = slot(17, K_TRAY, i);
+        g_naBarra.push_back({ t.hwnd, t.uid });
         if (i == g_dragTrayIdx) {
             ID2D1SolidColorBrush* db = nullptr;
             rt->CreateSolidColorBrush(dark ? D2D1::ColorF(1, 1, 1, 0.24f) : D2D1::ColorF(0, 0, 0, 0.16f), &db);
@@ -2199,6 +2202,7 @@ void Click(D2D1_POINT_2F p, bool right) {
         [[fallthrough]];  // botão direito: a lista dos ícones guardados (a setinha fica desligada, como no Mac)
     case K_MORE: {  // lista dos ícones guardados: abrir, menu do app, mostrar na barra e personalizar ícone
         std::vector<ctxmenu::Item> items;
+        std::vector<ctxmenu::Item> naBarra;  // os que já aparecem na barra vão para um submenu, para não aparecerem duas vezes
         const bool menuDark = ui::Dark() && !liquid::Leopard();
         for (int i = 0; i < (int)tray::icons.size(); i++) {
             auto& t = tray::icons[i];
@@ -2224,7 +2228,14 @@ void Click(D2D1_POINT_2F p, bool right) {
                 it.sub.push_back(I(Tr(L"Usar Ícone Estilizado"), 1003 + i * 8, false, vis.kind == TV_STYLIZED));
             it.sub.push_back(I(Tr(L"Alterar Ícone…"), 1004 + i * 8));
             it.sub.push_back(I(Tr(L"Restaurar Ícone Padrão"), 1005 + i * 8, !(hasCustom || hasOverride)));
-            items.push_back(it);
+            bool visivel = std::find(g_naBarra.begin(), g_naBarra.end(), std::make_pair(t.hwnd, t.uid)) != g_naBarra.end();
+            (visivel ? naBarra : items).push_back(it);
+        }
+        if (!naBarra.empty()) {
+            if (!items.empty()) items.push_back(Sep());
+            ctxmenu::Item barra = I(Tr(L"Barra de Menus"), 0);
+            barra.sub = naBarra;
+            items.push_back(barra);
         }
         ShowAt(hit, items, [&](int id) {
             if (id < 1000) return;
