@@ -207,6 +207,7 @@ struct Kb {
     win_at: u32,
     win_passed: bool,
     spot_segura: bool,
+    win_eaten_vk: u32,
     mac_key_vk: u32,
     cap_key: u32,
 }
@@ -274,6 +275,9 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     if !locked {
         // issue #50: Alt+Espaço ou Ctrl+Espaço abrem o Spotlight (quando escolhidos em Ajustes > Spotlight)
+        if st.spot_segura && vk != VK_SPACE.0 as u32 && !down_now(VK_SPACE) {
+            st.spot_segura = false;
+        }
         let sa = SPOT_ATALHO.load(Ordering::Relaxed);
         if sa != 0 && !ours && vk == VK_SPACE.0 as u32 {
             let alt = k.flags.0 & LLKHF_ALTDOWN.0 != 0;
@@ -326,11 +330,27 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     let is = |v: VIRTUAL_KEY| vk == v.0 as u32;
     let win = full && (is(VK_LWIN) || is(VK_RWIN));
-    // issue #60: o "soltar" do Win às vezes não passa por aqui (UAC, Ctrl+Alt+Del): vale o estado real
+    // issue #60: o "soltar" do Win às vezes não passa por aqui (UAC, Ctrl+Alt+Del, janela elevada): vale o estado real
     if !win && st.win_down && !down_now(VK_LWIN) && !down_now(VK_RWIN) {
         st.win_down = false;
+        st.space_held = false;
+        st.tab_held = false;
+        st.win_eaten_vk = 0;
         st.cap_key = 0;
         st.mac_key_vk = 0;
+    }
+    if !win && !st.win_down && full && (down_now(VK_LWIN) || down_now(VK_RWIN)) {
+        let wvk = if down_now(VK_LWIN) { VK_LWIN.0 as u32 } else { VK_RWIN.0 as u32 };
+        *st = Kb { win_down: true, win_vk: wvk, win_at: k.time, cap_key: st.cap_key, mac_key_vk: st.mac_key_vk, spot_segura: st.spot_segura, ..Default::default() };
+    }
+    if st.win_eaten_vk != 0 {
+        if vk == st.win_eaten_vk && !down {
+            st.win_eaten_vk = 0;
+            return LRESULT(1);
+        }
+        if vk != st.win_eaten_vk && !down_now(VIRTUAL_KEY(st.win_eaten_vk as u16)) {
+            st.win_eaten_vk = 0;
+        }
     }
     if ALT_TAB.load(Ordering::Relaxed) && !is(VK_LMENU) && !is(VK_RMENU) && !is(VK_MENU) && !down_now(VK_MENU) {
         ALT_TAB.store(false, Ordering::Relaxed);
@@ -339,6 +359,10 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     let mods = || down_now(VK_CONTROL) || down_now(VK_SHIFT) || down_now(VK_MENU);
     let (ctrl, shift, alt) = (down_now(VK_CONTROL), down_now(VK_SHIFT), down_now(VK_MENU));
     // issue #568: os atalhos escolhidos pelo usuário valem antes dos fixos
+    let tp_ant = TECLA_PROPRIA.load(Ordering::Relaxed);
+    if tp_ant != 0 && tp_ant != vk && !down_now(VIRTUAL_KEY(tp_ant as u16)) {
+        TECLA_PROPRIA.store(0, Ordering::Relaxed);
+    }
     let tecla_mod = [VK_LWIN, VK_RWIN, VK_LCONTROL, VK_RCONTROL, VK_CONTROL, VK_LMENU, VK_RMENU, VK_MENU, VK_LSHIFT, VK_RSHIFT, VK_SHIFT].iter().any(|v| v.0 as u32 == vk);
     if !tecla_mod {
         if !down && TECLA_PROPRIA.load(Ordering::Relaxed) == vk {
@@ -470,19 +494,28 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         eat(st);
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && vk == 'S' as u32 && !shift && !ctrl && !alt && SIRI_PRONTA.load(Ordering::Relaxed) {
+    if st.win_down && down && (!st.win_combo || st.win_eaten_vk == vk) && vk == 'S' as u32 && !shift && !ctrl && !alt && SIRI_PRONTA.load(Ordering::Relaxed) {
+        if !st.win_combo {
+            post(WM_APP_SIRI, 0, 0); // Win+S: a Siri
+        }
+        st.win_eaten_vk = vk;
         eat(st);
-        post(WM_APP_SIRI, 0, 0); // Win+S: a Siri
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && vk == 'J' as u32 && !shift && !ctrl && !alt && crate::ilha::ia_on() {
+    if st.win_down && down && (!st.win_combo || st.win_eaten_vk == vk) && vk == 'J' as u32 && !shift && !ctrl && !alt && crate::ilha::ia_on() {
+        if !st.win_combo {
+            crate::ilha::assistente(); // Win+J: a IA da Ilha ouve (pedido de 01/12/2026, "estilo Jarvis"); de novo enquanto ouve, desiste
+        }
+        st.win_eaten_vk = vk;
         eat(st);
-        crate::ilha::assistente(); // Win+J: a IA da Ilha ouve (pedido de 01/12/2026, "estilo Jarvis"); de novo enquanto ouve, desiste
         return LRESULT(1);
     }
-    if st.win_down && down && !st.win_combo && vk == 'I' as u32 {
+    if st.win_down && down && (!st.win_combo || st.win_eaten_vk == vk) && vk == 'I' as u32 {
+        if !st.win_combo {
+            post(WM_APP_SETTINGS, 0, 0); // Win+I: o nosso Ajustes do Sistema
+        }
+        st.win_eaten_vk = vk;
         eat(st);
-        post(WM_APP_SETTINGS, 0, 0); // Win+I: o nosso Ajustes do Sistema
         return LRESULT(1);
     }
     if st.win_down && down && (vk == 'A' as u32 || vk == 'N' as u32) && !shift && !ctrl && !alt {
