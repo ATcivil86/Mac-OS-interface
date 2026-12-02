@@ -2155,6 +2155,12 @@ void Click(D2D1_POINT_2F p, bool right) {
     int hit = -1;
     for (int i = 0; i < (int)g_hits.size(); i++)
         if (p.x >= g_hits[i].r.left && p.x < g_hits[i].r.right) { hit = i; break; }
+    // clicar na barra fecha os painéis abertos pelos outros botões (som, Central de Controle, notificações): a barra não
+    // ativa, então eles não percebiam o clique. O botão que abriu o próprio painel continua alternando sozinho.
+    const int tipo = hit >= 0 ? g_hits[hit].kind : -1;
+    if (tipo != K_SOUND && som::IsOpen()) som::Toggle(RECT{});
+    if (!(tipo == K_CC && !right) && central::IsOpen()) central::Toggle();
+    if (!(tipo == K_CLOCK && !right) && notificacoes::IsOpen()) notificacoes::Toggle();
     if (hit < 0) return;
     if (!right && hit == g_closedHit && GetTickCount() - g_closedHitAt < 400) { g_closedHit = -1; return; }  // clique no mesmo título: só fechou
     g_closedHit = -1;
