@@ -1,11 +1,12 @@
 //! Controles de áudio do painel Som.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::ptr::null;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use comum::windows::core::*;
 use comum::windows::Win32::Foundation::*;
@@ -17,13 +18,16 @@ use comum::windows::Win32::Media::Audio::*;
 use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::System::Registry::*;
 use comum::windows::Win32::System::Threading::*;
+use comum::windows::Win32::System::Variant::VT_BLOB;
 use comum::windows::Win32::UI::Shell::PropertiesSystem::{PSGetPropertyKeyFromName, PROPERTYKEY};
 use comum::*;
 
 use crate::modelo::*;
 use crate::paginas::*;
 use crate::sistema as sys;
-use crate::{na_interface, open_uri, push, rebuild, redraw, shell_open, text};
+use crate::{
+    button_face, na_interface, open_uri, push, rebuild, redraw, shell_open, text, text_width, tile,
+};
 
 #[path = "audio_test.rs"]
 mod audio_test;
@@ -192,12 +196,12 @@ impl Drop for Meter {
     }
 }
 
-pub(super) fn input_meter(device: Option<IMMDevice>) -> Row {
+fn capture_meter(device: Option<IMMDevice>) -> Option<Rc<Meter>> {
     // O cliente só vive enquanto esta linha estiver na página de entrada.
     thread_local! {
         static LAST_METER: RefCell<(String, Weak<Meter>)> = RefCell::new((String::new(), Weak::new()));
     }
-    let meter = device.and_then(|device| {
+    device.and_then(|device| {
         let id = unsafe {
             let p = device.GetId().ok()?;
             let id = from_w(p.as_wide());
@@ -215,7 +219,10 @@ pub(super) fn input_meter(device: Option<IMMDevice>) -> Row {
             *cache = (id, Rc::downgrade(&meter));
             Some(meter)
         })
-    });
+    })
+}
+
+fn input_meter(meter: Option<Rc<Meter>>) -> Row {
     custom(38.0, move |c, rr| unsafe {
         text(
             c,
@@ -683,6 +690,200 @@ pub(super) fn open_device(device: &sys::AudioDev, output: bool) {
     push(&title, Rc::new(move || device_page(&device, output)));
 }
 
+fn device_header(device: &sys::AudioDev, output: bool, status: &str) -> Row {
+    let glyph = device_glyph(device, output);
+    let name = device.name.clone();
+    let kind = if output { "Saída" } else { "Entrada" };
+    let subtitle = if device.interface_name.is_empty() || device.interface_name == device.name {
+        tr(kind)
+    } else {
+        format!("{} · {}", tr(kind), device.interface_name)
+    };
+    let status = status.to_owned();
+    let active = device.state == DEVICE_STATE_ACTIVE && status != "Desconectado";
+    custom(90.0, move |c, rr| unsafe {
+        let x = rr.left + 10.0;
+        let right = rr.right - 10.0;
+        let y = rr.top + 13.0;
+        tile(
+            c,
+            rf(x, y, x + 54.0, y + 54.0),
+            glyph,
+            if active { C_BLUE } else { C_GRAY },
+            "",
+        );
+        text(c, &name, rf(x + 70.0, y, right, y + 24.0), &c.title, c.text);
+        text(
+            c,
+            &subtitle,
+            rf(x + 70.0, y + 26.0, right, y + 43.0),
+            &c.note,
+            c.text2,
+        );
+        fill_ellipse(
+            c,
+            pt(x + 74.0, y + 55.0),
+            3.0,
+            if active { c.accent } else { c.text3 },
+        );
+        text(
+            c,
+            &status,
+            rf(x + 84.0, y + 46.0, right, y + 64.0),
+            &c.note,
+            c.text2,
+        );
+    })
+}
+
+struct AudioFormat {
+    channels: u16,
+    sample_rate: u32,
+    bit_depth: u16,
+}
+
+fn endpoint_format(device: &IMMDevice) -> Option<AudioFormat> {
+    unsafe {
+        let store = device.OpenPropertyStore(STGM_READ).ok()?;
+        let format = store.GetValue(&PKEY_AudioEngine_DeviceFormat).ok()?;
+        let property = format.as_raw().Anonymous.Anonymous;
+        if property.vt != VT_BLOB.0 {
+            return None;
+        }
+        let blob = property.Anonymous.blob;
+        if blob.pBlobData.is_null() || blob.cbSize < 16 {
+            return None;
+        }
+        // WAVEFORMATEX and WAVEFORMATEXTENSIBLE may be unaligned in the property store.
+        let bytes = std::slice::from_raw_parts(blob.pBlobData, blob.cbSize.min(40) as usize);
+        let word = |offset| u16::from_le_bytes([bytes[offset], bytes[offset + 1]]);
+        let channels = word(2);
+        let sample_rate = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        let container_bits = word(14);
+        let bit_depth = if word(0) == 0xfffe
+            && bytes.len() == 40
+            && word(16) >= 22
+            && (1..=container_bits).contains(&word(18))
+        {
+            word(18)
+        } else {
+            container_bits
+        };
+        (channels > 0 && sample_rate > 0 && bit_depth > 0).then_some(AudioFormat {
+            channels,
+            sample_rate,
+            bit_depth,
+        })
+    }
+}
+
+fn microphone_test(meter: Option<Rc<Meter>>) -> Row {
+    let Some(meter) = meter else {
+        return value_s("Teste do microfone", "Indisponível");
+    };
+    const TIME: Duration = Duration::from_secs(5);
+    #[derive(Clone, Copy, Default)]
+    struct Measurement {
+        started: Option<Instant>,
+        peak: Option<f32>,
+        attempted: bool,
+    }
+    let test = Rc::new(Cell::new(Measurement::default()));
+    let draw_test = test.clone();
+    let button_rect = |rr: RectF, width: f32| {
+        rf(
+            rr.right - 12.0 - width,
+            rr.top + 13.0,
+            rr.right - 12.0,
+            rr.top + 39.0,
+        )
+    };
+    let draw = custom(73.0, move |c, rr| unsafe {
+        let mut state = draw_test.get();
+        let mut progress = f32::from(state.attempted);
+        if let Some(started) = state.started {
+            if let Some(peak) = meter.peak() {
+                state.peak = Some(state.peak.unwrap_or_default().max(peak));
+            }
+            progress = (started.elapsed().as_secs_f32() / TIME.as_secs_f32()).min(1.0);
+            if progress >= 1.0 {
+                state.started = None;
+            }
+            draw_test.set(state);
+        }
+        let label = if state.started.is_some() {
+            "Parar"
+        } else {
+            "Iniciar teste"
+        };
+        let b = button_rect(rr, (text_width(label, &c.center) + 32.0).max(85.0));
+        button_face(c, b, label);
+        let x = rr.left + 12.0;
+        let end = b.left - 10.0;
+        text(
+            c,
+            "Teste do microfone",
+            rf(x, rr.top + 9.0, end, rr.top + 33.0),
+            &c.bold,
+            c.text,
+        );
+        let message = if state.started.is_some() {
+            tr("Fale no microfone por 5 segundos")
+        } else if let Some(peak) = state.peak {
+            format!("{}  {}", tr("Nível de pico"), percent(peak))
+        } else if state.attempted {
+            tr("Indisponível")
+        } else {
+            tr("Meça o nível da sua voz")
+        };
+        text(
+            c,
+            &message,
+            rf(x, rr.top + 35.0, end, rr.top + 58.0),
+            &c.note,
+            c.text2,
+        );
+        if state.attempted {
+            let right = rr.right - 12.0;
+            fill_rr(c, rf(x, rr.top + 60.0, right, rr.top + 64.0), 2.0, c.line);
+            if progress > 0.0 {
+                fill_rr(
+                    c,
+                    rf(x, rr.top + 60.0, x + (right - x) * progress, rr.top + 64.0),
+                    2.0,
+                    c.accent,
+                );
+            }
+        }
+    });
+    on_click_at(draw, move |p, rr| {
+        let mut state = test.get();
+        let label = if state.started.is_some() {
+            "Parar"
+        } else {
+            "Iniciar teste"
+        };
+        let b = button_rect(
+            rr,
+            (text_width(label, &crate::fmt_center()) + 32.0).max(85.0),
+        );
+        if p.x < b.left || p.x > b.right || p.y < b.top || p.y > b.bottom {
+            return;
+        }
+        if state.started.is_some() {
+            state.started = None;
+        } else {
+            state = Measurement {
+                started: Some(Instant::now()),
+                peak: None,
+                attempted: true,
+            };
+        }
+        test.set(state);
+        redraw();
+    })
+}
+
 fn device_page(original: &sys::AudioDev, output: bool) -> Page {
     let current = sys::listed_audio_devices(output)
         .into_iter()
@@ -692,19 +893,23 @@ fn device_page(original: &sys::AudioDev, output: bool) -> Page {
         .as_ref()
         .map(device_status)
         .unwrap_or("Desconectado");
-    let glyph = device_glyph(device, output);
-    let description = if device.interface_name.is_empty() || device.interface_name == device.name {
-        tr(status)
-    } else {
-        format!("{} · {}", device.interface_name, tr(status))
-    };
-    let mut groups = vec![plain(hero(glyph, C_BLUE, &device.name, &description))];
+    let mut groups = vec![plain(device_header(device, output, status))];
     let mut live_audio = false;
-    if let Some(endpoint) = current
-        .as_ref()
-        .filter(|device| device.state == DEVICE_STATE_ACTIVE)
-        .and_then(|device| device_by_id(&device.id))
-    {
+    let endpoint = current.as_ref().and_then(|device| device_by_id(&device.id));
+    if let Some(endpoint) = &endpoint {
+        if let Some(format) = endpoint_format(endpoint) {
+            groups.push(g(
+                vec![
+                    value_s("Taxa de amostragem", &format!("{} Hz", format.sample_rate)),
+                    value_s("Profundidade de bits", &format.bit_depth.to_string()),
+                    value_s("Canais de áudio", &format.channels.to_string()),
+                ],
+                "Formato de áudio",
+                "",
+            ));
+        }
+    }
+    if let Some(endpoint) = endpoint.filter(|_| device.state == DEVICE_STATE_ACTIVE) {
         if let Ok(volume) = unsafe { endpoint.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) } {
             let read = volume.clone();
             let write = volume.clone();
@@ -743,11 +948,17 @@ fn device_page(original: &sys::AudioDev, output: bool) -> Page {
             if output {
                 rows.extend(balance_rows(&device.id, &volume));
                 rows.push(test_row(&device.id));
-            } else {
-                rows.push(input_meter(Some(endpoint)));
-                live_audio = true;
             }
-            groups.push(g0(rows));
+            groups.push(g(rows, if output { "Saída" } else { "Entrada" }, ""));
+        }
+        if !output {
+            let meter = capture_meter(Some(endpoint));
+            live_audio = meter.is_some();
+            groups.push(g(
+                vec![input_meter(meter.clone()), microphone_test(meter)],
+                "",
+                "",
+            ));
         }
         if !device.is_default {
             let id = device.id.clone();
@@ -763,10 +974,12 @@ fn device_page(original: &sys::AudioDev, output: bool) -> Page {
         }
     }
     let uri = format!("ms-settings:sound-properties?endpointId={}", device.id);
-    groups.push(plain(buttons(vec![(
+    groups.push(g0(vec![link(
         "Propriedades no Windows:",
-        f0(move || open_uri(&uri)),
-    )])));
+        move || open_uri(&uri),
+        0,
+        0,
+    )]));
     Page {
         groups,
         live_audio,
@@ -775,7 +988,7 @@ fn device_page(original: &sys::AudioDev, output: bool) -> Page {
 }
 
 pub(super) fn default_input_meter() -> Row {
-    input_meter(endpoint(eCapture))
+    input_meter(capture_meter(endpoint(eCapture)))
 }
 
 pub(super) fn devices() -> Page {
