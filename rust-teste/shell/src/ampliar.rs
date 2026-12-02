@@ -418,7 +418,7 @@ unsafe fn draw_chrome(dc: &ID2D1DeviceContext, h: HWND, w: u32, px: &[u8], flags
         });
         let m = if tool { 70.0 } else { 80.0 } * sc;
         let tw: Vec<u16> = t.encode_utf16().collect();
-        rt.DrawText(&tw, &tf, &rf(m, 0.0, w as f32 - m, cap), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &tw, &tf, &rf(m, 0.0, w as f32 - m, cap), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 /// Foto da janela no retângulo `vis` (tela), com os botões e o título, numa camada nova (ainda sem movimento).

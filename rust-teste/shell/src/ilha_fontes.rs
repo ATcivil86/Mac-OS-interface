@@ -234,7 +234,7 @@ unsafe fn cartoes_fontes(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, x0:
         let tx = rf(im.right + 8.0, r.top + 6.0, r.right - 6.0, r.top + 34.0); // duas linhas
         let titulo = if tit.is_empty() { dominio(url) } else { tit.clone() };
         br.SetColor(&tinta(&WHITE));
-        dc.DrawText(&w(&titulo), &fonte_q(11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), &tx, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&dc, &w(&titulo), &fonte_q(11.0, DWRITE_FONT_WEIGHT_SEMI_BOLD), &tx, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         text(dc, br, &dominio(url), &f.small, rf(im.right + 8.0, r.bottom - 19.0, r.right - 6.0, r.bottom - 4.0), azul);
         add_hit(HitId::Fonte, r, arg);
     }

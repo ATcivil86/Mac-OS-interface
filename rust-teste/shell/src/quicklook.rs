@@ -823,7 +823,7 @@ fn fmt(size: f32, wt: DWRITE_FONT_WEIGHT, al: DWRITE_TEXT_ALIGNMENT, trim: bool)
     tf
 }
 unsafe fn text(rt: &ID2D1RenderTarget, t: &str, tf: &IDWriteTextFormat, r: RectF, br: &ID2D1SolidColorBrush, clip: bool) {
-    rt.DrawText(&w(t), tf, &r, br, if clip { D2D1_DRAW_TEXT_OPTIONS_CLIP } else { D2D1_DRAW_TEXT_OPTIONS_NONE }, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&rt, &w(t), tf, &r, br, if clip { D2D1_DRAW_TEXT_OPTIONS_CLIP } else { D2D1_DRAW_TEXT_OPTIONS_NONE }, DWRITE_MEASURING_MODE_NATURAL);
 }
 /// macOS 27 (capturas Finder-Quick-Look e a do usuário de 19/11/2026, 1x): painel de vidro fosco (o dos menus de
 /// contexto), sem barra separada; fechar = círculo cinza com o × vazado; nome em negrito; compartilhar e "Abrir" numa

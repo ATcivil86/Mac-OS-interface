@@ -288,7 +288,7 @@ fn pinta() {
                     let t = rf(caixa.left, caixa.bottom + 2.0 * k, caixa.right, caixa.bottom + st.titulo_h as f32);
                     // o texto em DIP: o alvo está em 96 ppp, então a fonte cresce com a escala
                     rt.SetTransform(&comum::windows::Foundation::Numerics::Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: 0.0, M32: 0.0 });
-                    rt.DrawText(&w(titulo), tf, &rf(t.left / k, t.top / k, t.right / k, t.bottom / k), &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                    comum::cjk::draw(&rt, &w(titulo), tf, &rf(t.left / k, t.top / k, t.right / k, t.bottom / k), &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                     rt.SetTransform(&comum::windows::Foundation::Numerics::Matrix3x2::identity());
                 }
             }

@@ -91,7 +91,7 @@ fn mostra() {
         let sc = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
         // largura do texto
         let mut tw = 60.0;
-        if let Ok(lay) = ui::dw().CreateTextLayout(&w(&st.quer), &tf, 2000.0, 40.0) {
+        if let Ok(lay) = comum::cjk::layout(&ui::dw(), &w(&st.quer), &tf, 2000.0, 40.0) {
             let mut tm = DWRITE_TEXT_METRICS::default();
             let _ = lay.GetMetrics(&mut tm);
             tw = tm.widthIncludingTrailingWhitespace;
@@ -136,7 +136,7 @@ fn mostra() {
                     b.SetColor(&if st.escuro { col(1.0, 1.0, 1.0, 0.16) } else { col(0.0, 0.0, 0.0, 0.14) });
                     rt.DrawRoundedRectangle(&rr(rf(r.left + 0.25, r.top + 0.25, r.right - 0.25, r.bottom - 0.25), 4.75, 4.75), &b, 0.5, None);
                     b.SetColor(&if st.escuro { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.86) });
-                    rt.DrawText(&w(&st.quer), &tf, &rf(r.left + 7.0, r.top, r.right, r.bottom), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                    comum::cjk::draw(&rt, &w(&st.quer), &tf, &rf(r.left + 7.0, r.top, r.right, r.bottom), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 }
                 let _ = rt.EndDraw(None, None);
             }

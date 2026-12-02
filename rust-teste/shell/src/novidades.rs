@@ -222,7 +222,7 @@ unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, size
         let _ = tf.SetTrimming(&tr_, &dots);
     }
     let tw = w(t);
-    if let Ok(lay) = ui::dw().CreateTextLayout(&tw, &tf, r.right - r.left, r.bottom - r.top) {
+    if let Ok(lay) = comum::cjk::layout(&ui::dw(), &tw, &tf, r.right - r.left, r.bottom - r.top) {
         br.SetColor(&c);
         dc.DrawTextLayout(pt(r.left, r.top), &lay, br, D2D1_DRAW_TEXT_OPTIONS_NONE);
     }
@@ -233,7 +233,7 @@ unsafe fn paragrafo(dc: Option<&ID2D1DeviceContext>, br: &ID2D1SolidColorBrush, 
     let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
     let tw = w(t);
-    let Ok(lay) = ui::dw().CreateTextLayout(&tw, &tf, wd, 1000.0) else { return 0.0 };
+    let Ok(lay) = comum::cjk::layout(&ui::dw(), &tw, &tf, wd, 1000.0) else { return 0.0 };
     let mut m = DWRITE_TEXT_METRICS::default();
     let _ = lay.GetMetrics(&mut m);
     if let Some(dc) = dc {

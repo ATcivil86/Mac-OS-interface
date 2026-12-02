@@ -1375,7 +1375,7 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
         if let Some(tf) = &f.tf_tool {
             // plug-in: título cinza, menor, no meio
             b.SetColor(&col(1.0, 1.0, 1.0, if i.active { 0.62 } else { 0.38 }));
-            rt.DrawText(&tw, tf, &rf(70.0, 0.0, ww - 70.0, hh), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt, &tw, tf, &rf(70.0, 0.0, ww - 70.0, hh), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     } else if !t.is_empty() && !i.custom && !(semaforo::aqua() && own_app()) {
         // macOS 27: os apps do sistema não mostram o título
@@ -1384,10 +1384,10 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
             if leo && !i.dark {
                 // Leopard: o título em relevo (sombra branca 1 pt abaixo)
                 b.SetColor(&col(1.0, 1.0, 1.0, if i.active { 0.55 } else { 0.35 }));
-                rt.DrawText(&tw, tfl, &rf(80.0, 1.0, ww - 80.0, hh + 1.0), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                comum::cjk::draw(&rt, &tw, tfl, &rf(80.0, 1.0, ww - 80.0, hh + 1.0), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
             }
             b.SetColor(&if i.dark { col(1.0, 1.0, 1.0, if i.active { 0.86 } else { 0.42 }) } else { col(0.0, 0.0, 0.0, if i.active { 0.85 } else { 0.40 }) });
-            rt.DrawText(&tw, tfl, &rf(80.0, 0.0, ww - 80.0, hh), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt, &tw, tfl, &rf(80.0, 0.0, ww - 80.0, hh), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
 }

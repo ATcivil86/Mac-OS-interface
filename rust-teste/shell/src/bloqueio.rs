@@ -268,7 +268,7 @@ fn lay(t: &str, fam: &str, size: f32, wt: DWRITE_FONT_WEIGHT, box_w: f32, wrap: 
     unsafe {
         let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         let _ = tf.SetWordWrapping(if wrap { DWRITE_WORD_WRAPPING_WRAP } else { DWRITE_WORD_WRAPPING_NO_WRAP });
-        ui::dw().CreateTextLayout(&w(t), &tf, box_w, 2000.0).ok()
+        comum::cjk::layout(&ui::dw(), &w(t), &tf, box_w, 2000.0).ok()
     }
 }
 fn width_of(l: &IDWriteTextLayout) -> f32 {

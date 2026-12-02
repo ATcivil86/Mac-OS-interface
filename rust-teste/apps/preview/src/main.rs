@@ -651,7 +651,7 @@ fn draw_ann(rt: &ID2D1RenderTarget, an: &Ann, r: RectF, z: f32) {
             let f = cjk::format(dw(), "Helvetica", n, DWRITE_FONT_STYLE_NORMAL, (18.0 * z).max(1.0), "").or_else(|| cjk::format(dw(), "Arial", n, DWRITE_FONT_STYLE_NORMAL, (18.0 * z).max(1.0), ""));
             if let Some(f) = f {
                 let q = p(an.pts[0]);
-                rt.DrawText(&w(&an.text), &f, &rf(q.x, q.y, q.x + 4000.0, q.y + 400.0), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                comum::cjk::draw(&rt, &w(&an.text), &f, &rf(q.x, q.y, q.x + 4000.0, q.y + 400.0), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
             }
         }
     }
@@ -928,10 +928,10 @@ fn set_markup(on: bool) {
 
 // ---- desenho
 fn txt(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, s: &str, tf: &IDWriteTextFormat, r: RectF, clip: bool) {
-    unsafe { rt.DrawText(&w(s), tf, &r, br, if clip { D2D1_DRAW_TEXT_OPTIONS_CLIP } else { D2D1_DRAW_TEXT_OPTIONS_NONE }, DWRITE_MEASURING_MODE_NATURAL) }
+    unsafe { comum::cjk::draw(&rt, &w(s), tf, &r, br, if clip { D2D1_DRAW_TEXT_OPTIONS_CLIP } else { D2D1_DRAW_TEXT_OPTIONS_NONE }, DWRITE_MEASURING_MODE_NATURAL) }
 }
 fn glyph(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, g: u16, r: RectF) {
-    unsafe { rt.DrawText(&[g], &a().tf_icon, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL) }
+    unsafe { comum::cjk::draw(&rt, &[g], &a().tf_icon, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL) }
 }
 fn c2(dark: bool, d: Cor, l: Cor) -> Cor {
     if dark {

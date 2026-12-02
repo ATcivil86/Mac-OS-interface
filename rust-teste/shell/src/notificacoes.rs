@@ -792,8 +792,9 @@ fn when(ft: i64) -> String {
     if mins < 1 {
         return tr("agora");
     }
+    let antes = if comum::idioma::current() == comum::idioma::HE { "לפני " } else { "" }; // he: "לפני 5 דק׳"
     if mins < 60 {
-        return format!("{mins}{}", tr(" min atrás"));
+        return format!("{antes}{mins}{}", tr(" min atrás"));
     }
     let (t, tn) = (ft_to_st(ft), ft_to_st(now));
     let day = |s: &SYSTEMTIME| {
@@ -811,7 +812,7 @@ fn when(ft: i64) -> String {
     } else if days == 1 {
         tr("Ontem, ") + &hm
     } else if days < 7 {
-        format!("{days}{}", tr(" dias atrás"))
+        format!("{antes}{days}{}", tr(" dias atrás"))
     } else {
         format!("{:02}/{:02}", t.wDay, t.wMonth)
     }
@@ -848,11 +849,11 @@ unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, s: &str, tf: 
     if shadow {
         for (dy, a) in [(1.0, 0.22), (0.0, 0.10)] {
             br.SetColor(&col(0.0, 0.0, 0.0, a * c.a));
-            dc.DrawText(&w_, tf, &rf(r.left, r.top + dy, r.right, r.bottom + dy), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&dc, &w_, tf, &rf(r.left, r.top + dy, r.right, r.bottom + dy), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
     br.SetColor(&c);
-    dc.DrawText(&w_, tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w_, tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 const LEAD: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_LEADING;
 const CENTER: DWRITE_TEXT_ALIGNMENT = DWRITE_TEXT_ALIGNMENT_CENTER;
@@ -869,7 +870,7 @@ fn body(nt: &Note) -> (Option<IDWriteTextLayout>, i32) {
     if !nt.body.is_empty() {
         let w_ = CARD_W - TEXT_X - PAD_R;
         unsafe {
-            if let Ok(lay) = ui::dw().CreateTextLayout(&w(&nt.body), &tf(TF_BODY), w_, 10000.0) {
+            if let Ok(lay) = comum::cjk::layout(&ui::dw(), &w(&nt.body), &tf(TF_BODY), w_, 10000.0) {
                 let mut m = DWRITE_TEXT_METRICS::default();
                 let _ = lay.GetMetrics(&mut m);
                 let lines = (m.lineCount as i32).clamp(1, MAX_LINES);

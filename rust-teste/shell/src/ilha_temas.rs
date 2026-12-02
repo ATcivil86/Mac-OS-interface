@@ -174,7 +174,7 @@ unsafe fn px_temas(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF
         text(dc, br, &tr(nome), &f.title, rf(tx, r.top + 14.0, r.right - 30.0, r.top + 34.0), WHITE);
         let (_, hd) = medir(&tema_desc(i), &fonte_q(11.5, DWRITE_FONT_WEIGHT_NORMAL), r.right - 12.0 - tx);
         br.SetColor(&tinta(&GRAY));
-        dc.DrawText(&w(&tema_desc(i)), &fonte_q(11.5, DWRITE_FONT_WEIGHT_NORMAL), &rf(tx, r.top + 36.0, r.right - 12.0, r.top + 36.0 + hd + 4.0), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&dc, &w(&tema_desc(i)), &fonte_q(11.5, DWRITE_FONT_WEIGHT_NORMAL), &rf(tx, r.top + 36.0, r.right - 12.0, r.top + 36.0 + hd + 4.0), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         if on {
             let cc = pt(r.right - 18.0, r.top + 22.0);
             br.SetColor(&tinta(&acc()));

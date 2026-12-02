@@ -25,7 +25,8 @@ pub const RU: usize = 9;
 pub const PL: usize = 10;
 pub const TR: usize = 11;
 pub const VI: usize = 12; // vietnamita (tiếng Việt), PR #277
-pub const COUNT: usize = 13;
+pub const HE: usize = 13; // hebraico (עברית), da direita para a esquerda: ver cjk::layout
+pub const COUNT: usize = 14;
 
 pub struct Info {
     pub code: &'static str,
@@ -46,12 +47,13 @@ pub const INFO: [Info; COUNT] = [
     Info { code: "pl", locale: "pl-PL", native: "Polski" },
     Info { code: "tr", locale: "tr-TR", native: "Türkçe" },
     Info { code: "vi", locale: "vi-VN", native: "Tiếng Việt" },
+    Info { code: "he", locale: "he-IL", native: "עברית" },
 ];
-pub const MENU_ORDER: [usize; COUNT] = [EN, PT, ES, FR, DE, IT, PL, RU, TR, VI, JA, KO, ZH];
+pub const MENU_ORDER: [usize; COUNT] = [EN, PT, ES, FR, DE, IT, PL, RU, TR, HE, VI, JA, KO, ZH];
 
 static LANG: Global<Option<usize>> = Global::new(None);
 static DICTS: Global<[Option<HashMap<&'static str, &'static str>>; COUNT]> =
-    Global::new([None, None, None, None, None, None, None, None, None, None, None, None, None]);
+    Global::new([None, None, None, None, None, None, None, None, None, None, None, None, None, None]);
 
 pub fn from_code(c: &str) -> usize {
     let c = c.to_lowercase();
@@ -104,6 +106,7 @@ fn tabela(l: usize) -> Option<&'static [(&'static str, &'static str)]> {
         PL => gen::T_PL,
         TR => gen::T_TR,
         VI => gen::T_VI,
+        HE => gen::T_HE,
         _ => return None,
     })
 }
@@ -163,6 +166,18 @@ pub fn tr_pick(pt_txt: &str, en_txt: &str) -> String {
     en_txt.into()
 }
 
+/// O texto em português de um item já traduzido (os ícones dos menus são escolhidos pelo nome em português ou inglês)
+pub fn reverso(s: &str) -> String {
+    if !pt() && !en() {
+        if let Some(m) = map_for(current()) {
+            if let Some((k, _)) = m.iter().find(|(_, v)| **v == s) {
+                return k.split('|').next().unwrap_or(k).to_string();
+            }
+        }
+    }
+    s.to_string()
+}
+
 // ---- datas
 pub const D_WEEKDAY_LONG: usize = 0;
 pub const D_WEEKDAY_SHORT: usize = 1;
@@ -185,6 +200,8 @@ const PADROES: [[&str; 5]; COUNT] = [
     ["d MMMM dddd", "d MMM ddd", "d MMMM yyyy", "MMMM yyyy", "d MMM yyyy"],
     // vi: como o macOS em vietnamita ("Thứ Sáu, 20 tháng 11"): o mês em número, não o nome do Windows
     ["dddd, d 'tháng' M", "ddd d 'thg' M", "d 'tháng' M, yyyy", "'tháng' M 'năm' yyyy", "d 'thg' M, yyyy"],
+    // he: como o macOS em hebraico ("יום שישי, 20 בנובמבר")
+    ["dddd, d 'ב'MMMM", "ddd d 'ב'MMM", "d 'ב'MMMM yyyy", "MMMM yyyy", "d 'ב'MMM yyyy"],
 ];
 
 pub fn date_pattern(kind: usize) -> &'static str {
@@ -258,7 +275,7 @@ pub fn day_name(d: i32, forma: i32) -> String {
 }
 
 pub fn decimal_comma() -> bool {
-    !matches!(current(), EN | JA | ZH | KO)
+    !matches!(current(), EN | JA | ZH | KO | HE)
 }
 
 pub fn compass(k: usize) -> &'static str {
@@ -276,6 +293,7 @@ pub fn compass(k: usize) -> &'static str {
         ["N", "E", "S", "W"],
         ["K", "D", "G", "B"],
         ["B", "Đ", "N", "T"],
+        ["צ", "מז", "ד", "מע"],
     ];
     C[current()][k & 3]
 }

@@ -214,8 +214,8 @@ pub unsafe fn desenha(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, wd: f32,
     let short_tc = wd - 113.0 - 113.5 < 120.0;
     let (a1, a2) = if short_tc { (mss(pos), mss(len)) } else { (tc(pos), tc(len)) };
     let tw = if short_tc { 44.0 } else { 103.0 };
-    rt.DrawText(&w(&a1), tf_l, &rf(17.0, by - 10.0, 17.0 + tw, by + 10.0), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
-    rt.DrawText(&w(&a2), tf_r, &rf(wd - 17.0 - tw, by - 10.0, wd - 17.0, by + 10.0), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    crate::cjk::draw(&rt, &w(&a1), tf_l, &rf(17.0, by - 10.0, 17.0 + tw, by + 10.0), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    crate::cjk::draw(&rt, &w(&a2), tf_r, &rf(wd - 17.0 - tw, by - 10.0, wd - 17.0, by + 10.0), b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     let bar = if short_tc { rf(17.0 + tw + 8.0, by - 2.5, wd - 17.0 - tw - 8.0, by + 2.5) } else { rf(113.5, by - 2.5, wd - 113.0, by + 2.5) };
     track(bar, if len > 0.0 { (pos / len).clamp(0.0, 1.0) as f32 } else { 0.0 });
     hits.push(Hit { id: SCRUB, r: rf(bar.left, by - 12.0, bar.right, by + 12.0) });

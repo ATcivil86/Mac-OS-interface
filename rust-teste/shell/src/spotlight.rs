@@ -1788,7 +1788,7 @@ fn rebuild() {
         let ja_app: BTreeSet<String> = apps_r.iter().map(|a| fold(&a.name)).collect();
         with_dados(|d| {
             for w in &d.win_items {
-                let mut sc = score(&w.pt, &q).max(score(&w.en, &q));
+                let mut sc = score(&w.pt, &q).max(score(&w.en, &q)).max(score(&comum::idioma::tr_pick(&w.pt, &w.en), &q)); // pelo nome traduzido também
                 if sc < 55 && palavras_casam(&w.busca, &q) {
                     sc = 55;
                 }
@@ -2045,12 +2045,12 @@ fn colors() -> Pal {
 }
 unsafe fn text(rt: &ID2D1RenderTarget, t: &str, tf: &IDWriteTextFormat, r: RectF, br: &ID2D1SolidColorBrush, c: Cor) {
     br.SetColor(&c);
-    rt.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&rt, &w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 /// nome com o trecho digitado em negrito ("zoom preços"), como no Mac
 unsafe fn name_text(rt: &ID2D1RenderTarget, t: &str, tf: &IDWriteTextFormat, r: RectF, br: &ID2D1SolidColorBrush, c: Cor) {
     let tw = w(t);
-    let Ok(lay) = ui::dw().CreateTextLayout(&tw, tf, r.right - r.left, r.bottom - r.top) else { return };
+    let Ok(lay) = comum::cjk::layout(&ui::dw(), &tw, tf, r.right - r.left, r.bottom - r.top) else { return };
     let q = fold(&s().query).trim_end().to_string();
     if !q.is_empty() {
         let ft = fold(t);
@@ -2119,7 +2119,7 @@ unsafe fn draw_icon(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, r: &Res, 
             let mut old = Matrix3x2::default();
             rt.GetTransform(&mut old);
             rt.SetTransform(&mat::mul(&mat::scale(k, k, cx, cy), &old));
-            rt.DrawText(&w(&ini), &big, &rf(cx - 32.0, cy - 32.0, cx + 32.0, cy + 32.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt, &w(&ini), &big, &rf(cx - 32.0, cy - 32.0, cx + 32.0, cy + 32.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
             rt.SetTransform(&old);
         }
         return;
@@ -2315,7 +2315,7 @@ fn paint_leopard() {
         br.SetColor(&col(0.0, 0.0, 0.0, 0.30));
         dc.DrawRoundedRectangle(&comum::rr(rf(0.5, -RR, w_ - 0.5, h - 0.5), RR, RR), &br, 1.0, None);
         br.SetColor(&col(0.0, 0.0, 0.0, 0.88));
-        dc.DrawText(&w("Spotlight"), &tf_b, &rf(12.0, 0.0, 100.0, fh), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&dc, &w("Spotlight"), &tf_b, &rf(12.0, 0.0, 100.0, fh), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         let f = rf(96.0, (fh - 20.0) / 2.0, w_ - 10.0, (fh + 20.0) / 2.0);
         let fr = (f.bottom - f.top) / 2.0;
         br.SetColor(&col(0.36, 0.60, 0.95, 0.75));
@@ -2337,7 +2337,7 @@ fn paint_leopard() {
             dc.FillRectangle(&rf(trr.left, f.top + 3.0, trr.left + tw, f.bottom - 3.0), &br);
         }
         br.SetColor(&col(0.0, 0.0, 0.0, 0.9));
-        dc.DrawText(&w(&st.query), &tf_n, &trr, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&dc, &w(&st.query), &tf_n, &trr, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         if st.caret_on && !st.sel_all {
             dc.FillRectangle(&rf(trr.left + tw + 0.5, f.top + 4.0, trr.left + tw + 1.5, f.bottom - 4.0), &br);
         }
@@ -2382,13 +2382,13 @@ fn paint_leopard() {
                 if first_of_sect {
                     let hh = if rw.ty == RowType::Card { tr("Melhor Resultado") } else { head.clone() };
                     br.SetColor(&col(0.0, 0.0, 0.0, 0.55));
-                    dc.DrawText(&w(&hh), &tf_h, &rf(4.0, r.top, LEO_COL - 8.0, r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                    comum::cjk::draw(&dc, &w(&hh), &tf_h, &rf(4.0, r.top, LEO_COL - 8.0, r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                     first_of_sect = rw.ty == RowType::Card;
                 }
                 let rs = st.res[rw.res as usize].clone();
                 draw_icon(&rt, &br, &rs, rf(LEO_COL + 8.0, r.top + 2.0, LEO_COL + 24.0, r.top + 18.0), &p);
                 br.SetColor(&if sel { col(1.0, 1.0, 1.0, 1.0) } else { col(0.0, 0.0, 0.0, 0.9) });
-                dc.DrawText(&w(&rs.name), &tf_n, &rf(LEO_COL + 30.0, r.top, w_ - 8.0, r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                comum::cjk::draw(&dc, &w(&rs.name), &tf_n, &rf(LEO_COL + 30.0, r.top, w_ - 8.0, r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
             }
             dc.PopAxisAlignedClip();
         }

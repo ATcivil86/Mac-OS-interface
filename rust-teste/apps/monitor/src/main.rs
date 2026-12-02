@@ -98,7 +98,7 @@ const fn c(key: K, title: &'static str, w: f32) -> Coluna {
 }
 const TAB_NAMES: [&str; N_TABS] = ["CPU", "Memória", "Energia", "Disco", "Rede", "GPU"];
 static COLS: [&[Coluna]; N_TABS] = [
-    &[c(K::Name, "Nome do Processo", 0.0), c(K::Cpu, "% CPU", 80.0), c(K::CpuTime, "Tempo de CPU", 114.0), c(K::Threads, "Threads", 76.0), c(K::Ctx, "Trocas de Contexto", 146.0), c(K::Kind, "Tipo", 70.0), c(K::Gpu, "% GPU", 66.0), c(K::GpuTime, "Tempo de GPU", 114.0), c(K::Pid, "PID", 66.0), c(K::User, "Usuário", 90.0)],
+    &[c(K::Name, "Nome do Processo", 0.0), c(K::Cpu, "% CPU", 80.0), c(K::CpuTime, "Tempo de CPU", 114.0), c(K::Threads, "Threads", 92.0), c(K::Ctx, "Trocas de Contexto", 146.0), c(K::Kind, "Tipo", 70.0), c(K::Gpu, "% GPU", 66.0), c(K::GpuTime, "Tempo de GPU", 114.0), c(K::Pid, "PID", 66.0), c(K::User, "Usuário", 90.0)],
     &[c(K::Name, "Nome do Processo", 0.0), c(K::Mem, "Memória", 100.0), c(K::Commit, "Mem. Comprometida", 162.0), c(K::GpuMem, "Memória da GPU", 142.0), c(K::Threads, "Threads", 77.0), c(K::Handles, "Identificadores", 128.0), c(K::Pid, "PID", 70.0), c(K::User, "Usuário", 110.0)],
     &[c(K::Name, "Nome do Processo", 0.0), c(K::Energy, "Impacto Energético", 158.0), c(K::Cpu, "% CPU", 80.0), c(K::Gpu, "% GPU", 80.0), c(K::Nap, "App Nap", 80.0), c(K::Pid, "PID", 70.0), c(K::User, "Usuário", 110.0)],
     &[c(K::Name, "Nome do Processo", 0.0), c(K::Written, "Bytes Gravados", 132.0), c(K::Read, "Bytes Lidos", 110.0), c(K::WrOps, "Gravações", 100.0), c(K::RdOps, "Leituras", 100.0), c(K::Pid, "PID", 70.0), c(K::User, "Usuário", 110.0)],
@@ -913,12 +913,12 @@ fn text(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, s: &str, f: &IDWriteT
     }
     unsafe {
         br.SetColor(&c);
-        rt.DrawText(&w(s), f, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &w(s), f, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 fn text_w(f: &IDWriteTextFormat, s: &str) -> f32 {
     unsafe {
-        let Ok(l) = dw().CreateTextLayout(&w(s), f, 4000.0, 100.0) else { return 0.0 };
+        let Ok(l) = comum::cjk::layout(&dw(), &w(s), f, 4000.0, 100.0) else { return 0.0 };
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = l.GetMetrics(&mut m);
         m.widthIncludingTrailingWhitespace

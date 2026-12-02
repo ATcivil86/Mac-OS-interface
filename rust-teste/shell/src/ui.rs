@@ -72,7 +72,7 @@ pub fn init() -> bool {
             for wt in [DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_WEIGHT_BOLD] {
                 let Some(tf) = cjk::format(&dwf, f, wt, DWRITE_FONT_STYLE_NORMAL, 13.0, "") else { continue };
                 let txt = w("Ag 0123 \u{E7B8}\u{E8C8}\u{E73E}\u{E7C3}");
-                if let Ok(tl) = dwf.CreateTextLayout(&txt, &tf, 400.0, 40.0) {
+                if let Ok(tl) = comum::cjk::layout(&dwf, &txt, &tf, 400.0, 40.0) {
                     let mut m = DWRITE_TEXT_METRICS::default();
                     let _ = tl.GetMetrics(&mut m);
                 }
@@ -1216,7 +1216,7 @@ pub fn format_face(face: &str, size: f32, wt: DWRITE_FONT_WEIGHT) -> IDWriteText
 pub fn text_width(tf: &IDWriteTextFormat, s: &str) -> f32 {
     unsafe {
         let ws = w(s);
-        match dw().CreateTextLayout(&ws, tf, 10000.0, 100.0) {
+        match comum::cjk::layout(&dw(), &ws, tf, 10000.0, 100.0) {
             Ok(tl) => {
                 let mut m = DWRITE_TEXT_METRICS::default();
                 let _ = tl.GetMetrics(&mut m);
@@ -1232,7 +1232,7 @@ pub unsafe fn text(rt: &ID2D1RenderTarget, s: &str, tf: &IDWriteTextFormat, r: R
         return;
     }
     let ws = w(s);
-    rt.DrawText(&ws, tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&rt, &ws, tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 pub fn bitmap(rt: &ID2D1RenderTarget, w: u32, h: u32, bgra: &[u8]) -> Option<ID2D1Bitmap> {
     if w == 0 || h == 0 || bgra.len() < (w * h * 4) as usize {
@@ -1448,7 +1448,7 @@ pub fn doc_pixels(name: &str, px: i32) -> Option<Img> {
             let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             let ws = w(t);
-            rt.DrawText(&ws, &tf, &bx, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt, &ws, &tf, &bx, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         };
         if is(&["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "cab", "iso"]) {
             // zíper
@@ -1739,7 +1739,7 @@ pub unsafe fn draw_folder(rt: &ID2D1RenderTarget, bx: RectF, glyph: u16) {
         let tf = format((0.40 * s).round(), DWRITE_FONT_WEIGHT_NORMAL, true, DWRITE_TEXT_ALIGNMENT_CENTER);
         br.SetColor(&col(0.05, 0.42, 0.72, 0.9));
         let g = [glyph];
-        rt.DrawText(&g, &tf, &r_(0.03, 0.25, 0.97, 0.86), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &g, &tf, &r_(0.03, 0.25, 0.97, 0.86), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 /// lixeira: cesto de tela translúcido (vazio) ou com papéis (cheio)

@@ -222,7 +222,7 @@ pub fn icon_family() -> String {
 pub fn text_w(f: &IDWriteTextFormat, t: &str) -> f32 {
     unsafe {
         let v = w(t);
-        let Ok(l) = dw().CreateTextLayout(&v, f, 10000.0, 100.0) else { return 0.0 };
+        let Ok(l) = crate::cjk::layout(&dw(), &v, f, 10000.0, 100.0) else { return 0.0 };
         let mut m = DWRITE_TEXT_METRICS::default();
         if l.GetMetrics(&mut m).is_ok() {
             m.widthIncludingTrailingWhitespace
@@ -239,7 +239,7 @@ pub fn text(t: &str, f: &IDWriteTextFormat, r: RectF, c: Cor) {
     unsafe {
         br().SetColor(&c);
         // CLIP | ENABLE_COLOR_FONT (emojis em cor)
-        rt().DrawText(&w(t), f, &r, br(), D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
+        crate::cjk::draw(&rt(), &w(t), f, &r, br(), D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 pub fn fill(r: RectF, c: Cor, rad: f32) {
@@ -1139,7 +1139,8 @@ pub fn pick_file(save: bool, filtros: &[(&str, &str)], ext: Option<&str>, nome: 
 pub fn message_box(texto: &str, titulo: &str, estilo: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     let t = wz(texto);
     let c = wz(titulo);
-    unsafe { MessageBoxW(wnd(), pc(&t), pc(&c), estilo) }
+    let rtl = if crate::idioma::current() == crate::idioma::HE { MB_RTLREADING | MB_RIGHT } else { MESSAGEBOX_STYLE(0) };
+    unsafe { MessageBoxW(wnd(), pc(&t), pc(&c), estilo | rtl) }
 }
 
 /// AppendMenuW com texto
@@ -1174,7 +1175,7 @@ pub fn text_opt(t: &str, f: &IDWriteTextFormat, r: RectF, c: Cor, op: D2D1_DRAW_
     }
     unsafe {
         br().SetColor(&c);
-        rt().DrawText(&w(t), f, &r, br(), op, DWRITE_MEASURING_MODE_NATURAL);
+        crate::cjk::draw(&rt(), &w(t), f, &r, br(), op, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 pub fn clear(c: Cor) {

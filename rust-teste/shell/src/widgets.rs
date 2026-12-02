@@ -483,7 +483,7 @@ unsafe fn txt(dc: &Dc, br: &Br, s_: &str, size: f32, wgt: DWRITE_FONT_WEIGHT, al
     let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     br.SetColor(&cl);
-    dc.DrawText(&w(s_), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(s_), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 fn width(s_: &str, size: f32, wgt: DWRITE_FONT_WEIGHT) -> f32 {
     cjk::format(ui::dw(), &ui::family(), wgt, DWRITE_FONT_STYLE_NORMAL, size, "pt-br").map(|tf| ui::text_width(&tf, s_)).unwrap_or(0.0)

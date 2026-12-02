@@ -172,7 +172,7 @@ fn medir(t: &str, tf: &IDWriteTextFormat, larg: f32) -> (f32, f32) {
         return (0.0, 0.0);
     }
     unsafe {
-        if let Ok(lay) = ui::dw().CreateTextLayout(&w(t), tf, larg.max(10.0), 10000.0) {
+        if let Ok(lay) = comum::cjk::layout(&ui::dw(), &w(t), tf, larg.max(10.0), 10000.0) {
             let mut m = DWRITE_TEXT_METRICS::default();
             if lay.GetMetrics(&mut m).is_ok() {
                 return (m.widthIncludingTrailingWhitespace.min(larg), m.height);
@@ -686,7 +686,7 @@ unsafe fn px_conversa(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
         }
         // a bolha azul (minha) segura o texto branco também no tema Claro
         br.SetColor(&if *eu { WHITE } else { tinta(&if *erro { col(1.0, 0.78, 0.6, 1.0) } else { WHITE }) });
-        dc.DrawText(&w(t), &tf, &rf(r.left + padx, r.top + pady - 0.5, r.right - padx + 4.0, r.bottom + 4.0), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&dc, &w(t), &tf, &rf(r.left + padx, r.top + pady - 0.5, r.right - padx + 4.0, r.bottom + 4.0), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         if op < 0.999 {
             dc.PopLayer();
         }
@@ -953,7 +953,7 @@ unsafe fn px_memoria(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, r: Rect
         dc.FillEllipse(&ell(pt(card.left + 15.0, card.top + 15.0), 3.5, 3.5), br);
         text(dc, br, &tr(MEM_CAT[cat[i]].0).to_uppercase(), &fonte_n(9.5, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING), rf(card.left + 24.0, card.top + 7.0, card.right - 10.0, card.top + 23.0), clarear(c, 0.4));
         br.SetColor(&tinta(&WHITE));
-        dc.DrawText(&w(&mem_texto(&mem[i])), &tf, &rf(card.left + 12.0, card.top + 28.0, card.right - 10.0, card.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&dc, &w(&mem_texto(&mem[i])), &tf, &rf(card.left + 12.0, card.top + 28.0, card.right - 10.0, card.bottom), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         dc.SetTransform(&old);
     }
     text(dc, br, &format!("{} {}", mem.len(), tr(if mem.len() == 1 { "lembrança" } else { "lembranças" })), &f.small_r, rf(r.right - 170.0, r.bottom - 14.0, r.right, r.bottom), GRAY);
@@ -1261,7 +1261,7 @@ unsafe fn px_copiados(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Re
             text(dc, br, &tr("Copiado"), &f.title, rf(tr_.left, r.top, tr_.right, r.bottom), GREEN);
         } else {
             br.SetColor(&tinta(&WHITE));
-            dc.DrawText(&w(&t), &tf, &tr_, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&dc, &w(&t), &tf, &tr_, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
         if q > 0.05 && !flash {
             let cr = rf(r.right - 56.0, r.top + 13.0, r.right - 10.0, r.bottom - 13.0);
@@ -3412,7 +3412,7 @@ unsafe fn px_ligacao(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: Rec
         let tr_ = rf(cx - lw / 2.0, ey + 24.0, cx + lw / 2.0, ey + 24.0 + th.min(52.0));
         let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.85)));
-        dc.DrawText(&w(&frase), &tf, &tr_, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&dc, &w(&frase), &tf, &tr_, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     } else if falando || a.fase == IaFase::Pensando {
         text(dc, br, &tr("Toque para interromper"), &f.small_c, rf(ca.left, ey + 24.0, ca.right, ey + 38.0), GRAY2);

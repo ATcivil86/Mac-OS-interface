@@ -426,12 +426,12 @@ pub fn text(c: &Ctx, s: &str, r: RectF, tf: &IDWriteTextFormat, cor: Cor) {
     }
     unsafe {
         c.br.SetColor(&cor);
-        c.rt.DrawText(&w(&tr(s)), tf, &r, &c.br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&c.rt, &w(&tr(s)), tf, &r, &c.br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 pub fn text_width(s: &str, tf: &IDWriteTextFormat) -> f32 {
     unsafe {
-        let Ok(l) = dw().CreateTextLayout(&w(&tr(s)), tf, 4000.0, 100.0) else { return 0.0 };
+        let Ok(l) = comum::cjk::layout(&dw(), &w(&tr(s)), tf, 4000.0, 100.0) else { return 0.0 };
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = l.GetMetrics(&mut m);
         m.widthIncludingTrailingWhitespace
@@ -439,7 +439,7 @@ pub fn text_width(s: &str, tf: &IDWriteTextFormat) -> f32 {
 }
 fn text_height(s: &str, tf: &IDWriteTextFormat, width: f32) -> f32 {
     unsafe {
-        let Ok(l) = dw().CreateTextLayout(&w(&tr(s)), tf, width.max(10.0), 4000.0) else { return 0.0 };
+        let Ok(l) = comum::cjk::layout(&dw(), &w(&tr(s)), tf, width.max(10.0), 4000.0) else { return 0.0 };
         let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = l.GetMetrics(&mut m);

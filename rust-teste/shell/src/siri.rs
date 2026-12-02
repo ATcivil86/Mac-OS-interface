@@ -475,7 +475,7 @@ fn sc() -> f32 {
 }
 fn altura_texto(t: &str, f: &IDWriteTextFormat, w_: f32) -> f32 {
     unsafe {
-        ui::dw().CreateTextLayout(&w(t), f, w_, 10000.0).ok().and_then(|l| {
+        comum::cjk::layout(&ui::dw(), &w(t), f, w_, 10000.0).ok().and_then(|l| {
             let mut m = DWRITE_TEXT_METRICS::default();
             l.GetMetrics(&mut m).ok().map(|_| m.height)
         })
@@ -669,7 +669,7 @@ fn tfs() -> (IDWriteTextFormat, IDWriteTextFormat) {
         .clone()
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF) {
-    dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL); // emoji colorido
+    comum::cjk::draw(&dc, &w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL); // emoji colorido
 }
 fn paint() {
     let st = s();
@@ -796,7 +796,7 @@ fn paint() {
                     // o cursor no fim do texto
                     let (mut cx, mut cy, mut ch) = (x, y0, 18.0);
                     if !vazio {
-                        if let Ok(lay) = ui::dw().CreateTextLayout(&w(&st.texto), &tf_a, text_w, 10000.0) {
+                        if let Ok(lay) = comum::cjk::layout(&ui::dw(), &w(&st.texto), &tf_a, text_w, 10000.0) {
                             let (mut px, mut py) = (0f32, 0f32);
                             let mut hm = DWRITE_HIT_TEST_METRICS::default();
                             let n = st.texto.encode_utf16().count() as u32;

@@ -1766,9 +1766,9 @@ unsafe fn draw_calendar_date(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, 
     rt.SetTransform(&(t * antes));
     TF.with(|(tf_dia, tf_sem)| {
         br.SetColor(&col(0.96, 0.23, 0.21, 1.0));
-        rt.DrawText(&w_str(&sem), tf_sem, &rf(0.0, 8.0, 100.0, 30.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &w_str(&sem), tf_sem, &rf(0.0, 8.0, 100.0, 30.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         br.SetColor(&col(0.16, 0.16, 0.17, 1.0));
-        rt.DrawText(&w_str(&dia), tf_dia, &rf(0.0, 22.0, 100.0, 96.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &w_str(&dia), tf_dia, &rf(0.0, 22.0, 100.0, 96.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     });
     rt.SetTransform(&antes);
 }
@@ -1793,7 +1793,7 @@ unsafe fn draw_badge(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, ib: Rect
     let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     br.SetColor(&col(1.0, 1.0, 1.0, 1.0));
     let tw_ = w_(&t);
-    rt.DrawText(&tw_, &tf, &rf(r.left, r.top - dd * 0.04, r.right, r.bottom - dd * 0.04), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&rt, &tw_, &tf, &rf(r.left, r.top - dd * 0.04, r.right, r.bottom - dd * 0.04), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 fn w_(s: &str) -> Vec<u16> {
     comum::w(s)
@@ -2243,7 +2243,7 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
             br.SetColor(&col(1.0, 1.0, 1.0, 0.20));
             rt.DrawRoundedRectangle(&comum::rr(q, rr2, rr2), &br, 0.8, None);
             br.SetColor(&col(1.0, 1.0, 1.0, 0.97));
-            rt.DrawText(&t, tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt, &t, tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         } else {
             // PR #345: a caixa e a setinha numa forma só, para o contorno seguir por fora sem emenda na junção
             let tp = lb.tri;
@@ -2268,7 +2268,7 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 None => rt.DrawRoundedRectangle(&comum::rr(r, 6.0, 6.0), &br, 0.8, None),
             }
             br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.92) } else { col(0.0, 0.0, 0.0, 0.85) });
-            rt.DrawText(&t, tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt, &t, tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
     // ícone sendo arrastado
@@ -2293,7 +2293,7 @@ unsafe fn paint_on(rt: &ID2D1RenderTarget, k: f32, lbox: Option<LabelBox>) {
                 br.SetColor(&col(0.17, 0.17, 0.18, 0.92));
                 rt.FillRoundedRectangle(&comum::rr(r, 6.0, 6.0), &br);
                 br.SetColor(&col(1.0, 1.0, 1.0, 0.92));
-                rt.DrawText(&w_(&t), tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                comum::cjk::draw(&rt, &w_(&t), tfl, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
             }
         }
     }

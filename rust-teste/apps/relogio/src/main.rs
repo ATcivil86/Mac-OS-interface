@@ -357,12 +357,13 @@ fn diff_texto(t: &SYSTEMTIME, here: &SYSTEMTIME) -> (String, String) {
     } else {
         tr("Ontem")
     };
+    // \u{200e}: o sinal fica antes do número também em hebraico ("-5", não "5-")
     let off = if dh == 0 {
         String::new()
     } else if dh % 2 != 0 {
-        format!(", {:+} h 30", dh / 2)
+        format!(", \u{200e}{:+} h 30", dh / 2)
     } else {
-        format!(", {:+} h", dh / 2)
+        format!(", \u{200e}{:+} h", dh / 2)
     };
     (day, off)
 }

@@ -1,10 +1,10 @@
 // Gera, a partir dos MESMOS arquivos do C++ (só leitura de src\comum):
-//  - idioma_gen.rs: os 11 dicionários pt -> idioma (idioma_<código>.inc, pares { L"pt", L"tr" })
+//  - idioma_gen.rs: os dicionários pt -> idioma (idioma_<código>.inc, pares { L"pt", L"tr" })
 //  - mac27_2x.bin / mac27_1x.bin: os botões da janela do macOS 27 (semaforo_mac27.inc, BGRA pré-multiplicado)
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-const LINGUAS: [&str; 12] = ["en", "es", "fr", "de", "it", "ja", "zh", "ko", "ru", "pl", "tr", "vi"];
+const LINGUAS: [&str; 13] = ["en", "es", "fr", "de", "it", "ja", "zh", "ko", "ru", "pl", "tr", "vi", "he"];
 
 /// Lê um literal L"..." do C a partir de `i` (aponta para o L). Devolve (texto, posição depois das aspas).
 fn literal(b: &[char], mut i: usize) -> (String, usize) {
@@ -102,7 +102,8 @@ fn main() {
     for l in LINGUAS {
         let p = raiz.join(format!("idioma_{l}.inc"));
         println!("cargo:rerun-if-changed={}", p.display());
-        let t = std::fs::read_to_string(&p).unwrap();
+        // hebraico entrou depois do C++ congelado: só existe em rust-teste/comum/idioma
+        let t = if l == "he" { String::new() } else { std::fs::read_to_string(&p).unwrap() };
         let t = t.trim_start_matches('\u{feff}');
         let mut v = pares(t);
         // complemento: traduções que entraram no main do C++ depois do ponto do porte (rust-teste/comum/idioma)

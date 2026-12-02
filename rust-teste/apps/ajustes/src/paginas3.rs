@@ -1291,7 +1291,7 @@ pub fn experimental() -> Page {
                     let txt = format!("{} {code}\n\n{fim}", tr("A tela de bloqueio do Mac não foi instalada (nada foi mudado). Código de saída:"));
                     let t = wz(&txt);
                     let c = wz(&tr("Tela de bloqueio do Mac"));
-                    MessageBoxW(None, pc(&t), pc(&c), MB_OK | MB_ICONWARNING | MB_TOPMOST);
+                    MessageBoxW(None, pc(&t), pc(&c), MB_OK | MB_ICONWARNING | MB_TOPMOST | if comum::idioma::current() == comum::idioma::HE { MB_RTLREADING | MB_RIGHT } else { MESSAGEBOX_STYLE(0) });
                 });
             },
             "Experimental. Troca a tela de bloqueio e de login do Windows pela do Mac. Precisa de administrador e só funciona nas versões do Windows testadas.",
