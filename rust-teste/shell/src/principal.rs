@@ -67,6 +67,31 @@ static MAC_KEYS: AtomicBool = AtomicBool::new(true);
 static WIN_H_VOZ: AtomicBool = AtomicBool::new(false);
 /// issue #91: Ajustes > Teclado > "Alt+Tab: seletor de apps do Mac" (seletor_mac=0 deixa o Alt+Tab para o Windows)
 static SELETOR_MAC: AtomicBool = AtomicBool::new(true);
+/// verde_tela_cheia: Ctrl+Win+F is full screen (the key hook reads it)
+static VERDE_CHEIA: AtomicBool = AtomicBool::new(false);
+/// verde_tela_cheia_esc: Esc leaves the green button's full screen
+static VERDE_ESC: AtomicBool = AtomicBool::new(true);
+fn le_verde() {
+    VERDE_CHEIA.store(shell::setting("verde_tela_cheia", "0") == "1", Ordering::Relaxed);
+    VERDE_ESC.store(shell::setting("verde_tela_cheia_esc", "1") != "0", Ordering::Relaxed);
+}
+/// the window is in the green button's full screen ("MacJanelaAmpliada" = 2; 1 is the zoom to the work area)
+fn em_cheia(h: HWND) -> bool {
+    !h.0.is_null() && unsafe { GetPropW(h, w!("MacJanelaAmpliada")) }.0 as isize == 2
+}
+/// Esc leaves full screen only when the app is not using it for something of its own that we can see: a menu open, the
+/// mouse captured (dragging) or a visible text caret (typing in a field: Esc usually cancels there). Only a caret that is
+/// showing counts: Tk and others keep a hidden one just to place the IME
+fn esc_livre(fg: HWND) -> bool {
+    let mut gi = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    unsafe {
+        if GetGUIThreadInfo(GetWindowThreadProcessId(fg, None), &mut gi).is_err() {
+            return true;
+        }
+    }
+    let ocupado = GUI_INMENUMODE.0 | GUI_POPUPMENUMODE.0 | GUI_SYSTEMMENUMODE.0 | GUI_INMOVESIZE.0 | GUI_CARETBLINKING.0;
+    gi.flags.0 & ocupado == 0 && gi.hwndCapture.0.is_null()
+}
 static SPOT_ATALHO: AtomicI32 = AtomicI32::new(0);
 static FULL_HOOK: AtomicBool = AtomicBool::new(true);
 static VOLUME_KEYS: AtomicBool = AtomicBool::new(true);
@@ -434,6 +459,10 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         post(WM_APP_SWITCH_END, 0, 0); // o Alt solto segue para o Windows normalmente
         return next();
     }
+    if is(VK_ESCAPE) && down && !st.win_down && !ctrl && !shift && !alt && VERDE_ESC.load(Ordering::Relaxed) && em_cheia(GetForegroundWindow()) && esc_livre(GetForegroundWindow()) {
+        // Esc leaves the green button's full screen, as on the Mac (the same path as Win+↓). The key still goes to the app
+        post(WM_APP_SNAP, VK_DOWN.0 as usize, 0);
+    }
     if !full {
         return next(); // só o Alt+Tab: o resto (tecla Windows e atalhos) fica com o Windows
     }
@@ -555,6 +584,18 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         st.mac_key_vk = vk;
         st.win_combo = true;
         st.win_eaten = true;
+        return LRESULT(1);
+    }
+    if VERDE_CHEIA.load(Ordering::Relaxed) && st.win_down && vk == 'F' as u32 && ctrl && !shift && !alt && !GetPropW(GetForegroundWindow(), w!("MacJanela")).is_invalid() {
+        // Ctrl+Win+F: full screen and back (Control+Command+F on the Mac). The held key's repeat does not toggle again
+        // (Ctrl is usually down before Win, so win_combo is already set here and cannot be the guard)
+        if down && st.mac_key_vk != vk {
+            let _ = PostMessageW(GetForegroundWindow(), reg_msg("MacJanelaAmpliar"), WPARAM(3), LPARAM(0));
+        }
+        st.mac_key_vk = if down { vk } else { 0 };
+        if !st.win_combo {
+            eat(st);
+        }
         return LRESULT(1);
     }
     if st.cap_key != 0 && vk == st.cap_key && !down {
@@ -1041,6 +1082,7 @@ pub fn quit(why: &str) {
     if shell::foto() {
         return;
     }
+    propria_ao_sair();
     if why != "reiniciar" {
         sai_por_inteiro();
     }
@@ -1173,8 +1215,11 @@ fn is_fullscreen(mut fg: HWND) -> bool {
         if DwmGetWindowAttribute(fg, DWMWA_CLOAKED, &mut cloak as *mut _ as *mut _, 4).is_ok() && cloak != 0 {
             return false;
         }
-        if !GetPropW(fg, w!("MacJanelaAmpliada")).0.is_null() {
-            return false;
+        // zoomed by the green button (1): fills the work area, not full screen. 2: full screen by the green button
+        // (verde_tela_cheia): its client area stops covering the monitor while its title bar is down at the top edge
+        let amp = GetPropW(fg, w!("MacJanelaAmpliada"));
+        if !amp.0.is_null() {
+            return amp.0 as isize == 2;
         }
         let hm = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -1217,6 +1262,91 @@ pub fn nao_incomodar(mon: HMONITOR) -> bool {
 /// issue #126 (PR #177): a janela em tela cheia continua em tela cheia quando o usuário clica num app de outro
 /// monitor; o monitor dela fica sem a barra (e sem o Dock, se ele estiver lá) até algo nele vir para a frente
 static FS_JANELA: AtomicIsize = AtomicIsize::new(0);
+/// Full screen by the green button in a Space of its own (verde_tela_cheia_mesa, issue #265). The desktops are Windows'
+/// (mesas.rs), so this needs the Explorer running; without it the window just stays on the current desktop. It runs
+/// ~450 ms after the change, when the zoom animation of the window DLL is over.
+struct Propria {
+    jan: HWND,
+    /// on the way back: the screen is sliding to the old desktop; the new one is removed after it
+    saindo: bool,
+    de: GUID,
+    nova: GUID,
+}
+static PROPRIA: Global<Propria> = Global::new(Propria { jan: HWND(std::ptr::null_mut()), saindo: false, de: GUID::zeroed(), nova: GUID::zeroed() });
+const PROPRIA_TIMER: usize = 0x4D45;
+fn propria_mudou(verde: HWND) -> bool {
+    let p = PROPRIA.get();
+    if p.saindo {
+        return false;
+    }
+    if !p.jan.0.is_null() {
+        return !unsafe { IsWindow(p.jan) }.as_bool() || !em_cheia(p.jan);
+    }
+    !verde.0.is_null() && shell::setting("verde_tela_cheia_mesa", "0") == "1"
+}
+unsafe extern "system" fn propria_tick(h: HWND, _: u32, id: usize, _: u32) {
+    let _ = KillTimer(h, id);
+    static DENTRO: AtomicBool = AtomicBool::new(false);
+    if DENTRO.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let p = PROPRIA.get();
+    if p.saindo {
+        let ok = crate::mesas::remove_propria(&p.de, &p.nova);
+        log!("tela cheia: a mesa própria da janela {:?} foi removida: {ok}", p.jan.0);
+        p.jan = HWND::default();
+        p.saindo = false;
+    } else if !p.jan.0.is_null() {
+        if propria_mudou(HWND::default()) {
+            let ok = crate::mesas::volta_da_propria(Some(p.jan).filter(|j| IsWindow(*j).as_bool()), &p.de, &p.nova);
+            log!("tela cheia: a janela {:?} voltou da mesa própria: {ok}", p.jan.0);
+            p.saindo = true;
+            SetTimer(h, id, 700, Some(propria_tick)); // after Windows' slide between desktops
+        }
+    } else {
+        let fg = GetForegroundWindow();
+        if em_cheia(fg) && propria_mudou(fg) {
+            let nome: String = shell::window_text(fg).chars().take(47).collect();
+            let r = crate::mesas::para_propria(fg, &nome);
+            log!("tela cheia: janela {:?} em uma mesa própria: {}", fg.0, r.is_some());
+            if let Some((de, nova)) = r {
+                *p = Propria { jan: fg, saindo: false, de, nova };
+            }
+        }
+    }
+    DENTRO.store(false, Ordering::Relaxed);
+}
+/// The Shell is leaving or restarting: nobody would remember the window's own Space, and it stayed stranded on a desktop
+/// that was never removed. It comes back now; the next Shell gives it a Space again if it is still full screen.
+fn propria_ao_sair() {
+    let p = PROPRIA.get();
+    if p.jan.0.is_null() {
+        return;
+    }
+    if !p.saindo {
+        crate::mesas::volta_da_propria(Some(p.jan).filter(|j| unsafe { IsWindow(*j) }.as_bool()), &p.de, &p.nova);
+    }
+    let ok = crate::mesas::remove_propria(&p.de, &p.nova);
+    log!("tela cheia: saindo, a mesa própria da janela {:?} foi removida: {ok}", p.jan.0);
+    p.jan = HWND::default();
+    p.saindo = false;
+}
+/// A window with our bar went to, or came from, another virtual desktop (cloaked / uncloaked): its DLL hides or shows what
+/// it keeps around the window (shadow, corners, the lights' strip), which are windows of their own and do not follow it.
+unsafe extern "system" fn on_cloak(_: HWINEVENTHOOK, _: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
+    if obj != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || h.0.is_null() || GetPropW(h, w!("MacJanela")).is_invalid() {
+        return;
+    }
+    let _ = PostMessageW(h, reg_msg("MacJanelaAmpliar"), WPARAM(4), LPARAM(0));
+}
+/// The window's zoom animation ended (ampliar.rs): the trip to its own Space, or back, starts right away instead of
+/// waiting for the timer, so growing and sliding read as one motion
+pub fn cheia_animou() {
+    let fg = unsafe { GetForegroundWindow() };
+    if propria_mudou(if em_cheia(fg) { fg } else { HWND::default() }) {
+        unsafe { SetTimer(msg(), PROPRIA_TIMER, 10, Some(propria_tick)) };
+    }
+}
 fn check_fullscreen() {
     static VISTO: AtomicIsize = AtomicIsize::new(0);
     unsafe {
@@ -1243,7 +1373,12 @@ fn check_fullscreen() {
             log!("tela cheia: janela {:?} classe '{}' título '{}'", fg.0, shell::class_name(fg), shell::window_text(fg));
         }
         VISTO.store(if fs { fg.0 as isize } else { 0 }, Ordering::Relaxed);
-        dock::set_fullscreen_mon(locked, fs, fm); // PR #355: some só o Dock do monitor da tela cheia
+        // full screen by the green button: the Dock comes back with the pointer at its edge, as on the Mac
+        let verde = fs && !locked && em_cheia(fg);
+        dock::set_fullscreen_mon(locked, fs, fm, verde); // PR #355: some só o Dock do monitor da tela cheia
+        if propria_mudou(if verde { fg } else { HWND::default() }) {
+            SetTimer(msg(), PROPRIA_TIMER, 450, Some(propria_tick));
+        }
         menubar::set_fullscreen(locked || fs, fm, if fs { fg } else { HWND::default() });
         ilha::set_fullscreen(locked);
     }
@@ -1267,6 +1402,14 @@ fn changed() {
         dock::update();
     }
     menubar::update();
+}
+/// apps::refresh() for whoever only needs the list up to date: when the list changed, the Dock is rebuilt too. Without
+/// this the change was swallowed (the next changed() saw nothing new), the Dock kept items that pointed into the old
+/// list, and its next paint could panic (index out of bounds in paint_v)
+pub fn atualiza_apps() {
+    if apps::refresh() {
+        dock::update();
+    }
 }
 /// Aparência "Automático": claro das 7h às 19h, escuro no resto do dia
 fn auto_appearance() {
@@ -1322,6 +1465,7 @@ fn ajustes_mudaram() {
     MAC_KEYS.store(!shell::so_dock() && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
     WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
+    le_verde();
     SIRI_PRONTA.store(siri::pronta(), Ordering::Relaxed);
     SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
     update_keyboard_remap();
@@ -1663,7 +1807,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 changed();
                 if w_.0 as u32 & 0x7FFF == HSHELL_REDRAW && w_.0 & 0x8000 != 0 {
                     // HSHELL_FLASH: app pedindo atenção
-                    apps::refresh();
+                    atualiza_apps();
                     // issue #361: o pulo segue "Pular quando chega uma notificação" (pulo_notificacao) e vale uma vez por
                     // pedido. O app que pisca repete o HSHELL_FLASH até ir para a frente; cada um recomeçava o pulo, e
                     // enquanto pula a faixa inteira do Dock fica com o mouse
@@ -1780,7 +1924,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
         WM_APP_EXPOSE => {
             let fg = GetForegroundWindow();
             let root = if fg.0.is_null() { HWND::default() } else { GetAncestor(fg, GA_ROOTOWNER) };
-            apps::refresh();
+            atualiza_apps();
             let a = if !root.0.is_null() && !apps::is_shell_window(root) { apps::of_window(root) } else { None };
             match a {
                 Some(a) => {
@@ -1806,7 +1950,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
                 let _ = PostMessageW(root, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
                 return LRESULT(0);
             }
-            apps::refresh();
+            atualiza_apps();
             let a = apps::of_window(GetAncestor(root, GA_ROOTOWNER)).or_else(|| apps::of_window(root));
             let Some(a) = a else {
                 log!("atalho Win+{}: janela da frente sem app no Dock", w_.0 as u8 as char);
@@ -2055,6 +2199,7 @@ pub fn rodar(args: &[String]) -> i32 {
         MAC_KEYS.store(!so_dock && shell::setting("atalhos_mac", "1") == "1", Ordering::Relaxed);
         WIN_H_VOZ.store(shell::setting("atalho_win_h", "ocultar") == "voz", Ordering::Relaxed);
     SELETOR_MAC.store(shell::setting("seletor_mac", "1") != "0", Ordering::Relaxed);
+        le_verde();
         SPOT_ATALHO.store(le_atalho_spot(), Ordering::Relaxed);
         update_keyboard_remap();
         CAPTURA_EXE.store(!so_dock && std::path::Path::new(&format!("{dir}\\{}", nomes::EXE_SCREENSHOT)).exists(), Ordering::Relaxed);
@@ -2064,6 +2209,7 @@ pub fn rodar(args: &[String]) -> i32 {
         VOLUME_KEYS.store(shell::setting("volume_mac", "1") == "1", Ordering::Relaxed);
         ensure_key_thread(FULL_HOOK.load(Ordering::Relaxed) || VOLUME_KEYS.load(Ordering::Relaxed) || SWAP_LEFT_MODS.load(Ordering::Relaxed) || MAC_SPACE_KEYS.load(Ordering::Relaxed) || (!so_dock && shell::setting("bloqueio", "1") != "0"));
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(on_win_event), 0, 0, WINEVENT_OUTOFCONTEXT);
+        SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, None, Some(on_cloak), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         jogo::gancho_posicao(on_win_event, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         SetTimer(g_msg, 1, 1000, None);
         SetTimer(g_msg, 2, 200, None);

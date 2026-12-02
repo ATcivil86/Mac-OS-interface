@@ -73,6 +73,14 @@ pub struct Info {
     pub zoomed: bool,
     /// tamanho de antes de ampliar
     pub before: RECT,
+    /// full screen by the green button: how far the title bar came down (0 = above the top edge)
+    pub cheia_desce: i32,
+    /// where it is sliding to
+    pub cheia_alvo: i32,
+    /// own bar: how tall the app's bar is above its content (barra_do_app), hidden above the top edge too
+    pub cheia_cap: i32,
+    /// since when the pointer is at the top edge (to show) or away from the bar (to hide)
+    pub cheia_at: u32,
     /// encaixada numa metade/quarto da tela
     pub tiled: bool,
     /// a classe pedia a sombra antiga do Windows (CS_DROPSHADOW): desligada enquanto tratamos
@@ -191,6 +199,10 @@ impl Info {
             need_color: true,
             zoomed: false,
             before: RECT::default(),
+            cheia_desce: 0,
+            cheia_alvo: 0,
+            cheia_cap: 0,
+            cheia_at: 0,
             tiled: false,
             drop_shadow: false,
             attached_at: unsafe { GetTickCount() },
@@ -1324,7 +1336,13 @@ unsafe fn paint_conteudo(i: &mut Info, rt: &ID2D1RenderTarget, b: &ID2D1SolidCol
     let st = i.style as u32;
     let can = [true, st & WS_MINIMIZEBOX.0 != 0, st & WS_MAXIMIZEBOX.0 != 0];
     let (lx0, lpitch, lr) = lights_layout(i);
+    // own bar in the green button's full screen: the lights hide until the pointer brings the bar down at the top edge,
+    // as on the Mac (the strip itself stays, over the app's Windows buttons)
+    let sem_luzes = i.custom && i.cheia_desce == 0 && cheia(i.owner);
     for k in 0..3 {
+        if sem_luzes {
+            break;
+        }
         let c = pt(lx0 + k as f32 * lpitch, lights_y(i, hh));
         let lit = (i.active || i.hover_lights) && can[k];
         b.SetColor(&if lit {
@@ -1397,6 +1415,9 @@ pub fn hit_light(i: &mut Info, client_pt: POINT) -> i32 {
     let hh = (r.bottom - r.top) as f32 / sc;
     let (x, y) = (client_pt.x as f32 / sc, client_pt.y as f32 / sc);
     let (lx0, lpitch, _) = lights_layout(i); // mesmas posições do desenho
+    if i.custom && i.cheia_desce == 0 && cheia(i.owner) {
+        return -1; // hidden in full screen (see the drawing)
+    }
     (0..3).find(|&k| (x - (lx0 + k as f32 * lpitch)).abs() <= 9.0 && (y - lights_y(i, hh)).abs() <= 8.0).unwrap_or(-1)
 }
 /// bordas invisíveis de redimensionar (fora da parte visível da janela), em px da janela: (l, t, r, b)
@@ -1553,6 +1574,24 @@ pub fn own_app() -> bool {
 static G_GOLDEN: AtomicBool = AtomicBool::new(false);
 /// experimental (22/11/2026): só com barra_mac_propria=1
 static G_PROPRIA: AtomicBool = AtomicBool::new(false);
+/// verde_tela_cheia=1 (issues #83, #265): the green button goes full screen like on the Mac (the window covers the whole
+/// monitor and the Shell hides the menu bar and the Dock); ⌥ + click keeps the old zoom. Off by default.
+static G_VERDE_CHEIA: AtomicBool = AtomicBool::new(false);
+pub fn verde_cheia() -> bool {
+    tema_tahoe();
+    G_VERDE_CHEIA.load(Ordering::SeqCst)
+}
+/// full screen by the green button: the "MacJanelaAmpliada" property is 2 (1 = zoomed to the work area)
+pub fn cheia(h: HWND) -> bool {
+    unsafe { GetPropW(h, w!("MacJanelaAmpliada")).0 as isize == 2 }
+}
+/// The window is on another virtual desktop (cloaked by the Shell of Windows). What we put around it (shadow, corners,
+/// the lights' strip) are windows of their own and stay on this desktop: without this they were left behind as an
+/// empty frame when the window went to its own Space or was moved in Mission Control.
+pub fn noutra_mesa(h: HWND) -> bool {
+    let mut c = 0u32;
+    unsafe { DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut c as *mut _ as *mut _, 4).is_ok() && c & 2 != 0 } // DWM_CLOAKED_SHELL
+}
 static G_TAHOE: AtomicBool = AtomicBool::new(false);
 static LENDO_TEMA: AtomicBool = AtomicBool::new(false);
 static TEMA_AT: AtomicU32 = AtomicU32::new(0);
@@ -1576,6 +1615,7 @@ fn ler_tema() {
     G_TAHOE.store(s.contains("liquid_glass=1"), Ordering::SeqCst);
     G_GOLDEN.store(s.contains("golden_gate=1"), Ordering::SeqCst);
     G_PROPRIA.store(s.contains("barra_mac_propria=1"), Ordering::SeqCst);
+    G_VERDE_CHEIA.store(s.contains("verde_tela_cheia=1"), Ordering::SeqCst);
     // o tema dos botões (semaforo.h com SEMAFORO_SEM_ESPERA): lido aqui, fora da thread da janela
     semaforo::definir_externo(semaforo::ler_do_arquivo());
 }
@@ -1848,7 +1888,7 @@ pub fn update_shadow(i: &mut Info) {
             return; // aparecendo: a sombra espera a janela pintar
         }
     }
-    if taken_by_shell(i.owner) {
+    if taken_by_shell(i.owner) || noutra_mesa(i.owner) {
         if !i.shadow.wnd.0.is_null() {
             unsafe {
                 let _ = ShowWindow(i.shadow.wnd, SW_HIDE);
