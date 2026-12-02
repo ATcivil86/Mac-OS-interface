@@ -573,7 +573,7 @@ namespace notarapida {  // canto inferior direito da tela abre a Nota Rápida (n
 void Create(HINSTANCE hi);
 }
 
-namespace bloqueio {  // tela de bloqueio do Sequoia (bloqueio.cpp); `bloqueio=0` em ajustes.txt usa a do Windows
+namespace bloqueio {  // tela de bloqueio do Shell (bloqueio.cpp); `bloqueio=0` em ajustes.txt usa a do Windows
 void Create(HINSTANCE hi);
 void Lock();                              // Win+L, menu da Apple → Bloquear Tela
 bool Active();                            // travada agora (o gancho do teclado barra Alt+Tab, Win...)

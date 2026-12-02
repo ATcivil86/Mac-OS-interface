@@ -1,4 +1,4 @@
-// Tela de bloqueio do macOS Sequoia (Win+L, menu da Apple → Bloquear Tela, tela apagada).
+// Tela de bloqueio do macOS (Win+L, menu da Apple → Bloquear Tela, tela apagada).
 // Medidas tiradas do vídeo de referência (1920 × 1080, 1 px do vídeo ≈ 1 pt do Mac ≈ 1 DIP aqui):
 //  - papel de parede nítido (como no vídeo; `bloqueio_desfoque=1` desfoca), cobrindo todos os monitores;
 //  - data "sábado, 7 de novembro" em SF Pro Display Semibold 28 (linha de base em y = 125) e o relógio
@@ -321,12 +321,11 @@ void Glyph(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const wchar_t* g, f
     }
 }
 
-// Tahoe (vídeo do macOS 26): o relógio é de vidro: algarismos finos (Regular), translúcidos (o papel de
-// parede aparece através deles, clareado), com um fio de luz na borda de cada algarismo e uma sombra suave
-// embaixo; a data, menor, em cima. O texto vira uma "lista de comandos" (máscara) e os efeitos do D2D fazem a
-// borda (máscara menos ela mesma encolhida 2 px) e a sombra.
+// macOS 26/27: o relógio de vidro deixa o papel de parede aparecer nos algarismos, clareado, com fio de luz
+// na borda e sombra suave. O Golden Gate usa um pouco mais de brilho e contraste, como o Liquid Glass 27.
 bool TahoeLock() { return liquid::On() || shell::Setting(L"liquid_glass", L"0") == L"1"; }
-void GlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float base, ID2D1BitmapBrush1* vib, float a) {
+bool GoldenLock() { return liquid::Golden(); }
+void GlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float base, ID2D1BitmapBrush1* vib, float a, bool golden = false) {
     if (!l) return;
     ID2D1SolidColorBrush* white = nullptr;
     dc->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1, 1), &white);
@@ -353,13 +352,13 @@ void GlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float bas
     if (shadow) {  // sombra suave embaixo (o vidro "flutua" sobre o papel de parede)
         shadow->SetInput(0, mask);
         shadow->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, 7.f);
-        shadow->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(0, 0, 0, 0.16f * a));
+        shadow->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::Vector4F(0, 0, 0, (golden ? 0.20f : 0.16f) * a));
         dc->DrawImage(shadow, D2D1::Point2F(0, 3));
     }
     dc->SetTransform(tr);
     // corpo: o papel de parede (desfocado e clareado) através do algarismo, mais um véu branco leve
-    if (vib) { vib->SetOpacity(0.55f * a); DrawAt(dc, l, cx, base, vib); }
-    white->SetOpacity((vib ? 0.30f : 0.62f) * a);
+    if (vib) { vib->SetOpacity((golden ? 0.64f : 0.55f) * a); DrawAt(dc, l, cx, base, vib); }
+    white->SetOpacity((vib ? (golden ? 0.34f : 0.30f) : 0.62f) * a);
     DrawAt(dc, l, cx, base, white);
     dc->SetTransform(D2D1::Matrix3x2F::Identity());
     if (erode && ring) {  // o fio de luz: a máscara menos ela mesma encolhida
@@ -370,7 +369,7 @@ void GlassText(ID2D1DeviceContext* dc, IDWriteTextLayout* l, float cx, float bas
         ring->SetInput(0, mask);
         ring->SetInputEffect(1, erode);
         ring->SetValue(D2D1_COMPOSITE_PROP_MODE, D2D1_COMPOSITE_MODE_DESTINATION_OUT);
-        dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 0.72f * a), nullptr);
+        dc->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), (golden ? 0.88f : 0.72f) * a), nullptr);
         dc->DrawImage(ring);
         dc->PopLayer();
     }
@@ -417,7 +416,11 @@ void Draw(ID2D1DeviceContext* dc, Mon& m, float W, float H, double now) {
     dc->SetTransform(M);
     ID2D1Brush* ink = vib ? (ID2D1Brush*)vib : (ID2D1Brush*)br;
     if (vib) vib->SetTransform(inv);
-    if (TahoeLock()) {  // macOS 26: data menor e branca; relógio fino de vidro (medidas do vídeo, 1080p)
+    if (GoldenLock()) {  // macOS 27: relógio de vidro mais luminoso sobre o papel de parede
+        br->SetColor(D2D1::ColorF(1, 1, 1, 0.96f * topA));
+        if (auto* l = Lay(DateText(), L"SF Pro Display", 24, DWRITE_FONT_WEIGHT_MEDIUM, W)) { DrawAt(dc, l, W / 2, 122, br); l->Release(); }
+        if (auto* l = Lay(TimeText(), L"SF Pro Display", 132, DWRITE_FONT_WEIGHT_NORMAL, W)) { GlassText(dc, l, W / 2, 242, vib, topA, true); l->Release(); }
+    } else if (TahoeLock()) {  // macOS 26: data menor e branca; relógio fino de vidro
         br->SetColor(D2D1::ColorF(1, 1, 1, 0.92f * topA));
         if (auto* l = Lay(DateText(), L"SF Pro Display", 25, DWRITE_FONT_WEIGHT_SEMI_BOLD, W)) { DrawAt(dc, l, W / 2, 122, br); l->Release(); }
         if (auto* l = Lay(TimeText(), L"SF Pro Display", 124, DWRITE_FONT_WEIGHT_NORMAL, W)) { GlassText(dc, l, W / 2, 238, vib, topA); l->Release(); }
@@ -905,8 +908,6 @@ void bloqueio::Create(HINSTANCE hi) {
 }
 
 void bloqueio::Lock() {
-    // A tela de bloqueio do WacOS saiu (21/11/2026, a pedido do usuário): o menu da maçã > Bloquear Tela, a Central,
-    // os cantos ativos e o Win+L usam o bloqueio do Windows. O Shell não cria mais a tela (main.cpp).
     if (!g_hi || !Enabled()) { LockWindows(); return; }
     if (g_phase == LOCKED || g_phase == LOCKING) return;
     if (g_phase == UNLOCKING) Finish();

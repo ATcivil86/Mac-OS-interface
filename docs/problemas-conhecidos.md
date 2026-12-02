@@ -237,8 +237,9 @@ Lista viva: o que ainda não funciona como no macOS, ou que é limitação do Wi
 
 ## Tela de bloqueio (src/shell/bloqueio.cpp)
 
-- Win+L, "Bloquear Tela" no menu da Apple e a tela apagando/suspensão mostram a tela de bloqueio do Sequoia
-  (medida no vídeo de referência): papel de parede da mesa em todos os monitores, data e relógio grandes com
+- Win+L, "Bloquear Tela" no menu da Apple e a tela apagando/suspensão mostram a tela de bloqueio do macOS.
+  Golden Gate/Tahoe usam o relógio de vidro; Sequoia mantém o estilo anterior. Papel de parede em todos os monitores,
+  data e relógio grandes com
   vibração (o texto é pintado com o próprio papel de parede desfocado e clareado), foto e nome da conta do
   Windows, campo "Digite a Senha" que chacoalha na senha errada, fonte de entrada e botão de energia
   (Suspender / Reiniciar… / Desligar…) no canto. Enter com o campo vazio usa o Windows Hello (PIN/rosto/digital).
@@ -257,8 +258,8 @@ Lista viva: o que ainda não funciona como no macOS, ou que é limitação do Wi
     (`LockWorkStation`). Um vigia em outro processo (`Shell.exe --vigia <pid>`) faz o mesmo se o Shell for
     encerrado à força (ex.: Gerenciador de Tarefas pelo Ctrl+Alt+Del).
 - Com a tela travada o gancho do teclado barra Win, Alt+Tab, Alt+Esc, Alt+F4, Ctrl+Esc e Ctrl+Shift+Esc.
-  Ctrl+Alt+Del não dá para barrar no modo usuário (é a saída acima). Nada de políticas, registro ou da tela de
-  bloqueio real do Windows é alterado.
+  Ctrl+Alt+Del não dá para barrar no modo usuário (é a saída acima). O Shell tenta ajustar `DisableLockWorkstation`
+  em HKCU para encaminhar Win+L à sua tela; se a gravação falhar, Win+L continua abrindo a tela do Windows.
 - **Win+L**: o Windows trata o atalho antes de qualquer gancho de teclado, então ele só chega ao Shell com a
   política `DisableLockWorkstation=1` em `HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\System`.
   O Shell tenta ligá-la ao abrir e apagá-la ao sair (também pelo vigia), mas essa chave só aceita escrita de

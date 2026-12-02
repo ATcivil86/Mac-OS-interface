@@ -1907,6 +1907,14 @@ Page PersonalizarDock() {
     Row lpIcones = Popup(L"Tamanho dos ícones do Launchpad", { L"Grande", L"Médio", L"Pequeno" },
                          [] { double v = _wtof(Setting(L"launchpad_icones", L"1").c_str()); return v < 0.78 ? 2 : v < 0.93 ? 1 : 0; },
                          [](int i) { SetSetting(L"launchpad_icones", i == 2 ? L"0.7" : i == 1 ? L"0.85" : L"1"); });
+    Row lpSize = Slider(L"Tamanho do Launchpad", 70, 130, [] { return NumSetting(L"launchpad_escala", 100); }, SetNum(L"launchpad_escala"), L"Menor", L"Maior");
+    lpSize.hasDef = true; lpSize.def = 100;
+    Row lpX = Slider(L"Posição horizontal", -30, 30, [] { return NumSetting(L"launchpad_pos_x", 0); }, SetNum(L"launchpad_pos_x"), L"Esquerda", L"Direita");
+    lpX.hasDef = true; lpX.def = 0;
+    Row lpY = Slider(L"Posição vertical", -30, 30, [] { return NumSetting(L"launchpad_pos_y", 0); }, SetNum(L"launchpad_pos_y"), L"Acima", L"Abaixo");
+    lpY.hasDef = true; lpY.def = 0;
+    p.groups.push_back(G({ lpSize, lpX, lpY }, L"Launchpad",
+                         L"No macOS Tahoe e Golden Gate, o Launchpad abre como o modo Aplicativos do Spotlight; ajuste esse painel em Spotlight."));
     p.groups.push_back(G({ Flag(L"Mostrar o Finder", L"dock_finder", L"1", L"Desligado, o Finder só aparece no Dock com uma janela aberta."),
                            Flag(L"Mostrar o Launchpad", L"dock_launchpad", L"1"), lpIcones, Flag(L"Mostrar a divisória", L"dock_separador", L"1"),
                            Flag(L"Separar os apps abertos que não estão no Dock", L"dock_separar_abertos", L"1"),
@@ -1923,6 +1931,7 @@ Page PersonalizarDock() {
                            }, L"Ponha um PNG com o nome do .exe (chrome.png, discord.png) ou do app (Google Chrome.png) nesta pasta para trocar o ícone dele no Dock. Imagens de 512 × 512 com a margem do Mac ficam melhores.") }, L"Ícones"));
     p.groups.push_back(Plain(Buttons({ { L"Restaurar o Padrão", [] {
         for (auto k : { L"dock_espaco", L"dock_margem", L"dock_folga", L"dock_raio", L"dock_opacidade" }) SetSetting(k, L"");
+        for (auto k : { L"launchpad_escala", L"launchpad_pos_x", L"launchpad_pos_y" }) SetSetting(k, L"");
         SetSetting(L"dock_cor", L"auto"); SetSetting(L"dock_indicador", L"ponto");
         for (auto k : { L"dock_launchpad", L"dock_separador", L"dock_separar_abertos", L"dock_rotulos" }) SetSetting(k, L"1");
         Rebuild();
@@ -2181,6 +2190,18 @@ Page Protetor() {
 // ================= Spotlight
 Page Spotlight() {
     Page p;
+    static const wchar_t* estilos[] = { L"tema", L"sequoia", L"tahoe", L"golden" };
+    Row estilo = Popup(L"Estilo do Spotlight", { L"Seguir o Tema", L"macOS Sequoia", L"macOS Tahoe", L"macOS Golden Gate" },
+                       [] { std::wstring v = Setting(L"spotlight_estilo", L"tema"); for (int i = 0; i < 4; i++) if (v == estilos[i]) return i; return 0; },
+                       [](int i) { SetSetting(L"spotlight_estilo", estilos[std::clamp(i, 0, 3)]); });
+    Row size = Slider(L"Tamanho do Spotlight", 70, 130, [] { return NumSetting(L"spotlight_escala", 100); }, SetNum(L"spotlight_escala"), L"Menor", L"Maior");
+    size.hasDef = true; size.def = 100;
+    Row posX = Slider(L"Posição horizontal", -30, 30, [] { return NumSetting(L"spotlight_pos_x", 0); }, SetNum(L"spotlight_pos_x"), L"Esquerda", L"Direita");
+    posX.hasDef = true; posX.def = 0;
+    Row posY = Slider(L"Posição vertical", -30, 30, [] { return NumSetting(L"spotlight_pos_y", 0); }, SetNum(L"spotlight_pos_y"), L"Acima", L"Abaixo");
+    posY.hasDef = true; posY.def = 0;
+    p.groups.push_back(G({ estilo }, L"Aparência"));
+    p.groups.push_back(G({ size, posX, posY }, L"Tamanho e Posição"));
     // issue #50: o atalho que abre o Spotlight (o Shell lê atalho_spotlight; Win+Espaço é o do Mac, Cmd+Espaço)
     Row atalho = Popup(L"Atalho do Spotlight", { L"Win+Espaço", L"Alt+Espaço", L"Ctrl+Espaço" },
                        [] { std::wstring v = Setting(L"atalho_spotlight", L"win"); return v == L"alt" ? 1 : v == L"ctrl" ? 2 : 0; },
@@ -2267,6 +2288,8 @@ Page Fundo() {
         else if (in(b2)) AddPhoto();
     };
     p.groups.push_back(Plain(head));
+    p.groups.push_back(G({ Note(L"Papéis de parede animados, como os do Lively Wallpaper, são detectados automaticamente. Instale e ative o wallpaper no próprio aplicativo; o WacOS mantém a animação atrás dos ícones da Mesa.") },
+                         L"Papéis de Parede Animados"));
     // seções como no Ajustes do macOS 26: Papéis de Parede Dinâmicos (um por versão do sistema, do mais novo
     // ao mais antigo; "Mostrar Todas" abre todos), Suas Fotos (com "Adicionar Foto…" primeiro), os Aerials por
     // categoria (Paisagem, Cidades, Debaixo d'Água, Terra) e Mac. Os do sistema ficam em
@@ -2503,7 +2526,7 @@ Page TempoUso() {
 // ================= Tela Bloqueada
 Page TelaBloqueada() {
     Page p;
-    // a imagem de fundo da tela de bloqueio do WacOS saiu junto com ela (21/11/2026); fica o que é do Windows
+    // Opções de energia e do protetor de tela do Windows.
     p.groups.push_back(G({
         Popup(L"Desligar a tela quando inativo", MinuteLabels(L"Após "), [] { return MinuteIndex(sys::DisplayOffMinutes()); }, [](int i) { sys::SetDisplayOffMinutes(MINUTES[i]); }),
         Toggle(L"Exigir senha ao sair do protetor de tela",

@@ -1502,7 +1502,7 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_APP_LOCK:
-        bloqueio::Lock();  // o bloqueio do Windows (a tela do WacOS saiu)
+        bloqueio::Lock();  // tela do Shell (ou a do Windows se desligada)
         return 0;
     case WM_APP_MONITOR:
         apps::EsperaAbrir();  // a tecla foi engolida pelo gancho: o app aberto não ganhava a frente (issue #268)
@@ -1623,6 +1623,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     ctxmenu::Init(hi, nullptr);  // sem log: o menu gravava e esperava o disco na thread da interface (mesma trava do arquivo do Log)
     if (!ui::Init()) { Log(L"erro: Direct2D/DirectWrite"); return 1; }
     LoadSettings();
+    if (!shell::SoDock()) bloqueio::Create(hi);  // tela própria só com o gancho de teclado ativo; no modo nativo, AuthUX
     migrar::Registro();  // caminhos com o nome velho (Sequoia) no registro do Windows (depois dos ajustes: grava um)
     // Voltando depois de "Desligar o WacOS" (Ajustes > Geral): o desligar mandou as pastas e o Win+E de volta para o
     // Explorador (finder_padrao=0). Abrir o WacOS de novo devolve ao Finder; antes o 0 ficava e o Win+E abria o
@@ -1666,7 +1667,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     palco::Recupera();  // o Shell caiu com janelas estacionadas: voltam antes de tudo
     if (!soDock) palco::Sync();  // Organizador Visual (Stage Manager), se ligado
     if (!soDock) widgets::Create(hi);  // widgets na mesa (abaixo de todas as janelas)
-    // a tela de bloqueio do WacOS saiu (21/11/2026): bloquear usa o do Windows (bloqueio::Lock)
+    // O bloqueio próprio é inicializado logo após LoadSettings; no modo nativo, o AuthUX cuida da tela.
     notificacoes::Create(hi);  // Central de Notificações (clique no relógio da barra de menus)
     ilha::Create(hi);  // Ilha Dinâmica (ajuste ilha=1)
     if (!soDock) notarapida::Create(hi);  // canto inferior direito: Nota Rápida

@@ -273,9 +273,14 @@ chaves que faltam em cada idioma (texto novo: pôr no en e, se der, nos outros).
 - **Ícones do Windows trocados**: `tools/icones-sistema.ps1` (HKCU; backup `docs/backup-icones-sistema.json`;
   `-Desfazer`) e `tools/icones-sistema-extra.ps1` (desktop.ini das pastas do usuário + HKLM Shell Icons com
   administrador; backups em `docs/`).
-- **Tela de bloqueio própria** (`bloqueio.cpp`): Win+L do Windows não pode ser desligado sem administrador
-  (a chave `DisableLockWorkstation` é só leitura para o usuário), então a do Windows ainda aparece em
-  alguns casos. A troca completa da tela de logon/bloqueio do Windows é o trabalho do AuthUX (seção 12).
+- **Tela de bloqueio própria** (`bloqueio.cpp`): usa o papel de parede e o relógio translúcido do tema
+  (Liquid Glass no Golden Gate/Tahoe), com senha do Windows ou Windows Hello. O modo nativo continua usando AuthUX.
+  Win+L depende da política `DisableLockWorkstation`; se ela não puder ser ajustada, o Windows pode mostrar sua tela.
+- **Spotlight e Launchpad**: aparência do Spotlight selecionável independentemente do tema global (Seguir o Tema,
+  Sequoia, Tahoe ou Golden Gate); tamanho e posição são ajustáveis em Ajustes. No Tahoe/Golden Gate, o Launchpad
+  abre como o modo Aplicativos do Spotlight.
+- **Papéis de parede animados**: a Mesa detecta automaticamente apps como o Lively Wallpaper e mantém o vídeo
+  atrás dos ícones da Mesa e do Liquid Glass.
 - **Atualizações**: travadas no 25H2 (`tools/travar-atualizacoes.ps1`, backup `docs/backup-atualizacoes.json`).
 
 ---
