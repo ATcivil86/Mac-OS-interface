@@ -35,6 +35,7 @@ std::deque<Sample> g_hist;
 std::atomic<DWORD> g_tid;
 HWND g_wnd;
 float g_dpiK = 1;
+bool g_sacudir = true;            // sacudir_ponteiro; desligado, a thread só avisa o gênio dos cliques
 
 // o cursor que está crescendo
 struct Kind { DWORD ocr; const wchar_t* reg; LPCWSTR idc; };
@@ -148,6 +149,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_INPUT) {
         RAWINPUT ri; UINT sz = sizeof(ri);
         if (GetRawInputData((HRAWINPUT)l, RID_INPUT, &ri, &sz, sizeof(RAWINPUTHEADER)) != (UINT)-1 && ri.header.dwType == RIM_TYPEMOUSE) {
+            // clique: o gênio fotografa a janela se o botão for o de minimizar (o raw input do processo é um só: é aqui)
+            if (ri.data.mouse.usButtonFlags & (GetSystemMetrics(SM_SWAPBUTTON) ? RI_MOUSE_RIGHT_BUTTON_DOWN : RI_MOUSE_LEFT_BUTTON_DOWN)) {
+                POINT c; if (GetCursorPos(&c)) shell::NaInterface([c] { genio::PreFoto(c); });
+            }
+            if (!g_sacudir) return DefWindowProcW(h, m, w, l);
             double now = anim::Now();
             // botão segurado (arrastando, desenhando): não é sacudida
             if (GetAsyncKeyState(VK_LBUTTON) < 0 || GetAsyncKeyState(VK_RBUTTON) < 0 || GetAsyncKeyState(VK_MBUTTON) < 0) { g_hist.clear(); return 0; }
@@ -206,7 +212,9 @@ out:
 }  // namespace
 
 void ponteiro::Start() {
-    if (shell::Setting(L"sacudir_ponteiro", L"1") != L"1") return;
+    g_sacudir = shell::Setting(L"sacudir_ponteiro", L"1") == L"1";
+    const bool genio = shell::Setting(L"genio", L"1") == L"1" && shell::Setting(L"genio_tela", L"1") == L"1";
+    if (!g_sacudir && !genio) return;
     std::thread(Thread).detach();
 }
 

@@ -1880,6 +1880,16 @@ void LeftClick(int i) {
             ui::FrameClock(View().icons, WM_DOCKFRAME, true);
             return;
         }
+        // Clique com uma janela dele ainda voltando pelo gênio: vale o contrário. Termina esta animação na hora e oculta,
+        // com o gênio. Antes o clique era ignorado e, indo rápido, parecia que a animação não rodava.
+        for (auto& w : a.wins) if (genio::Phase(w.hwnd) == 2) {
+            const HWND h = w.hwnd;
+            genio::Complete();  // a janela de verdade fica no lugar (e a lista do Dock é refeita: `a` e `it` não valem mais)
+            apps::Refresh();
+            if (App* p = apps::OfWindow(h)) apps::Hide(*p);
+            apps::Refresh(); BuildItems(); Paint();
+            return;
+        }
         // o app já está na frente: o clique oculta (as janelas somem e voltam no próximo clique)
         HWND fg = GetForegroundWindow();
         HWND fgDono = fg ? GetAncestor(fg, GA_ROOTOWNER) : nullptr;  // diálogo ou janela de ferramenta do app: vale a dona
@@ -2506,6 +2516,21 @@ RECT dock::AppIconTarget(HWND h) {
     if (App* a = h ? apps::OfWindow(h) : nullptr)
         for (auto& it : View().items) if (it.kind == I_APP && it.app >= 0 && it.app < (int)apps::list.size() && &apps::list[it.app] == a) return IconSlotRect(it);
     return { 0, 0, 0, 0 };
+}
+
+// a etiqueta do ícone sob o mouse sobe por cima do pé de uma janela maximizada e saía na foto da tela do gênio
+void dock::HideLabel() {
+    ForEachDock([] { if (View().hover >= 0) { View().hover = -1; Paint(); } });
+}
+
+// de onde sai a janela minimizada `h`: a miniatura dela no Dock ou, sem miniatura, o ícone do app
+RECT dock::MinimizedTarget(HWND h) {
+    UseDock scope(DockForWindow(h));
+    for (auto& it : View().items) if (it.kind == I_MINWIN && it.win == h) {
+        float s = it.size, top = View().bg.top + PAD_TOP + View().tile - s;
+        return ToScreenRect({ it.cx - s / 2, top, it.cx + s / 2, top + s });
+    }
+    return AppIconTarget(h);
 }
 
 void dock::Update() {

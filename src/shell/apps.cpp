@@ -1339,6 +1339,16 @@ void apps::Activate(App& a) {
     bool anyShown = false;
     for (auto& w : a.wins) if (!w.minimized) anyShown = true;
     if (!anyShown) {  // tudo minimizado: volta a mais recente
+        // pelo gênio, como pela miniatura. Direto (Restaurar), a janela aparecia de uma vez, com a animação do Windows
+        // desligada, e antes de o app pintar: dois quadros cinza no Zen (gravação de 29/11/2026)
+        const HWND w = a.wins[0].hwnd;
+        // outro clique com ela ainda voltando (a janela só é restaurada no fim): deixa a animação terminar. Recomeçar
+        // fotografava a janela no meio da restauração, vazia, e o gênio saía um retângulo cinza por quase 1 s
+        if (genio::Phase(w) == 2) return;
+        if (IsIconic(w) && !revelar::Owns(w)) {  // ainda minimizando: o gênio troca de sentido
+            const RECT de = dock::MinimizedTarget(w);
+            if (de.right > de.left && genio::Restore(w, de)) { Log(L"dock: %ls volta minimizado pelo gênio", a.name.c_str()); return; }
+        }
         shell::Restaurar(a.wins[0].hwnd);
         ForceForeground(a.wins[0].hwnd);
         return;
@@ -1359,6 +1369,9 @@ void apps::Hide(App& a) {
         for (HWND z = GetTopWindow(nullptr); z && !g_ocultaGenio; z = GetWindow(z, GW_HWNDNEXT))
             if (std::find(hs.begin(), hs.end(), z) != hs.end()) g_ocultaGenio = z;
     }
+    // O gênio começa com a janela ainda na tela. Minimizando primeiro, ela sumia um instante antes de a animação entrar
+    // (parpadeo) e não havia mais o que fotografar
+    if (g_ocultaGenio) { RECT r; genio::OnMinRect(g_ocultaGenio, &r); }
     // assíncrono: o ShowWindow numa janela de outro programa espera a thread dela (app ocupado = Shell parado, issue #32)
     for (HWND h : hs) ShowWindowAsync(h, SW_MINIMIZE);  // somem na hora (a animação do Windows está desligada)
     // a frente passa para a janela de cima de outro app, como no Mac. Minimizada por fora, a janela continuava sendo a

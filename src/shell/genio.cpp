@@ -139,7 +139,15 @@ bool g_ok, g_tried, g_active;
 // m3: o trapézio da faixa na tela (perspectiva, ver Start)
 struct Strip { IDCompositionVisual2* v = nullptr; IDCompositionVisual2* v2 = nullptr; IDCompositionMatrixTransform3D* m3 = nullptr; IDCompositionEffectGroup* fx = nullptr; IDCompositionEffectGroup* fx2 = nullptr; int level = 0; };
 std::vector<Strip> g_strips;
-const UINT_PTR T_BACK = 1, T_END = 2, T_SETTLE = 3;
+const UINT_PTR T_BACK = 1, T_END = 2, T_SETTLE = 3, T_LIMPA = 4, T_ARMA = 5;
+// Armada: o botão de minimizar foi apertado e a cópia já está por cima da janela, parada; a animação de verdade começa
+// quando a janela some. Sem isso, a janela sumia antes de a cópia aparecer (o parpadeo do botão)
+bool g_armada;
+// Ao minimizar: a cópia fica parada por cima da janela enquanto a de verdade é minimizada, e só então se mexe. Mexendo
+// junto, o minimizar travava o desenho no meio: a janela saltava para o funil e congelava um instante
+const float ESPERA = 0.09f;
+float g_espera;  // a desta animação (0 ao restaurar)
+bool g_daTela;  // a animação de agora usa foto da tela (ver FotoDaTela)
 // As cópias em média (g_avg) só aparecem quando as faixas já estão baixas, lá pela metade do caminho: são calculadas
 // numa thread à parte e entram quando ficam prontas. Antes o cálculo vinha antes de a janela se mexer (~20 ms de uma
 // janela grande, metade do preparo): o "engasgo" no começo de minimizar (issue #29, 22/11/2026).
@@ -198,11 +206,12 @@ IDCompositionAnimation* Curve(const std::vector<float>& v, float dur) {
         if (k == K - 1) return (v[K - 1] - v[K - 2]) / dt;
         return (v[k + 1] - v[k - 1]) / (2 * dt);
     };
+    if (g_espera > 0) an->AddCubic(0, v[0], 0, 0, 0);
     for (int k = 0; k < K - 1; k++) {
         float p0 = v[k], p1 = v[k + 1], m0 = slope(k), m1 = slope(k + 1), d = (p1 - p0) / dt;
-        an->AddCubic(k * dt, p0, m0, (3 * d - 2 * m0 - m1) / dt, (m0 + m1 - 2 * d) / (dt * dt));
+        an->AddCubic(g_espera + k * dt, p0, m0, (3 * d - 2 * m0 - m1) / dt, (m0 + m1 - 2 * d) / (dt * dt));
     }
-    an->End(dur, v[K - 1]);
+    an->End(g_espera + dur, v[K - 1]);
     return an;
 }
 
@@ -211,7 +220,7 @@ void HideCap() {
     ShowWindow(g_cap, SW_HIDE);
 }
 
-void Clear() {
+void Clear(bool jaNaTela = true) {
     for (auto& s : g_strips) {
         if (s.v) { if (g_level[s.level]) g_level[s.level]->RemoveVisual(s.v); s.v->Release(); }
         if (s.v2) { if (g_level[s.level]) g_level[s.level]->RemoveVisual(s.v2); s.v2->Release(); }
@@ -227,14 +236,18 @@ void Clear() {
         if (g_avg[k]) { g_avg[k]->Release(); g_avg[k] = nullptr; }
     }
     g_levels = 0;
-    g_dev->Commit();
+    if (jaNaTela) g_dev->Commit();  // false: a árvore nova entra no mesmo Commit que tira a velha
     HideCap();
 }
 
-void FinishComp() {
-    KillTimer(g_wnd, T_BACK); KillTimer(g_wnd, T_END); KillTimer(g_wnd, T_SETTLE);
-    Clear();
-    ShowWindow(g_wnd, SW_HIDE);
+// manter: outra animação começa em seguida (clique no meio de uma restauração). A camada continua na tela até lá;
+// escondendo, a janela que ainda não se redesenhou sumia um instante. Se nada começar, T_LIMPA tira a camada
+void FinishComp(bool manter = false) {
+    KillTimer(g_wnd, T_BACK); KillTimer(g_wnd, T_END); KillTimer(g_wnd, T_SETTLE); KillTimer(g_wnd, T_ARMA);
+    g_armada = false;
+    Clear(!manter);
+    if (manter) SetTimer(g_wnd, T_LIMPA, 400, nullptr);
+    else ShowWindow(g_wnd, SW_HIDE);
     g_active = false;
     g_running = false;
     HWND h = g_a.target;
@@ -249,8 +262,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (m == WM_TIMER && h == g_wnd) {
         if (w == T_BACK) { KillTimer(h, T_BACK); RealBack(); SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); dock::Raise(); }
-        else if (w == T_END) { KillTimer(h, T_END); if (g_a.restore) { RealBack(); SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); SetTimer(h, T_SETTLE, 320, nullptr); } else FinishComp(); }  // o último quadro fica enquanto a janela redesenha
+        else if (w == T_END) { KillTimer(h, T_END); if (g_a.restore) { RealBack(); SetWindowPos(g_wnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); SetTimer(h, T_SETTLE, g_daTela ? 650 : 320, nullptr);  /* com a foto da tela o último quadro é a janela como era, com o vidro: fica enquanto a de verdade aplica o dela */ } else FinishComp(); }  // o último quadro fica enquanto a janela redesenha
         else if (w == T_SETTLE) FinishComp();
+        else if (w == T_ARMA) { KillTimer(h, T_ARMA); if (g_armada) { g_armada = false; if (g_running && g_a.target && !IsIconic(g_a.target)) FinishComp(); } }  // não minimizou (soltou fora do botão)
+        else if (w == T_LIMPA) { KillTimer(h, T_LIMPA); if (!g_running) { g_dev->Commit(); ShowWindow(g_wnd, SW_HIDE); } }
         return 0;
     }
     if (m == WM_GN_MEDIA && h == g_wnd) {  // as cópias em média chegaram da thread: sobem para a placa e entram por baixo
@@ -403,12 +418,129 @@ void RowAvg(const std::vector<uint32_t>& in, int w, int h, int n, std::vector<ui
     }
 }
 
+// Foto da TELA (30/11/2026). A foto pela miniatura (Snap) sai sem o fundo translúcido do Windows (Mica/Acrylic): o Zen
+// virava um retângulo opaco, trocava de aparência antes do funil e voltava sem o vidro. Com a janela ainda na tela e
+// nada por cima dela, fotografa-se o que se vê; a foto fica guardada para a volta, que assim não prepara nada. Não dá
+// (já minimizada, como pelo botão amarelo, ou coberta): vale o caminho de sempre. genio_tela=0 desliga.
+struct Tela { HWND h = nullptr; RECT win{}; std::vector<uint32_t> px; ULONGLONG at = 0; };  // at: último uso
+std::vector<Tela> g_telas;  // as últimas 4 (uma janela de tela cheia ocupa ~8 MB)
+
+// as janelas do Dock (ShellDock, ShellDockFundo, ShellDockMinimizadas) deste processo
+bool DoDock(HWND w) {
+    DWORD pid = 0; GetWindowThreadProcessId(w, &pid);
+    wchar_t cls[32] = {}; GetClassNameW(w, cls, 32);
+    return pid == GetCurrentProcessId() && wcsncmp(cls, L"ShellDock", 9) == 0;
+}
+
+bool Descoberta(HWND h, const RECT& r) {
+    for (int j = 0; j < 5; j++)
+        for (int i = 0; i < 5; i++) {
+            POINT p{ r.left + (r.right - r.left) * (2 * i + 1) / 10, r.top + (r.bottom - r.top) * (2 * j + 1) / 10 };
+            HWND w = WindowFromPoint(p);
+            HWND raiz = w ? GetAncestor(w, GA_ROOT) : nullptr;
+            // a janela do Dock é bem mais alta que o Dock desenhado (ampliação e etiquetas) e, transparente ali,
+            // respondia por toda a fileira de baixo de uma janela maximizada: a foto nunca era tirada
+            if (raiz && DoDock(raiz)) continue;
+            if (!w || (raiz != h && GetAncestor(w, GA_ROOTOWNER) != h)) {
+                wchar_t cls[64] = {}; if (raiz) GetClassNameW(raiz, cls, 64);
+                Log(L"gênio: sem foto da tela, janela coberta em (%ld,%ld) por %ls", p.x, p.y, cls);
+                return false;
+            }
+        }
+    return true;
+}
+
+// cantos arredondados das janelas do Windows 11 (maximizada não tem): sem isto vinham com o que está atrás
+void ArredondaCantos(std::vector<uint32_t>& px, int w, int h, float r) {
+    const int R = (int)std::ceil(r);
+    for (int y = 0; y < R && y < h; y++) for (int x = 0; x < R && x < w; x++) {
+        const float dx = r - (x + 0.5f), dy = r - (y + 0.5f);
+        const float a = std::clamp(r + 0.5f - std::sqrt(dx * dx + dy * dy), 0.f, 1.f);
+        if (a >= 1) continue;
+        auto fade = [&](uint32_t& c) {
+            const uint32_t b = (uint32_t)((c & 0xFF) * a), g = (uint32_t)(((c >> 8) & 0xFF) * a), rr = (uint32_t)(((c >> 16) & 0xFF) * a);
+            c = ((uint32_t)(255 * a) << 24) | (rr << 16) | (g << 8) | b;
+        };
+        fade(px[(size_t)y * w + x]); fade(px[(size_t)y * w + (w - 1 - x)]);
+        fade(px[(size_t)(h - 1 - y) * w + x]); fade(px[(size_t)(h - 1 - y) * w + (w - 1 - x)]);
+    }
+}
+
+bool FotoDaTela(HWND h, std::vector<uint32_t>& px, int& w, int& hh) {
+    const RECT& r = g_a.win;
+    w = r.right - r.left; hh = r.bottom - r.top;
+    // Indo e voltando rápido, a janela acabou de voltar e ainda não se redesenhou: a foto nova saía em branco (um
+    // clarão ao minimizar). Usada há pouco, no mesmo lugar, vale a que já temos.
+    for (auto& t : g_telas)
+        if (t.h == h && GetTickCount64() - t.at < 1500 && EqualRect(&t.win, &r)) {
+            t.at = GetTickCount64(); px = t.px; return true;
+        }
+    RECT dentro;
+    if (w < 4 || hh < 4 || !IsWindowVisible(h) || IsIconic(h) || !IntersectRect(&dentro, &r, &g_ovRect) || !EqualRect(&dentro, &r) || !Descoberta(h, r)) return false;
+    HDC sdc = GetDC(nullptr), mdc = CreateCompatibleDC(sdc);
+    BITMAPINFO bi{}; bi.bmiHeader = { sizeof(BITMAPINFOHEADER), w, -hh, 1, 32, BI_RGB };
+    void* bits = nullptr; HBITMAP bm = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool ok = false;
+    if (bm) {
+        HGDIOBJ old = SelectObject(mdc, bm);
+        dock::HideLabel();
+        DwmFlush();  // a etiqueta some a partir do próximo quadro composto
+        ok = BitBlt(mdc, 0, 0, w, hh, sdc, r.left, r.top, SRCCOPY | CAPTUREBLT) != 0;  // CAPTUREBLT: as janelas em camadas também
+        GdiFlush();
+        if (ok) {
+            px.assign((const uint32_t*)bits, (const uint32_t*)bits + (size_t)w * hh);
+            for (auto& c : px) c |= 0xFF000000;
+            UINT dpi = GetDpiForWindow(h); if (!dpi) dpi = 96;
+            if (!g_a.maxed) ArredondaCantos(px, w, hh, 8.f * dpi / 96);
+        }
+        SelectObject(mdc, old);
+        DeleteObject(bm);
+    }
+    DeleteDC(mdc); ReleaseDC(nullptr, sdc);
+    if (!ok) return false;
+    g_telas.erase(std::remove_if(g_telas.begin(), g_telas.end(), [h](const Tela& t) { return t.h == h || !IsWindow(t.h); }), g_telas.end());
+    if (g_telas.size() >= 4) g_telas.erase(g_telas.begin());
+    g_telas.push_back({ h, r, px, GetTickCount64() });
+    return true;
+}
+
+// a foto da tela tirada ao minimizar, se a janela volta para o mesmo lugar
+bool FotoGuardada(HWND h, std::vector<uint32_t>& px, int& w, int& hh) {
+    for (auto& t : g_telas)
+        if (t.h == h && std::abs(t.win.left - g_a.win.left) <= 8 && std::abs(t.win.top - g_a.win.top) <= 8 &&
+            std::abs((t.win.right - t.win.left) - (g_a.win.right - g_a.win.left)) <= 8 && std::abs((t.win.bottom - t.win.top) - (g_a.win.bottom - g_a.win.top)) <= 8) {
+            g_a.win = t.win;  // exatamente onde ela estava
+            w = t.win.right - t.win.left; hh = t.win.bottom - t.win.top;
+            px = t.px;
+            t.at = GetTickCount64();
+            return true;
+        }
+    return false;
+}
+
+// A última foto. Indo e voltando rápido, a janela ainda não se redesenhou quando a próxima animação começa: a foto
+// nova saía vazia (um retângulo cinza). Da mesma janela, no mesmo lugar, há pouco, vale a que já temos.
+struct Ultima { HWND h = nullptr; ULONGLONG at = 0; RECT win{}, src{}; std::vector<uint32_t> px; int w = 0, hh = 0; };
+Ultima g_ultima;
+
 // true: o compositor está animando (o motor antigo não roda)
 bool Start(HWND h) {
     if (!g_ok) return false;
     double t0 = anim::Now();
     std::vector<uint32_t> px; int sw = 0, sh = 0;
-    if (!Snap(h, !g_a.restore, px, sw, sh)) { Log(L"gênio (compositor): sem foto da janela; motor antigo"); return false; }
+    // alguns pixels de diferença: o lugar "de verdade" e o "normal" do Windows não batem exatamente (issue #16)
+    auto perto = [](const RECT& a, const RECT& b) { return std::abs(a.left - b.left) <= 8 && std::abs(a.top - b.top) <= 8 && std::abs(a.right - b.right) <= 8 && std::abs(a.bottom - b.bottom) <= 8; };
+    const bool tela = shell::Setting(L"genio_tela", L"1") == L"1";
+    g_daTela = tela && (g_a.restore ? FotoGuardada(h, px, sw, sh) : FotoDaTela(h, px, sw, sh));
+    if (g_daTela) {
+        Log(L"gênio: foto da tela (%ls, %dx%d)", g_a.restore ? L"guardada" : L"agora", sw, sh);
+    } else if (g_ultima.h == h && GetTickCount64() - g_ultima.at < 1500 && perto(g_ultima.win, g_a.win)) {
+        px = g_ultima.px; sw = g_ultima.w; sh = g_ultima.hh; g_a.src = g_ultima.src;
+        g_ultima.at = GetTickCount64();
+    } else {
+        if (!Snap(h, !g_a.restore, px, sw, sh)) { Log(L"gênio (compositor): sem foto da janela; motor antigo"); return false; }
+        g_ultima = { h, GetTickCount64(), g_a.win, g_a.src, px, sw, sh };
+    }
     double tSnap = anim::Now() - t0;
     // os níveis: a foto inteira e as metades, até ~16 px ou MAX_LEVELS
     std::vector<uint32_t> lv = std::move(px); int lw = sw, lh = sh;
@@ -444,6 +576,9 @@ bool Start(HWND h) {
     }
     SetWindowPos(g_wnd, HWND_TOPMOST, g_ovRect.left, g_ovRect.top, g_ovRect.right - g_ovRect.left, g_ovRect.bottom - g_ovRect.top, SWP_NOACTIVATE);
     const float D = DURATION;
+    KillTimer(g_wnd, T_LIMPA);
+    g_espera = g_armada ? 0.7f : (g_a.restore || IsIconic(h) ? 0.f : ESPERA);  // armada: parada até a janela sumir; já sumiu: nada a esperar
+    if (g_armada) SetTimer(g_wnd, T_ARMA, 600, nullptr);
     const int K = 20;  // pontos por curva (Hermite entre eles: a curva continua suave)
     int total = 0;
     for (int lvl = 0; lvl < g_levels; lvl++) {
@@ -563,7 +698,7 @@ bool Start(HWND h) {
     // Restaurar: a janela de verdade só volta no fim, por baixo do último quadro (a janela inteira no lugar dela). Voltava
     // aos 40% e, aqui no compositor, nada cobre o resto da tela (o motor antigo tinha a cópia da tela por cima): a janela
     // inteira aparecia pelas partes transparentes do funil, junto com ele ("o gênio tá meio bugado", 21/11/2026).
-    SetTimer(g_wnd, T_END, ms + 20, nullptr);
+    SetTimer(g_wnd, T_END, ms + 20 + (UINT)std::lround(g_espera * 1000), nullptr);
     Log(L"gênio (compositor): %d faixas em %d níveis, foto %dx%d em %.1f ms, níveis até %.1f ms, faixas até %.1f ms, preparo %.1f ms; o resto é com o DWM",
         n, g_levels, sw, sh, tSnap, tLv, tStrips, anim::Now() - t0);
     dock::Update();
@@ -702,7 +837,7 @@ void BuildReplica(HWND except) {
 }
 
 void Start(HWND h, RECT slot, bool restore) {
-    if (g_running) { if (comp::g_active) comp::FinishComp(); else Finish(); }  // uma de cada vez
+    if (g_running) { if (comp::g_active) comp::FinishComp(g_a.restore || comp::g_armada); else Finish(); }  // uma de cada vez
     RECT vis, src;
     if (!WindowArea(h, vis, src) || slot.right <= slot.left) {
         if (restore) { shell::Restaurar(h); SetForegroundWindow(h); }
@@ -757,7 +892,9 @@ void Start(HWND h, RECT slot, bool restore) {
 bool Wanted(HWND h) {
     if (!h || apps::IsShellWindow(h) || GetAncestor(h, GA_ROOT) != h) return false;
     LONG st = GetWindowLongW(h, GWL_STYLE), ex = GetWindowLongW(h, GWL_EXSTYLE);
-    if ((ex & WS_EX_TOOLWINDOW) || !(st & WS_CAPTION)) return false;
+    // janelas de moldura própria (Chromium maximizado: ChatGPT) vêm sem WS_CAPTION: o gênio as recusava com elas na
+    // tela e só as aceitava já minimizadas, sem a foto. Quem tem o botão de minimizar também vale
+    if ((ex & WS_EX_TOOLWINDOW) || !(st & (WS_CAPTION | WS_MINIMIZEBOX))) return false;
     return true;
 }
 
@@ -767,7 +904,11 @@ void CALLBACK OnMinimize(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG, DWORD,
     const bool oculta = apps::IsHidden(h);
     if (revelar::Owns(h) || (oculta && !apps::OcultaComGenio(h))) return;  // Ocultar: só a da frente vai pelo gênio
     if ((int)(g_pauseUntil - GetTickCount()) > 0) return;  // Win+D: sem o gênio
-    if (g_running && g_a.target == h) { Log(L"gênio: aviso de minimizou %.1f ms depois do começo", anim::Now() - g_a.t0); return; }  // já começou pela pergunta do Windows
+    // já começou pela pergunta do Windows. Só se for o minimizar: restaurando (a janela já de volta, a camada ainda por
+    // cima), o botão amarelo era ignorado e ela sumia sem animação
+    if (g_running && g_a.target == h && !g_a.restore && comp::g_armada) {  // a janela sumiu: a animação de verdade entra no lugar da parada
+        comp::FinishComp(true);
+    } else if (g_running && g_a.target == h && !g_a.restore) { Log(L"gênio: aviso de minimizou %.1f ms depois do começo", anim::Now() - g_a.t0); return; }
     RECT slot = oculta ? dock::AppIconTarget(h) : dock::MinimizeTarget(h);
     if (slot.right <= slot.left) return;
     Start(h, slot, false);
@@ -832,13 +973,14 @@ void genio::Stop() {
 }
 
 bool genio::Busy(HWND h) { return g_running && g_a.target == h; }
+void genio::Complete() { if (g_running) { if (comp::g_active) comp::FinishComp(g_a.restore); else Finish(); } }
 void genio::Pause(DWORD ms) { g_pauseUntil = GetTickCount() + ms; }
 
 // HSHELL_GETMINRECT: o Windows vai minimizar `h` (ela ainda está na tela). Começa o gênio agora e responde
 // com o lugar no Dock. false: não é uma janela nossa de animar (ou é a volta de uma restauração).
 bool genio::OnMinRect(HWND h, RECT* out) {
     if (!g_ov || !g_ligado || !Wanted(h) || revelar::Owns(h) || IsIconic(h) || (int)(g_pauseUntil - GetTickCount()) > 0) return false;
-    if (g_running && g_a.target == h) { *out = g_a.slot; return true; }
+    if (g_running && g_a.target == h && !g_a.restore) { *out = g_a.slot; return true; }
     // oculta pelo clique no ícone do Dock: entra no ícone do app pelo gênio, como o botão de minimizar (issue #29: "seria
     // legal usar o gênio também ao clicar no ícone"). Só a da frente (apps::Hide marca); as outras somem sem animação
     const bool oculta = apps::IsHidden(h);
@@ -851,6 +993,42 @@ bool genio::OnMinRect(HWND h, RECT* out) {
     *out = slot;
     return true;
 }
+// Pelo botão de minimizar (ou outro caminho de fora) o Shell só fica sabendo com a janela já escondida, e a foto da
+// tela não tinha o que pegar: a animação saía sem a transparência. Fotografa quando o botão do mouse desce sobre o
+// minimizar; o gênio, em seguida, acha a foto recente (FotoDaTela)
+void genio::PreFoto(POINT p) {
+    if (!g_ov || g_running || (int)(g_pauseUntil - GetTickCount()) > 0 || shell::Setting(L"genio_tela", L"1") != L"1") return;
+    HWND w = WindowFromPoint(p);
+    HWND h = w ? GetAncestor(w, GA_ROOT) : nullptr;
+    if (!h || apps::IsShellWindow(h) || IsIconic(h)) return;  // sem Wanted: o minimizar responder basta (recusava janelas do Chromium)
+    DWORD_PTR onde = 0;
+    if (!SendMessageTimeoutW(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y), SMTO_ABORTIFHUNG | SMTO_BLOCK, 40, &onde)) return;
+    if (onde != HTMINBUTTON) {
+        // O Explorador (botões em XAML) responde "área cliente" no clique: vale o lugar de sempre do minimizar, o
+        // terceiro botão da direita. Errando, só se tira uma foto à toa
+        RECT fb{};
+        if (onde != HTCLIENT || !(GetWindowLongW(h, GWL_STYLE) & WS_MINIMIZEBOX) || FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &fb, sizeof(fb)))) return;
+        UINT dpi = GetDpiForWindow(h); if (!dpi) dpi = 96;
+        if (p.y - fb.top > MulDiv(40, dpi, 96) || fb.right - p.x < MulDiv(92, dpi, 96) || fb.right - p.x > MulDiv(144, dpi, 96)) return;
+    }
+    RECT vis, src;
+    if (!WindowArea(h, vis, src)) return;
+    g_a.win = vis;
+    MONITORINFO mi{ sizeof(mi) }; GetMonitorInfoW(MonitorFromRect(&vis, MONITOR_DEFAULTTONEAREST), &mi);
+    g_ovRect = mi.rcMonitor;
+    std::vector<uint32_t> px; int pw = 0, ph = 0;
+    const double t0 = anim::Now();
+    if (!comp::FotoDaTela(h, px, pw, ph)) return;
+    Log(L"gênio: foto no botão de minimizar (%dx%d, %.1f ms)", pw, ph, anim::Now() - t0);
+    // a cópia já por cima da janela, parada, antes de ela sumir
+    RECT slot = dock::MinimizeTarget(h);
+    if (slot.right <= slot.left) return;
+    comp::g_armada = true;
+    Start(h, slot, false);
+    if (!comp::g_active) comp::g_armada = false;
+    else Log(L"gênio: copia armada (%.1f ms depois do clique)", anim::Now() - t0);
+}
+
 int genio::Phase(HWND h) { return g_running && g_a.target == h ? (g_a.restore ? 2 : 1) : 0; }
 
 // clique na miniatura do Dock: a janela sai do lugar dela (tela) e volta pelo funil

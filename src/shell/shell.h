@@ -411,9 +411,11 @@ namespace genio {  // efeito gênio ao minimizar e ao restaurar pelo Dock (genio
 void Create(HINSTANCE hi);
 void Stop();
 bool Busy(HWND h);                 // a janela está no meio do gênio (o Dock ainda não mostra)
+void Complete();                   // termina agora a que estiver rodando (a janela no estado final)
 int Phase(HWND h);                 // 0 parada, 1 minimizando (indo para o Dock), 2 restaurando (saindo dele)
 bool Restore(HWND h, RECT fromSlot);
 bool OnMinRect(HWND h, RECT* out);  // HSHELL_GETMINRECT: começa o gênio antes da janela sumir
+void PreFoto(POINT p);  // botão do mouse apertado: se for o minimizar de uma janela, fotografa-a antes de ela sumir
 void Pause(DWORD ms);               // Win+D: minimiza tudo de uma vez, sem o gênio (pesado em várias janelas)
 }
 namespace seletor {  // Alt+Tab: o seletor de apps do Mac (seletor.cpp)
@@ -639,6 +641,8 @@ void StopSecondary();
 RECT MinimizeTarget(HWND h = nullptr);
 RECT AppIconTarget(HWND h);  // tela: o ícone do app dono da janela (vazio se não está no Dock)  // tela: onde a janela minimizada vai parar (h: no ícone do app com dock_minimizar_no_icone)
 void BadgesChanged();   // chegou ou saiu notificação: redesenha os badges vermelhos
+void HideLabel();       // tira a etiqueta do ícone sob o mouse (foto da tela do gênio)
+RECT MinimizedTarget(HWND h);  // tela: a miniatura da janela minimizada (ou o ícone do app dela)
 }
 
 namespace backdrop {  // vidro desfocado com recorte arredondado suave (backdrop.cpp)
