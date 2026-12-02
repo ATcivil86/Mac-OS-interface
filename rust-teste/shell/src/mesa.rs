@@ -25,6 +25,7 @@ use comum::windows::Win32::Graphics::Imaging::*;
 use comum::windows::Win32::Storage::FileSystem::*;
 use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::System::DataExchange::*;
+use comum::windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
 use comum::windows::Win32::System::LibraryLoader::*;
 use comum::windows::Win32::System::Memory::*;
 use comum::windows::Win32::System::Ole::*;
@@ -54,6 +55,9 @@ const WM_MS_ENDEDIT: u32 = WM_APP + 93;
 const WM_MS_REBUILD: u32 = WM_APP + 94;
 const WM_MS_WALLNOW: u32 = WM_APP + 95;
 const EXPLORER_EXIT: u32 = WM_USER + 436; // "Sair do Explorador" (Shell_TrayWnd)
+const LVM_GETWORKAREAS_: u32 = 0x1000 + 70;
+const LVM_SETWORKAREAS_: u32 = 0x1000 + 65;
+const LVM_GETNUMBEROFWORKAREAS_: u32 = 0x1000 + 73;
 const MARGIN_R: f32 = 10.0;
 const MARGIN_T: f32 = 8.0;
 const LABEL_GAP: f32 = 5.0;
@@ -1642,6 +1646,137 @@ fn hide_explorer_icons() -> i32 {
     });
     n
 }
+/// Modo "só Dock e barra de menus": a mesa é a do Explorador, e ele não reencaixa sozinho os ícones já posicionados
+/// quando a gente reserva a barra de menus (apply_work_area grava a área sem SPIF_SENDCHANGE, o aviso geral fazia o
+/// Explorador recalcular e desfazer). Então os ícones da primeira linha ficavam por baixo da barra. Aqui cada ícone
+/// que está fora da área de trabalho do seu monitor (barra em cima, Dock em qualquer borda) é puxado para dentro. A lista é de outro processo: as posições
+/// passam por memória alocada nele. Ícones já dentro da área, e a lista com "Organizar automaticamente", não mudam.
+pub fn fit_explorer_icons() -> i32 {
+    let mut moved = 0;
+    for_each_explorer_icon_view(|dv| unsafe {
+        let Some(l) = icon_list(dv) else { return };
+        if !IsWindowVisible(l).as_bool() {
+            return;
+        }
+        let n = SendMessageW(l, LVM_GETITEMCOUNT, WPARAM(0), LPARAM(0)).0 as i32;
+        if n <= 0 || n > 2000 {
+            return;
+        }
+        // a origem da lista na tela (a mesa do Explorador cobre a tela virtual inteira)
+        let mut org = POINT::default();
+        if !ClientToScreen(l, &mut org).as_bool() {
+            return;
+        }
+        // tamanho da célula de um ícone grande: LOWORD largura, HIWORD altura (o espaçamento da grade)
+        let sp = SendMessageW(l, LVM_GETITEMSPACING, WPARAM(0), LPARAM(0)).0 as u32;
+        let (cx, cy) = ((sp & 0xFFFF) as i32, (sp >> 16) as i32);
+        if cx <= 0 || cy <= 0 {
+            return;
+        }
+        let pid = pid_of(l);
+        let Ok(proc) = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, false, pid) else { return };
+        let remote = VirtualAllocEx(proc, None, 256, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if !remote.is_null() {
+            // as áreas de trabalho da própria lista (LVM_SETWORKAREAS): o Explorador não as atualiza quando a barra e o
+            // Dock reservam bordas sem o aviso geral, e é nelas que a lista (com "Organizar automaticamente") se arruma.
+            // Uma por monitor, em coordenadas da lista. Só grava se estiverem diferentes
+            let mut want: Vec<RECT> = Vec::new();
+            unsafe extern "system" fn mon_cb(hm: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if GetMonitorInfoW(hm, &mut mi).as_bool() {
+                    (*(l.0 as *mut Vec<RECT>)).push(mi.rcWork);
+                }
+                TRUE
+            }
+            let _ = EnumDisplayMonitors(None, None, Some(mon_cb), LPARAM(&mut want as *mut _ as isize));
+            for r in want.iter_mut() {
+                *r = RECT { left: r.left - org.x, top: r.top - org.y, right: r.right - org.x, bottom: r.bottom - org.y };
+            }
+            let _ = SendMessageW(l, LVM_GETNUMBEROFWORKAREAS_, WPARAM(0), LPARAM(remote as isize)); // grava o número em remote
+            let mut cur = [0i32; 4];
+            let mut got_n = 0usize;
+            let mut count = [0u32; 1];
+            let have_count = ReadProcessMemory(proc, remote, count.as_mut_ptr() as *mut _, 4, Some(&mut got_n)).is_ok() && got_n == 4;
+            let mut same = have_count && count[0] as usize == want.len() && want.len() <= 16;
+            if same {
+                let _ = SendMessageW(l, LVM_GETWORKAREAS_, WPARAM(want.len()), LPARAM(remote as isize));
+                for (k, r) in want.iter().enumerate() {
+                    let mut g = 0usize;
+                    if ReadProcessMemory(proc, (remote as usize + k * 16) as *const _, cur.as_mut_ptr() as *mut _, 16, Some(&mut g)).is_err() || g != 16 || cur != [r.left, r.top, r.right, r.bottom] {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if !same && !want.is_empty() && want.len() <= 16 {
+                let mut buf = Vec::with_capacity(want.len() * 16);
+                for r in &want {
+                    for v in [r.left, r.top, r.right, r.bottom] {
+                        buf.extend_from_slice(&v.to_ne_bytes());
+                    }
+                }
+                let mut w = 0usize;
+                if WriteProcessMemory(proc, remote, buf.as_ptr() as *const _, buf.len(), Some(&mut w)).is_ok() && w == buf.len() {
+                    let _ = SendMessageW(l, LVM_SETWORKAREAS_, WPARAM(want.len()), LPARAM(remote as isize));
+                    log!("mesa: áreas de trabalho da lista de ícones do Explorador atualizadas ({} monitor(es), contava {})", want.len(), if have_count { count[0] as i64 } else { -1 });
+                    moved += 1;
+                }
+            }
+            let auto = GetWindowLongPtrW(l, GWL_STYLE) as u32 & 0x100 != 0; // LVS_AUTOARRANGE
+            let mut precisa_arrumar = false;
+            for i in 0..n {
+                let ok = SendMessageW(l, LVM_GETITEMPOSITION, WPARAM(i as usize), LPARAM(remote as isize)).0 != 0;
+                let mut p = POINT::default();
+                let mut got = 0usize;
+                if !ok || ReadProcessMemory(proc, remote, &mut p as *mut _ as *mut _, std::mem::size_of::<POINT>(), Some(&mut got)).is_err() || got != std::mem::size_of::<POINT>() {
+                    continue;
+                }
+                // o monitor onde o ícone está (pelo ponto do canto de cima à esquerda, já na tela)
+                let at = POINT { x: org.x + p.x + 8, y: org.y + p.y + 8 };
+                let hm = MonitorFromPoint(at, MONITOR_DEFAULTTONULL);
+                if hm.is_invalid() {
+                    continue;
+                }
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                if !GetMonitorInfoW(hm, &mut mi).as_bool() {
+                    continue;
+                }
+                // o ícone inteiro (a célula) tem de caber na área de trabalho: debaixo da barra (em cima) e do Dock
+                // (embaixo, esquerda ou direita) ele ficava coberto. Área menor que a célula: deixa como está
+                let w = mi.rcWork;
+                let (mut nx, mut ny) = (org.x + p.x, org.y + p.y);
+                if w.right - w.left >= cx && w.bottom - w.top >= cy {
+                    nx = nx.clamp(w.left, w.right - cx);
+                    ny = ny.clamp(w.top, w.bottom - cy);
+                }
+                let (nx, ny) = (nx - org.x, ny - org.y);
+                if (nx, ny) != (p.x, p.y) && auto {
+                    // "Organizar automaticamente": a lista não aceita posição, ela se arruma sozinha dentro da área
+                    // dela (já certa), mas só quando manda. Um LVM_ARRANGE depois do laço arruma todos de uma vez
+                    precisa_arrumar = true;
+                } else if (nx, ny) != (p.x, p.y) {
+                    // LVM_SETITEMPOSITION: x e y de 16 bits em lParam
+                    let l_param = ((ny as u32 & 0xFFFF) << 16) | (nx as u32 & 0xFFFF);
+                    let ok = SendMessageW(l, LVM_SETITEMPOSITION, WPARAM(i as usize), LPARAM(l_param as isize)).0 != 0;
+                    if ok {
+                        moved += 1;
+                    }
+                }
+            }
+            if precisa_arrumar {
+                // o aviso de área de trabalho só para esta mesa (o geral desfazia): a DefView recalcula a margem da lista
+                for h in [dv, l] {
+                    let _ = SendMessageTimeoutW(h, WM_SETTINGCHANGE, WPARAM(SPI_SETWORKAREA.0 as usize), LPARAM(0), SMTO_ABORTIFHUNG, 300, None);
+                }
+                let _ = SendMessageW(l, 0x1016, WPARAM(0), LPARAM(0)); // LVM_ARRANGE, LVA_DEFAULT
+                moved += 1;
+            }
+            let _ = VirtualFreeEx(proc, remote, 0, MEM_RELEASE);
+        }
+        let _ = CloseHandle(proc);
+    });
+    moved
+}
 /// também roda no vigia (outro processo): sem log
 fn restore_explorer_icons() -> i32 {
     let mut n = 0;
@@ -3077,6 +3212,12 @@ fn pecofence_precisa_explorer(fundo: bool, explorer: HWND) -> bool {
 fn tick() {
     let st = s();
     st.tick_n += 1;
+    if shell::so_dock() && st.tick_n % 4 == 0 {
+        let n = fit_explorer_icons(); // a cada ~2 s: ícones novos ou reposicionados pelo Explorador
+        if n > 0 {
+            log!("mesa: {n} ícone(s) do Explorador puxados para dentro da área livre (fora da barra e do Dock)");
+        }
+    }
     if st.tick_n % 4 == 0 && !st.mons.is_empty() {
         set_live(live_wallpaper_now()); // papel de parede animado entrou ou saiu (a cada ~2 s)
         // issue #436: a Visão de Tarefas do Windows (Win+Tab do Windows, quatro dedos) mostra a mesa do Explorador por
