@@ -1306,7 +1306,7 @@ pub fn fallback() {
 }
 /// Shell saindo: o Win+L volta para o Windows e o vigia é dispensado
 pub fn stop() {
-    let _ = s();
+    let st = s();
     unsafe {
         if !st.end_event.is_invalid() {
             let _ = SetEvent(st.end_event);

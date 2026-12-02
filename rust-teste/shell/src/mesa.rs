@@ -743,7 +743,7 @@ fn stop_video() {
 }
 
 /// desenha o último frame decodificado em cada monitor (timer 4, 33 ms)
-fn video_frame_tick(h: HWND) {
+fn video_frame_tick(_h: HWND) {
     if VIDEO_STOP.load(Ordering::Relaxed) {
         return;
     }
@@ -751,7 +751,8 @@ fn video_frame_tick(h: HWND) {
     if st.mons.is_empty() {
         return;
     }
-    let v = match VIDEO.lock().unwrap().as_ref() {
+    let binding = VIDEO.lock().unwrap();
+    let v = match binding.as_ref() {
         Some(v) => v,
         None => return,
     };
@@ -836,15 +837,16 @@ fn decode_video_loop(path: &str) {
         }
     }
     let reader = unsafe {
-        let mut reader: Option<IMFSourceReader> = None;
         let pw = pc(&wz(path));
-        if MFCreateSourceReaderFromURL(pw, None, &mut reader).is_err() {
-            log!("mesa: vídeo: não foi possível abrir {}", path);
-            unsafe { MFShutdown(); }
-            VIDEO_THREAD.store(false, Ordering::Relaxed);
-            return;
+        match MFCreateSourceReaderFromURL(pw, None) {
+            Ok(r) => r,
+            Err(_) => {
+                log!("mesa: vídeo: não foi possível abrir {}", path);
+                MFShutdown();
+                VIDEO_THREAD.store(false, Ordering::Relaxed);
+                return;
+            }
         }
-        reader.unwrap()
     };
     // pede RGB32 e fica com o tamanho do quadro
     let mut vw: i32 = 0;
@@ -854,14 +856,15 @@ fn decode_video_loop(path: &str) {
         if let Some(mt) = mt {
             let _ = mt.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video);
             let _ = mt.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32);
-            let _ = reader.SetCurrentMediaType((MF_SOURCE_READER_FIRST_VIDEO_STREAM as u32).into(), None, &mt);
+            let _ = reader.SetCurrentMediaType((MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32).into(), None, &mt);
         }
-        let _ = reader.SetStreamSelection((MF_SOURCE_READER_FIRST_VIDEO_STREAM as u32).into(), true);
+        let _ = reader.SetStreamSelection((MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32).into(), true);
         // tamanho do quadro do vídeo
-        if let Ok(cmt) = reader.GetCurrentMediaType((MF_SOURCE_READER_FIRST_VIDEO_STREAM as u32).into()) {
+        if let Ok(cmt) = reader.GetCurrentMediaType((MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32).into()) {
             let mut w: u32 = 0; let mut h: u32 = 0;
-            if MFGetAttributeSize(cmt.as_raw(), &MF_MT_FRAME_SIZE, &mut w, &mut h).is_ok() {
-                vw = w as i32; vh = h as i32;
+            if let Ok(size) = cmt.GetUINT64(&MF_MT_FRAME_SIZE) {
+                vw = (size & 0xFFFFFFFF) as i32;
+                vh = ((size >> 32) & 0xFFFFFFFF) as i32;
             }
         }
     }
@@ -873,12 +876,12 @@ fn decode_video_loop(path: &str) {
             let mut sample: Option<IMFSample> = None;
             let mut flags: u32 = 0;
             let mut ts: i64 = 0;
-            if reader.ReadSample((MF_SOURCE_READER_FIRST_VIDEO_STREAM as u32).into(), 0, &mut flags, &mut ts, None, &mut sample).is_err() {
+            if reader.ReadSample((MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32).into(), 0, Some(&mut flags), Some(&mut ts), None, Some(&mut sample)).is_err() {
                 break;
             }
-            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 != 0 {
+            if (flags as i32) & MF_SOURCE_READERF_ENDOFSTREAM.0 != 0 {
                 // recomeça o vídeo
-                let _ = reader.SetCurrentPosition(&PROPVARIANT::default(), &PROPVARIANT::default());
+                let _ = reader.SetCurrentPosition(std::ptr::null(), &PROPVARIANT::default());
                 continue;
             }
             if let Some(sample) = sample {

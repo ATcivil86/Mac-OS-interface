@@ -215,7 +215,7 @@ struct App {
     barra_pega: f32,
     tile_bare: bool,
     foto: Option<(f32, f32)>,
-    last_anim: u32,
+    _last_anim: u32,
 }
 static A: Global<Option<App>> = Global::new(None);
 fn a() -> &'static mut App {

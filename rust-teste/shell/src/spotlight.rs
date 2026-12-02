@@ -57,6 +57,9 @@ const GG_BAR_W: f32 = 520.0;
 const LEO_ROW: f32 = 20.0;
 const LEO_COL: f32 = 112.0;
 const APP_CELL_H: f32 = 92.0;
+const APP_ICON: f32 = 48.0;
+const APP_ICON_TOP: f32 = 4.0;
+const APP_NAME_TOP: f32 = 56.0;
 const APP_COLS: f32 = 7.0;
 /// estilo do Spotlight (Ajustes > Spotlight > Estilo do Spotlight): tema (segue o global), Sequoia, Tahoe ou Golden Gate
 #[derive(Clone, Copy, PartialEq)]
