@@ -1,5 +1,5 @@
 ﻿# Baixa, no próprio PC de quem instala, o que é da Apple e não pode ir no repositório do WacOS (o instalar.ps1 chama):
-#  -Fontes <pasta>: SF Pro e SF Mono do site da Apple (developer.apple.com/fonts). Vêm em .dmg do Mac, com um .pkg
+#  -Fontes <pasta>: SF Pro, SF Mono e SF Arabic do site da Apple (developer.apple.com/fonts). Vêm em .dmg do Mac, com um .pkg
 #                   dentro e as fontes no fundo; o 7-Zip abre as três camadas (instalado pelo winget se faltar).
 #  -Sons <pasta>:   os 14 sons de alerta do macOS (Basso, Funk, Glass, Pop, Tink...) do repositório público
 #                   github.com/extratone/macOSsystemsounds, convertidos de AIFF para WAV (o Shell toca .wav).
@@ -29,7 +29,7 @@ if ($Fontes) {
     $7z = SeteZip
     if ($7z) {
         New-Item -ItemType Directory -Force $Fontes | Out-Null
-        foreach ($nome in 'SF-Pro', 'SF-Mono') {
+        foreach ($nome in 'SF-Pro', 'SF-Mono', 'SF-Arabic') {
             try {
                 $dmg = Join-Path $tmp "$nome.dmg"
                 Write-Host "  Baixando $nome.dmg do site da Apple..."
@@ -42,7 +42,7 @@ if ($Fontes) {
                 $q = Join-Path $tmp "$nome-payload"
                 foreach ($pl in Get-ChildItem $p -Recurse -File | Where-Object { $_.Name -like 'Payload*' }) { & $7z x $pl.FullName "-o$q" -y | Out-Null }
                 foreach ($pl in Get-ChildItem $q -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Payload*' }) { & $7z x $pl.FullName "-o$q\2" -y | Out-Null }
-                # as mesmas famílias e pesos que o pacote completo leva (Text, Display, Rounded, Mono; sem Ultralight, Thin, Black)
+                # as mesmas famílias e pesos que o pacote completo leva (Text, Display, Rounded, Mono, Arabic; sem Ultralight, Thin, Black)
                 $n = 0
                 Get-ChildItem $q -Recurse -File -Include *.otf, *.ttf -ErrorAction SilentlyContinue | Where-Object {
                     $f = $_.Name

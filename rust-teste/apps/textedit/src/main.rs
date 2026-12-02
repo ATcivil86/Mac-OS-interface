@@ -333,7 +333,7 @@ fn item(label: &str, id: i32, checked: bool) -> Item {
     Item::new(label, id).checked(checked)
 }
 fn font_menu(scr: POINT) {
-    let fonts = ["Helvetica", "SF Pro Text", "Arial", "Georgia", "Times New Roman", "Courier New", "Menlo", "Segoe UI", "Verdana"];
+    let fonts = ["Helvetica", "SF Pro Text", "SF Arabic", "Arial", "Georgia", "Times New Roman", "Courier New", "Menlo", "Segoe UI", "Verdana"];
     let cf = cur_char();
     let cur = from_w(&cf.Base.szFaceName).to_lowercase();
     let items: Vec<Item> = fonts.iter().enumerate().filter(|(_, f)| has_font(f)).map(|(i, f)| item(f, i as i32 + 1, cur == f.to_lowercase())).collect();

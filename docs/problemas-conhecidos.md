@@ -38,6 +38,7 @@ Lista viva: o que ainda não funciona como no macOS, ou que é limitação do Wi
 - O macOS Sequoia usa a SF Pro. O Arquivos (e o menu de contexto) usam a **SF Pro Text se ela estiver instalada no PC**; sem ela, a Inter.
 - A SF Pro **não vai junto com o projeto** (licença da Apple). Quem quiser o visual idêntico instala a fonte por conta própria.
 - Pesos: com a SF Pro, texto em Regular (igual ao Mac na comparação). Com a Inter, Medium, para compensar o traço mais fino do Windows.
+- Texto em árabe usa a **SF Arabic se ela estiver instalada** (vem no mesmo pacote de fontes da Apple); sem ela, a Segoe UI. As letras latinas no meio de um texto árabe continuam na fonte do resto do texto, como no Mac.
 
 ### Outros
 - Faltam do Sequoia: AirDrop e Rede na barra lateral.

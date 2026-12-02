@@ -1822,7 +1822,7 @@ fn paint() {
                 yy += 28.0;
             }
             if is_dir(&format!("{src}\\fontes")) {
-                check_box(l, yy, &t("Instalar as fontes SF Pro (o visual fica igual ao do Mac)", "Install the SF Pro fonts (for the exact Mac look)"), fo, B_CHK0 + 2, 400.0);
+                check_box(l, yy, &t("Instalar as fontes SF Pro, Mono e Arabic (o visual do Mac)", "Install the SF Pro, Mono and Arabic fonts (the Mac look)"), fo, B_CHK0 + 2, 430.0);
                 yy += 28.0;
             }
             if mode != Mode::Bars {
