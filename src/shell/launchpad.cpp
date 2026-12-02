@@ -77,6 +77,8 @@ void StyleCheck() {
 }
 int g_page = 0, g_press = -1;
 bool g_desceu;  // issue #313: o botão desceu nesta janela (senão o clique só a ativou e o soltar abre o app)
+D2D1_POINT_2F g_dragStart;
+bool g_dragging, g_ignoreRelease;
 std::wstring g_query;
 double g_openedAt, g_closingAt;  // ms de anim::Now (relógio de alta precisão)
 bool g_open, g_closing;
@@ -895,6 +897,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_ACTIVATE: if (LOWORD(w) == WA_INACTIVE) { if (g_open && !g_closing) Log(L"launchpad: perdeu o foco, fechando"); Close(); } return 0;
     case WM_LBUTTONDOWN: {
         g_desceu = true;
+        g_dragStart = Pt(l);
+        g_dragging = g_ignoreRelease = false;
         Geo g = Layout();
         if (liquid::On()) {
             auto pt = Pt(l);
@@ -906,10 +910,42 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_press >= 0) SetTimer(h, T_LP_HOLD, 650, nullptr);
         SetCapture(h); Paint(); return 0;
     }
+    case WM_MOUSEMOVE: {
+        if (!g_desceu || g_dragging || g_jiggle || liquid::On() || GetCapture() != h) return 0;
+        const auto pt = Pt(l);
+        const float dx = std::abs(pt.x - g_dragStart.x);
+        const float dy = std::abs(pt.y - g_dragStart.y);
+        if (dx >= 8.f && dx > dy) {
+            g_dragging = true;
+            KillTimer(h, T_LP_HOLD);
+            g_press = -1;
+            Paint();
+        }
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+        if (g_desceu) {
+            g_desceu = g_dragging = false;
+            g_ignoreRelease = true;
+            g_press = -1;
+            KillTimer(h, T_LP_HOLD);
+            Paint();
+        }
+        return 0;
     case WM_LBUTTONUP: {
-        ReleaseCapture();
         const bool semDescer = !g_desceu; g_desceu = false;
+        const bool dragging = g_dragging; g_dragging = false;
+        if (GetCapture() == h) ReleaseCapture();
+        if (g_closing || g_ignoreRelease) return 0;
         Geo g = Layout();
+        if (dragging) {
+            const auto pt = Pt(l);
+            const float dx = pt.x - g_dragStart.x;
+            const float dy = pt.y - g_dragStart.y;
+            if (std::abs(dx) >= 48.f * g.k && std::abs(dx) > std::abs(dy)) GoPage(g_page + (dx < 0.f ? 1 : -1));
+            Paint();
+            return 0;
+        }
         if (liquid::On()) {
             auto pt = Pt(l);
             int p = g_press; g_press = -1;
@@ -1136,7 +1172,7 @@ void launchpad::Toggle() {
     if (g_ready && GetTickCount64() - g_scannedAt > 5 * 60 * 1000) Scan();  // por garantia: o vigia (instalados.cpp) já avisa na hora
 
     { std::lock_guard<std::mutex> lk(g_mu); if (g_ready) Filter(); }
-    g_open = true; g_closing = false; g_desceu = false;
+    g_open = true; g_closing = false; g_desceu = g_dragging = g_ignoreRelease = false;
     g_openedAt = anim::Now();
     if (g_comp) {
         // a grade pronta (parada) e as curvas entregues antes de a janela aparecer: o primeiro quadro já é o certo
