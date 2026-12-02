@@ -1198,6 +1198,10 @@ pub fn screen_to_client(h: HWND, l: LPARAM) -> POINT {
 
 /// O ícone do arquivo (SHGetFileInfo, grande ou pequeno) como bitmap do Direct2D no rt atual
 pub fn icon_bitmap(path: &str, grande: bool) -> Option<ID2D1Bitmap> {
+    icon_bitmap_on(rt(), path, grande)
+}
+
+pub fn icon_bitmap_on(target: &ID2D1RenderTarget, path: &str, grande: bool) -> Option<ID2D1Bitmap> {
     unsafe {
         let p = wz(path);
         let mut fi = SHFILEINFOW::default();
@@ -1205,19 +1209,23 @@ pub fn icon_bitmap(path: &str, grande: bool) -> Option<ID2D1Bitmap> {
         if SHGetFileInfoW(pc(&p), FILE_FLAGS_AND_ATTRIBUTES(0), Some(&mut fi), std::mem::size_of::<SHFILEINFOW>() as u32, fl) == 0 || fi.hIcon.0.is_null() {
             return None;
         }
-        let r = icon_to_bitmap(fi.hIcon);
+        let r = icon_to_bitmap_on(target, fi.hIcon);
         let _ = DestroyIcon(fi.hIcon);
         r
     }
 }
 /// HICON -> bitmap do Direct2D (pelo WIC, com o alfa certo)
 pub fn icon_to_bitmap(ic: HICON) -> Option<ID2D1Bitmap> {
+    icon_to_bitmap_on(rt(), ic)
+}
+
+fn icon_to_bitmap_on(target: &ID2D1RenderTarget, ic: HICON) -> Option<ID2D1Bitmap> {
     unsafe {
         let w_ = wic()?;
         let wb = w_.CreateBitmapFromHICON(ic).ok()?;
         let cv = w_.CreateFormatConverter().ok()?;
         cv.Initialize(&wb, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom).ok()?;
-        rt().CreateBitmapFromWicBitmap(&cv, None).ok()
+        target.CreateBitmapFromWicBitmap(&cv, None).ok()
     }
 }
 

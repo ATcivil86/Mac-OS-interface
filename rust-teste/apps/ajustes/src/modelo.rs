@@ -66,6 +66,7 @@ pub struct Row {
     /// ícone em quadradinho colorido à esquerda (opcional)
     pub icon: u16,
     pub icon_color: u32,
+    pub icon_draw: Option<FDraw>,
     pub enabled: bool,
     /// Value/Popup/Link: texto à direita
     pub value: Option<FStr>,
@@ -104,6 +105,7 @@ impl Default for Row {
             detail: String::new(),
             icon: 0,
             icon_color: 0,
+            icon_draw: None,
             enabled: true,
             value: None,
             get: None,
@@ -146,6 +148,7 @@ impl Default for Group {
 #[derive(Clone, Default)]
 pub struct Page {
     pub title: String,
+    pub live_audio: bool,
     pub groups: Vec<Group>,
 }
 pub struct SideItem {

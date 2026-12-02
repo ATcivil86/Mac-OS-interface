@@ -89,6 +89,7 @@ fn liga_relogio(h: HWND) {
 const T_CARET: usize = 3;
 const T_FRENTE: usize = 4;
 const T_BARRA: usize = 5;
+const T_AUDIO_METER: usize = 0x534D;
 const T_SLIDE: usize = 0x534C;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -409,6 +410,7 @@ pub fn push(title: &str, b: Builder) {
     a().hist_at += 1;
     a().page = b();
     a().page.title = title.into();
+    update_audio_timer(a().page.live_audio);
     a().scroll = 0.0;
     a().scroll_target = 0.0;
     invalidate();
@@ -910,8 +912,23 @@ fn show_page() {
         Some((t, b)) => (b.clone(), t.clone()),
     };
     let mut p = b();
+    let meter = p.live_audio;
     p.title = t;
     a().page = p;
+    update_audio_timer(meter);
+}
+
+fn update_audio_timer(meter: bool) {
+    let h = a().hwnd;
+    if !h.0.is_null() {
+        unsafe {
+            if meter {
+                SetTimer(h, T_AUDIO_METER, 80, None);
+            } else {
+                let _ = KillTimer(h, T_AUDIO_METER);
+            }
+        }
+    }
 }
 fn select_side(i: usize) {
     if i >= sidebar_items().len() {
@@ -1192,16 +1209,36 @@ fn slider_track(r: &Row, row: RectF) -> RectF {
     let small = a().f.small.clone();
     let gw = |s: &str| if s.is_empty() { 0.0 } else if s.encode_utf16().next().unwrap_or(0) >= 0xE000 { 22.0 } else { text_width(s, &small) + 10.0 };
     let (max_w, min_w) = (gw(&r.max_glyph), gw(&r.min_glyph));
-    let right = row.right - 12.0 - max_w;
+    let right = row.right - 12.0 - max_w
+        - if r.value.is_some() { 48.0 } else { 0.0 }
+        - if r.set.is_some() { 34.0 } else { 0.0 };
     let w_ = 240f32.min((row.right - row.left) * 0.5);
     let mut left = right - w_;
     let label_end = row.left + 10.0 + text_width(&r.label, &a().f.body) + 16.0; // o rótulo nunca fica embaixo do slider
     if left - min_w < label_end {
-        left = label_end + min_w;
+        left = if r.value.is_some() {
+            (label_end + min_w + if r.icon != 0 { 32.0 } else { 0.0 }).min(right - 58.0)
+        } else {
+            label_end + min_w
+        };
     }
     let cy = if r.has_def { row.top + a().m.row_h / 2.0 } else { (row.top + row.bottom) / 2.0 };
     rf(left, cy - 2.0, right, cy + 2.0)
 }
+fn draw_slider_mute(c: &Ctx, r: &Row, b: RectF) {
+    let muted = r.get.as_ref().is_some_and(|get| get());
+    let background = if muted {
+        c.accent
+    } else if c.dark {
+        col(1.0, 1.0, 1.0, 0.08)
+    } else {
+        col(0.0, 0.0, 0.0, 0.06)
+    };
+    unsafe { fill_rr(c, b, 7.0, background); }
+    text(c, &g1(if muted { 0xE74F } else { 0xE995 }), b, &c.glyph_small,
+        if muted { col(1.0, 1.0, 1.0, 1.0) } else { c.text2 });
+}
+
 fn slider_default(r: &Row) -> f32 {
     ((r.def - r.min) / (r.max - r.min).max(0.0001)).clamp(0.0, 1.0)
 }
@@ -1330,7 +1367,9 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
     if r.icon != 0 {
         let cy = if r.detail.is_empty() { (rr_.top + rr_.bottom) / 2.0 } else { rr_.top + 21.0 };
         let sym = symbol_for(&r.label);
-        if a().tahoe && setting("estilo_icones", "padrao") == "transparente" {
+        if let Some(draw) = &r.icon_draw {
+            draw(c, rf(x, cy - 11.0, x + 22.0, cy + 11.0));
+        } else if a().tahoe && setting("estilo_icones", "padrao") == "transparente" {
             tile_clear(c, rf(x, cy - 11.0, x + 22.0, cy + 11.0), r.icon, &sym);
         } else {
             tile_any(c, rf(x, cy - 11.0, x + 22.0, cy + 11.0), r.icon, r.icon_color, &sym);
@@ -1435,6 +1474,16 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
                 let t = slider_track(r, rr_);
                 a().hits.push(hit(H::Slider, rf(t.left - 10.0, rr_.top, t.right + 10.0, rr_.bottom), gi_, ri_));
                 right = t.left - 30.0;
+                let end = rr_.right - if r.set.is_some() { 42.0 } else { 8.0 };
+                if let Some(value) = &r.value {
+                    let offset = if r.max_glyph.is_empty() { 8.0 } else { 30.0 };
+                    text(c, &value(), rf(t.right + offset, rr_.top, end, rr_.bottom), &c.note_center, tx2);
+                }
+                if r.set.is_some() {
+                    let b = rf(rr_.right - 37.0, cy - 13.0, rr_.right - 11.0, cy + 13.0);
+                    draw_slider_mute(c, r, b);
+                    a().hits.push(hit(H::Toggle, b, gi_, ri_));
+                }
             }
             Kind::Link => {
                 draw_chevron_right(c, right - 3.0, cy, c.text3);
@@ -1453,6 +1502,15 @@ fn draw_row(c: &Ctx, r: &Row, rr_: RectF, gi: usize, ri: usize) {
                 draw_button(c, b, &r.button, r.enabled, false);
                 a().hits.push(hit(H::Button, b, gi_, ri_));
                 right = b.left - 10.0;
+                if let Some(value) = &r.value {
+                    let value = value();
+                    let width = text_width(&value, &c.note);
+                    let left = (right - width).max(x + text_width(&r.label, &body) + 10.0);
+                    if right > left {
+                        text(c, &value, rf(left, rr_.top, right, rr_.bottom), &c.note, tx2);
+                        right = left - 8.0;
+                    }
+                }
             }
             Kind::Value => {
                 let v = r.value.as_ref().map(|f| f()).unwrap_or_default();
@@ -1885,7 +1943,9 @@ fn leo_row(c: &Ctx, r: &Row, rr_: RectF, x0: f32, col_x: f32, gi: usize, ri: usi
             Kind::Slider => {
                 right_label();
                 let v = slider_value(r);
-                let tr_ = rf(col_x + 8.0, cy - 2.5, (rr_.right - 20.0).min(col_x + 268.0), cy + 2.5);
+                let extra = (if r.value.is_some() { 43.0 } else { 0.0 })
+                    + if r.set.is_some() { 31.0 } else { 0.0 };
+                let tr_ = rf(col_x + 8.0, cy - 2.5, (rr_.right - 20.0 - extra).min(col_x + 268.0).max(col_x + 26.0), cy + 2.5);
                 leo_fill(c, tr_, 2.5, &[(0.0, col(0.55, 0.55, 0.55, 1.0)), (1.0, col(0.82, 0.82, 0.82, 1.0))]);
                 stroke_rr(c, tr_, 2.5, col(0.0, 0.0, 0.0, 0.3), 0.8);
                 let kx = tr_.left + v * (tr_.right - tr_.left);
@@ -1895,6 +1955,14 @@ fn leo_row(c: &Ctx, r: &Row, rr_: RectF, x0: f32, col_x: f32, gi: usize, ri: usi
                 c.rt.DrawEllipse(&ell(pt(kx, cy), 7.5, 7.5), &c.br, 1.0, None);
                 if r.min_glyph.encode_utf16().next().map(|x| x < 0xE000).unwrap_or(false) {
                     text(c, &r.min_glyph, rf(col_x - 60.0, cy + 6.0, col_x + 60.0, cy + 20.0), &lf_sc, gray);
+                }
+                if let Some(value) = &r.value {
+                    text(c, &value(), rf(tr_.right + 8.0, cy - 10.0, tr_.right + 49.0, cy + 10.0), &lf_sc, gray);
+                }
+                if r.set.is_some() {
+                    let b = rf(tr_.right + 49.0, cy - 10.0, tr_.right + 73.0, cy + 10.0);
+                    draw_slider_mute(c, r, b);
+                    a().hits.push(hit(H::Toggle, b, gi_, ri_));
                 }
                 detail(col_x);
                 a().hits.push(hit(H::Slider, rf(tr_.left - 10.0, cy - 10.0, tr_.right + 10.0, cy + 10.0), gi_, ri_)); // slider_to tira 10 de cada lado
@@ -3043,6 +3111,11 @@ extern "system" fn wnd_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LRESULT {
             WM_TIMER => {
                 match w_.0 {
                     T_SLIDE => flush_slide(),
+                    T_AUDIO_METER => {
+                        if !IsIconic(h).as_bool() {
+                            invalidate();
+                        }
+                    }
                     T_BARRA => {
                         let _ = KillTimer(h, T_BARRA);
                         invalidate(); // o indicador de rolagem some

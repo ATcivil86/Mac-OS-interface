@@ -38,7 +38,7 @@ use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
 use comum::{find_window, from_w, pc, w, wz};
 
-fn reg_str(root: HKEY, key: &str, name: &str) -> String {
+pub(crate) fn reg_str(root: HKEY, key: &str, name: &str) -> String {
     let mut buf = [0u16; 512];
     let mut cb = (buf.len() * 2) as u32;
     let (k, n) = (wz(key), wz(name));
@@ -57,7 +57,7 @@ fn reg_dword(root: HKEY, key: &str, name: &str, def: u32) -> u32 {
     }
     v
 }
-fn reg_set_sz(root: HKEY, key: &str, name: &str, v: &str) {
+pub(crate) fn reg_set_sz(root: HKEY, key: &str, name: &str, v: &str) {
     let (k, n, d) = (wz(key), wz(name), wz(v));
     unsafe {
         let _ = RegSetKeyValueW(root, pc(&k), pc(&n), REG_SZ.0, Some(d.as_ptr() as *const c_void), (d.len() * 2) as u32);
@@ -79,17 +79,55 @@ unsafe trait IPolicyConfig: IUnknown {
     fn SetProcessingPeriod(&self, a: PCWSTR, b: *mut i64) -> HRESULT;
     fn GetShareMode(&self, a: PCWSTR, b: *mut c_void) -> HRESULT;
     fn SetShareMode(&self, a: PCWSTR, b: *mut c_void) -> HRESULT;
-    fn GetPropertyValue(&self, a: PCWSTR, b: *const c_void, c: *mut c_void) -> HRESULT;
-    fn SetPropertyValue(&self, a: PCWSTR, b: *const c_void, c: *mut c_void) -> HRESULT;
+    fn GetPropertyValue(&self, id: PCWSTR, fx_store: BOOL, key: *const comum::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY, value: *mut PROPVARIANT) -> HRESULT;
+    fn SetPropertyValue(&self, id: PCWSTR, fx_store: BOOL, key: *const comum::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY, value: *const PROPVARIANT) -> HRESULT;
     fn SetDefaultEndpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
     fn SetEndpointVisibility(&self, a: PCWSTR, b: i32) -> HRESULT;
 }
 const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 
-fn enumerator() -> Option<IMMDeviceEnumerator> {
+fn audio_policy() -> Option<IPolicyConfig> {
+    unsafe { CoCreateInstance(&CLSID_POLICY_CONFIG, None, CLSCTX_INPROC_SERVER).ok() }
+}
+
+pub(crate) unsafe fn set_audio_format(id: &str, format: *mut WAVEFORMATEX, mix: *mut WAVEFORMATEX) -> bool {
+    audio_policy().is_some_and(|policy| {
+        policy.SetDeviceFormat(pc(&wz(id)), format.cast(), mix.cast()).is_ok()
+    })
+}
+
+pub(crate) fn audio_effects(id: &str) -> Option<bool> {
+    unsafe {
+        let mut value = PROPVARIANT::default();
+        audio_policy()?.GetPropertyValue(
+            pc(&wz(id)), TRUE, &PKEY_AudioEndpoint_Disable_SysFx, &mut value,
+        ).ok().ok()?;
+        use comum::windows::Win32::System::Variant::VT_UI4;
+        if value.as_raw().Anonymous.Anonymous.vt != VT_UI4.0 {
+            return None;
+        }
+        let flag = comum::windows::Win32::System::Com::StructuredStorage::PropVariantToUInt32(&value).ok()?;
+        match flag {
+            ENDPOINT_SYSFX_ENABLED => Some(true),
+            ENDPOINT_SYSFX_DISABLED => Some(false),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn set_audio_effects(id: &str, enabled: bool) -> bool {
+    let value = PROPVARIANT::from(if enabled { ENDPOINT_SYSFX_ENABLED } else { ENDPOINT_SYSFX_DISABLED });
+    unsafe {
+        audio_policy().is_some_and(|policy| {
+            policy.SetPropertyValue(pc(&wz(id)), TRUE, &PKEY_AudioEndpoint_Disable_SysFx, &value).is_ok()
+        }) && audio_effects(id) == Some(enabled)
+    }
+}
+
+pub(crate) fn enumerator() -> Option<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok() }
 }
-fn endpoint_volume(flow: EDataFlow) -> Option<IAudioEndpointVolume> {
+pub(crate) fn endpoint_volume(flow: EDataFlow) -> Option<IAudioEndpointVolume> {
     unsafe {
         let d = enumerator()?.GetDefaultAudioEndpoint(flow, eConsole).ok()?;
         d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
@@ -133,8 +171,19 @@ pub struct AudioDev {
     pub id: String,
     pub name: String,
     pub is_default: bool,
+    pub state: DEVICE_STATE,
+    pub form: EndpointFormFactor,
+    pub interface_name: String,
 }
 pub fn audio_devices(output: bool) -> Vec<AudioDev> {
+    enum_audio_devices(output, DEVICE_STATE_ACTIVE)
+}
+pub fn listed_audio_devices(output: bool) -> Vec<AudioDev> {
+    // Keep devices explicitly disabled in Sound settings, but leave disconnected
+    // ports and devices no longer present out of the list.
+    enum_audio_devices(output, DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_DISABLED.0))
+}
+fn enum_audio_devices(output: bool, states: DEVICE_STATE) -> Vec<AudioDev> {
     let mut r = Vec::new();
     let Some(e) = enumerator() else { return r };
     let flow = if output { eRender } else { eCapture };
@@ -144,21 +193,35 @@ pub fn audio_devices(output: bool) -> Vec<AudioDev> {
             CoTaskMemFree(Some(p.0 as *const c_void));
             s
         });
-        let Ok(col) = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE) else { return r };
+        let Ok(col) = e.EnumAudioEndpoints(flow, states) else { return r };
         for i in 0..col.GetCount().unwrap_or(0) {
             let Ok(d) = col.Item(i) else { continue };
             let Ok(idp) = d.GetId() else { continue };
             let id = from_w(idp.as_wide());
             CoTaskMemFree(Some(idp.0 as *const c_void));
             let mut name = String::new();
+            let mut form = UnknownFormFactor;
+            let mut interface_name = String::new();
             if let Ok(ps) = d.OpenPropertyStore(STGM_READ) {
                 let ps: IPropertyStore = ps;
                 if let Ok(pv) = ps.GetValue(&comum::windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName) {
                     name = pv.to_string();
-
+                }
+                if let Ok(pv) = ps.GetValue(&comum::windows::Win32::Devices::FunctionDiscovery::PKEY_DeviceInterface_FriendlyName) {
+                    interface_name = pv.to_string();
+                }
+                if let Ok(pv) = ps.GetValue(&PKEY_AudioEndpoint_FormFactor) {
+                    use comum::windows::Win32::System::Com::StructuredStorage::PropVariantToUInt32;
+                    if let Ok(value) = PropVariantToUInt32(&pv) {
+                        form = EndpointFormFactor(value as i32);
+                    }
                 }
             }
-            r.push(AudioDev { is_default: def.as_deref() == Some(id.as_str()), id, name });
+            if name.is_empty() {
+                name = id.clone();
+            }
+            let state = d.GetState().unwrap_or(DEVICE_STATE_NOTPRESENT);
+            r.push(AudioDev { is_default: def.as_deref() == Some(id.as_str()), id, name, state, form, interface_name });
         }
     }
     r
