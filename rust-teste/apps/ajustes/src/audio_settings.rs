@@ -409,7 +409,9 @@ pub(super) fn effects() -> Group {
     }
     rows.push(link(
         "Mais sons do sistema…",
-        || shell_open("control.exe", Some("mmsys.cpl,,2")),
+        || {
+            shell_open("control.exe", Some("mmsys.cpl,,2"));
+        },
         0,
         0,
     ));

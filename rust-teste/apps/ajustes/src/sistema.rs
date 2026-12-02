@@ -36,7 +36,7 @@ use comum::windows::Win32::System::WindowsProgramming::GetUserNameW;
 use comum::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
-use comum::{find_window, from_w, pc, w, wz};
+use comum::{find_window, from_w, pc, prop_u64, w, wz};
 
 pub(crate) fn reg_str(root: HKEY, key: &str, name: &str) -> String {
     let mut buf = [0u16; 512];
