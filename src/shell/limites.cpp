@@ -31,6 +31,7 @@ bool Candidate(HWND h) {
 // a DLL anima pela foto no compositor (o mesmo do ampliar: liso na taxa do monitor mesmo com o app pesado).
 // As outras: uma thread move a janela a cada quadro da tela (DwmFlush), não por temporizador (~30 quadros).
 std::vector<HWND> g_sliding;
+std::map<HWND, DWORD> g_apareceu;  // quando a janela apareceu (a primeira vez)
 std::mutex g_slideMx;
 
 void SlideThread(HWND h, RECT from, RECT to) {
@@ -61,6 +62,10 @@ bool InMoveSize(HWND h) {
 // e voltava junto (issue #29, 23/11/2026)
 void Clamp(HWND h, bool naHora = false) {
     if (!Candidate(h) || InMoveSize(h)) return;
+    // Janela que acabou de abrir: o app a ajeita sozinho em vários passos e as conferências de depois (600 ms, 1,8 s, 4,5 s)
+    // a deslizavam pela animação de fotos, que esconde e mostra a faixa com os botões do Mac: eles piscavam enquanto a
+    // janela abria (vídeo de 1/12/2026, Claude). Nos primeiros 6 s o ajuste vai direto, sem animar.
+    if (!naHora) { auto f = g_apareceu.find(h); if (f != g_apareceu.end() && GetTickCount() - f->second < 6000) naHora = true; }
     RECT wr, vis;
     GetWindowRect(h, &wr);
     if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &vis, sizeof(vis)))) vis = wr;
@@ -153,6 +158,8 @@ void CALLBACK OnShow(HWINEVENTHOOK, DWORD, HWND h, LONG obj, LONG child, DWORD, 
     if (obj != OBJID_WINDOW || child != CHILDID_SELF || !Candidate(h)) return;
     if (GetPropW(h, L"ShellLimiteVisto")) return;  // só na primeira vez (depois o usuário manda)
     SetPropW(h, L"ShellLimiteVisto", (HANDLE)1);
+    if (g_apareceu.size() > 256) g_apareceu.clear();
+    g_apareceu[h] = GetTickCount();
     Clamp(h, true);
     Later(h, { 600, 1800, 4500 });
 }
