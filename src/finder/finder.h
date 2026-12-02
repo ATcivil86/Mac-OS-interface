@@ -15,6 +15,13 @@
 #include <algorithm>
 #include "../comum/idioma.h"
 
+// A hora local de um arquivo, com o horário de verão da DATA dele. FileTimeToLocalFileTime usa o de HOJE: nos países com
+// mudança de hora, um arquivo da outra metade do ano aparecia com uma hora de diferença.
+inline bool FinderLocalTime(const FILETIME& ft, SYSTEMTIME& local) {
+    SYSTEMTIME utc{};
+    return FileTimeToSystemTime(&ft, &utc) && SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local);
+}
+
 void Log(const wchar_t* fmt, ...);
 // Caminho do WacOSFinder.exe (no modo nativo, dentro do explorer.exe, GetModuleFileName(nullptr) seria o explorer)
 void ExePath(wchar_t* out, DWORD n);

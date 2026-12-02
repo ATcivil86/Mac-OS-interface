@@ -459,6 +459,13 @@ static std::wstring KindName(const Entry& e) {
 // Grupo de um item: (ordem, título). Os títulos seguem o Finder em português.
 // Leopard: o Finder do 10.5 não tinha grupos (a preferência do usuário fica guardada para os outros temas)
 #define g_groupBy (tahoe::Leopard() ? GROUP_NONE : g_groupBy)
+// número do dia no calendário local (o "Hoje" vira à meia-noite, não 24 h depois)
+static long long CalDay(SYSTEMTIME s) {
+    s.wHour = s.wMinute = s.wSecond = s.wMilliseconds = 0;
+    FILETIME f{}; SystemTimeToFileTime(&s, &f);
+    return (long long)((((ULONGLONG)f.dwHighDateTime << 32) | f.dwLowDateTime) / 864000000000ULL);
+}
+
 static std::pair<int, std::wstring> GroupOf(const Entry& e) {
     if (g_groupBy == GROUP_KIND) {
         if (e.dir) return { 0, Tr(L"Pastas") };
@@ -474,11 +481,15 @@ static std::pair<int, std::wstring> GroupOf(const Entry& e) {
         return { 8, Tr(L"Outros") };
     }
     if (g_groupBy == GROUP_DATE) {
-        FILETIME now; GetSystemTimeAsFileTime(&now);
-        ULONGLONG n = ((ULONGLONG)now.dwHighDateTime << 32) | now.dwLowDateTime;
-        double days = (double)(n - std::min(n, e.mtime)) / (10000000.0 * 86400);
-        if (days < 1) return { 0, Tr(L"Hoje") };
-        if (days < 2) return { 1, Tr(L"Ontem") };
+        // por dia de calendário, como o "Hoje"/"Ontem" de cada arquivo (eram as últimas 24 h: um arquivo de ontem às 23:00
+        // caía em "Hoje")
+        FILETIME ft{ (DWORD)e.mtime, (DWORD)(e.mtime >> 32) };
+        SYSTEMTIME st{}, now{};
+        if (!e.mtime || !FinderLocalTime(ft, st)) return { 5, Tr(L"Mais antigos") };
+        GetLocalTime(&now);
+        long long days = CalDay(now) - CalDay(st);
+        if (days <= 0) return { 0, Tr(L"Hoje") };
+        if (days == 1) return { 1, Tr(L"Ontem") };
         if (days < 7) return { 2, Tr(L"Últimos 7 dias") };
         if (days < 30) return { 3, Tr(L"Últimos 30 dias") };
         if (days < 365) return { 4, Tr(L"Este ano") };
@@ -486,15 +497,11 @@ static std::pair<int, std::wstring> GroupOf(const Entry& e) {
     }
     if (g_groupBy == GROUP_ADDED) {  // a data em que o arquivo chegou na pasta (criação; sem ela, a modificação)
         ULONGLONG t = e.ctime ? e.ctime : e.mtime;
-        FILETIME ft{ (DWORD)t, (DWORD)(t >> 32) }, lf;
+        FILETIME ft{ (DWORD)t, (DWORD)(t >> 32) };
         SYSTEMTIME st{}, now{};
-        FileTimeToLocalFileTime(&ft, &lf); FileTimeToSystemTime(&lf, &st); GetLocalTime(&now);
-        auto day = [](SYSTEMTIME s) {  // número do dia no calendário local (o "Hoje" vira à meia-noite, não 24 h depois)
-            s.wHour = s.wMinute = s.wSecond = s.wMilliseconds = 0;
-            FILETIME f{}; SystemTimeToFileTime(&s, &f);
-            return (long long)((((ULONGLONG)f.dwHighDateTime << 32) | f.dwLowDateTime) / 864000000000ULL);
-        };
-        long long d = day(now) - day(st);
+        if (!FinderLocalTime(ft, st)) return { 99999, L"--" };
+        GetLocalTime(&now);
+        long long d = CalDay(now) - CalDay(st);
         if (d <= 0) return { 0, Tr(L"Hoje") };
         if (d == 1) return { 1, Tr(L"Ontem") };
         if (d < 7) return { 2, Tr(L"Últimos 7 Dias") };
@@ -3038,10 +3045,9 @@ static std::wstring SizeText(const Entry& e) {
 // "Hoje às 14:09", "Ontem às 10:30", "17 de jun. de 2024 às 20:33", como o Finder com datas relativas.
 static std::wstring DateText(ULONGLONG mtime) {
     static const wchar_t* months[] = { L"jan.", L"fev.", L"mar.", L"abr.", L"mai.", L"jun.", L"jul.", L"ago.", L"set.", L"out.", L"nov.", L"dez." };
-    FILETIME ft{ (DWORD)mtime, (DWORD)(mtime >> 32) }, lft;
-    FileTimeToLocalFileTime(&ft, &lft);
-    SYSTEMTIME st, now;
-    FileTimeToSystemTime(&lft, &st);
+    FILETIME ft{ (DWORD)mtime, (DWORD)(mtime >> 32) };
+    SYSTEMTIME st{}, now;
+    if (!FinderLocalTime(ft, st)) return L"--";
     GetLocalTime(&now);
     auto dayNum = [](const SYSTEMTIME& t) {
         FILETIME f; SystemTimeToFileTime(&t, &f);
