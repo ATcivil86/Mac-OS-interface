@@ -1775,6 +1775,7 @@ void SetRegion() {
     D2D1_RECT_F p = ShapeRect();
     float m = Notch() && g_theme != TH_LEOPARD ? 1.f : 4.f;
     RECT r{ (LONG)std::floor((p.left - m) * sc), (LONG)std::floor(std::max(0.f, p.top - m) * sc), (LONG)std::ceil((p.right + m) * sc), (LONG)std::ceil((p.bottom + m) * sc) };
+    if (g_mode != M_OPEN && g_mode != M_PEEK && g_mode != M_HUD) r = { 0, 0, 0, 0 };  // fechada: clique passa através
     if (g_a.x < 0.05f && g_a.t == 0) r = { 0, 0, 0, 0 };  // sumindo: o clique já passa
     if (EqualRect(&r, &g_rgn)) return;
     g_rgn = r;
