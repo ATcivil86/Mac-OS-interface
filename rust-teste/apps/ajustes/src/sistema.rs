@@ -658,11 +658,52 @@ pub struct Mode {
 fn devmode() -> DEVMODEW {
     DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() }
 }
-pub fn resolutions() -> Vec<Mode> {
+/// uma tela ligada; device: \.\DISPLAY1...
+#[derive(Clone)]
+pub struct Display {
+    pub device: String,
+    pub name: String,
+    pub rc: RECT,
+    pub primary: bool,
+}
+unsafe extern "system" fn display_cb(hm: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> BOOL {
+    let v = &mut *(lp.0 as *mut Vec<Display>);
+    let mut mi = MONITORINFOEXW::default();
+    mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    if !GetMonitorInfoW(hm, &mut mi as *mut MONITORINFOEXW as *mut MONITORINFO).as_bool() {
+        return TRUE;
+    }
+    let mut d = Display { device: from_w(&mi.szDevice), name: String::new(), rc: mi.monitorInfo.rcMonitor, primary: mi.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0 };
+    let mut mon = DISPLAY_DEVICEW { cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    if EnumDisplayDevicesW(PCWSTR(mi.szDevice.as_ptr()), 0, &mut mon, 0).as_bool() && mon.DeviceString[0] != 0 {
+        d.name = from_w(&mon.DeviceString);
+    }
+    v.push(d);
+    TRUE
+}
+/// PR #457 (Enesuygurs): as telas ligadas, a principal primeiro e as outras da esquerda para a direita (antes o Telas
+/// só via a principal)
+pub fn displays() -> Vec<Display> {
+    let mut r: Vec<Display> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(display_cb), LPARAM(&mut r as *mut _ as isize));
+    }
+    r.sort_by(|a, b| b.primary.cmp(&a.primary).then(a.rc.left.cmp(&b.rc.left)));
+    r
+}
+/// dev: o dispositivo da tela (\.\DISPLAY2, Display::device); None = a tela principal, como antes
+fn dev_w(dev: Option<&str>) -> Option<Vec<u16>> {
+    dev.filter(|d| !d.is_empty()).map(wz)
+}
+fn dev_pc(w_: &Option<Vec<u16>>) -> PCWSTR {
+    w_.as_ref().map(|v| PCWSTR(v.as_ptr())).unwrap_or(PCWSTR::null())
+}
+pub fn resolutions(dev: Option<&str>) -> Vec<Mode> {
+    let dw = dev_w(dev);
     let mut r: Vec<Mode> = Vec::new();
     let mut dm = devmode();
     let mut i = 0;
-    while unsafe { EnumDisplaySettingsW(PCWSTR::null(), ENUM_DISPLAY_SETTINGS_MODE(i), &mut dm) }.as_bool() {
+    while unsafe { EnumDisplaySettingsW(dev_pc(&dw), ENUM_DISPLAY_SETTINGS_MODE(i), &mut dm) }.as_bool() {
         i += 1;
         if dm.dmBitsPerPel != 32 {
             continue;
@@ -676,33 +717,36 @@ pub fn resolutions() -> Vec<Mode> {
     r.sort_by(|a, b| if a.w != b.w { b.w.cmp(&a.w) } else { b.h.cmp(&a.h) });
     r
 }
-fn current_dm() -> DEVMODEW {
+fn current_dm(dev: Option<&str>) -> DEVMODEW {
+    let dw = dev_w(dev);
     let mut dm = devmode();
     unsafe {
-        let _ = EnumDisplaySettingsW(PCWSTR::null(), ENUM_CURRENT_SETTINGS, &mut dm);
+        let _ = EnumDisplaySettingsW(dev_pc(&dw), ENUM_CURRENT_SETTINGS, &mut dm);
     }
     dm
 }
-pub fn current_resolution() -> Mode {
-    let dm = current_dm();
+pub fn current_resolution(dev: Option<&str>) -> Mode {
+    let dm = current_dm(dev);
     Mode { w: dm.dmPelsWidth as i32, h: dm.dmPelsHeight as i32 }
 }
-pub fn set_resolution(m: Mode) -> bool {
-    let mut dm = current_dm();
+pub fn set_resolution(m: Mode, dev: Option<&str>) -> bool {
+    let mut dm = current_dm(dev);
     dm.dmPelsWidth = m.w as u32;
     dm.dmPelsHeight = m.h as u32;
     dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
-    unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), Some(&dm), None, CDS_UPDATEREGISTRY, None) == DISP_CHANGE_SUCCESSFUL }
+    let dw = dev_w(dev);
+    unsafe { ChangeDisplaySettingsExW(dev_pc(&dw), Some(&dm), None, CDS_UPDATEREGISTRY, None) == DISP_CHANGE_SUCCESSFUL }
 }
-pub fn refresh_rate() -> i32 {
-    current_dm().dmDisplayFrequency as i32
+pub fn refresh_rate(dev: Option<&str>) -> i32 {
+    current_dm(dev).dmDisplayFrequency as i32
 }
-pub fn refresh_rates() -> Vec<i32> {
-    let cur = current_resolution();
+pub fn refresh_rates(dev: Option<&str>) -> Vec<i32> {
+    let cur = current_resolution(dev);
+    let dw = dev_w(dev);
     let mut r = Vec::new();
     let mut dm = devmode();
     let mut i = 0;
-    while unsafe { EnumDisplaySettingsW(PCWSTR::null(), ENUM_DISPLAY_SETTINGS_MODE(i), &mut dm) }.as_bool() {
+    while unsafe { EnumDisplaySettingsW(dev_pc(&dw), ENUM_DISPLAY_SETTINGS_MODE(i), &mut dm) }.as_bool() {
         i += 1;
         let f = dm.dmDisplayFrequency as i32;
         if dm.dmPelsWidth as i32 == cur.w && dm.dmPelsHeight as i32 == cur.h && dm.dmBitsPerPel == 32 && f > 1 && !r.contains(&f) {
@@ -712,14 +756,25 @@ pub fn refresh_rates() -> Vec<i32> {
     r.sort_by(|a, b| b.cmp(a));
     r
 }
-pub fn set_refresh_rate(hz: i32) -> bool {
-    let mut dm = current_dm();
+pub fn set_refresh_rate(hz: i32, dev: Option<&str>) -> bool {
+    let mut dm = current_dm(dev);
     dm.dmDisplayFrequency = hz as u32;
     dm.dmFields = DM_DISPLAYFREQUENCY;
-    unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), Some(&dm), None, CDS_UPDATEREGISTRY, None) == DISP_CHANGE_SUCCESSFUL }
+    let dw = dev_w(dev);
+    unsafe { ChangeDisplaySettingsExW(dev_pc(&dw), Some(&dm), None, CDS_UPDATEREGISTRY, None) == DISP_CHANGE_SUCCESSFUL }
 }
-pub fn scale_factor() -> f32 {
-    unsafe { comum::windows::Win32::UI::HiDpi::GetDpiForSystem() as f32 / 96.0 }
+/// rc: a área da tela (Display::rc) para a escala dela (o Ajustes é DPI por monitor); None = a do sistema, como antes
+pub fn scale_factor(rc: Option<RECT>) -> f32 {
+    use comum::windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
+    unsafe {
+        if let Some(rc) = rc {
+            let (mut dx, mut dy) = (0u32, 0u32);
+            if GetDpiForMonitor(MonitorFromRect(&rc, MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx > 0 {
+                return dx as f32 / 96.0;
+            }
+        }
+        GetDpiForSystem() as f32 / 96.0
+    }
 }
 
 // ================= Imagem de fundo
