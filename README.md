@@ -188,8 +188,8 @@ Gemini and Groq have free plans that are enough to get started.
 The release zip includes these fonts, sounds and cursors (they aren't in the repository, and `WacOSSetup.exe`
 doesn't download them). They belong to their owners and aren't covered by the WacOS license (see [License](#license)):
 
-- **SF Pro and SF Mono**, Apple's fonts (`fontes` folder; [Apple's license](https://developer.apple.com/fonts/) applies).
-  Installing them is optional.
+- **SF Pro, SF Mono and SF Arabic**, Apple's fonts (`fontes` folder; [Apple's license](https://developer.apple.com/fonts/) applies).
+  Installing them is optional. SF Arabic draws Arabic text (and Arabic-Indic digits) in every WacOS window; Latin letters inside Arabic text stay in SF Pro.
 - **macOS alert and interface sounds**, Apple's (`sons` folder). They are copied along with WacOS.
 - **macOS Tahoe cursor** by [jimmyxd2 on DeviantArt](https://www.deviantart.com/jimmyxd2/art/1208233550) (`cursor` folder).
   Optional, and only offered with the full WacOS.

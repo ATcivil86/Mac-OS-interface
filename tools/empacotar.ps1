@@ -64,7 +64,7 @@ if (Test-Path "$root\cursor\Leopard") { robocopy "$root\cursor\Leopard" "$pkg\cu
 if (-not $Atualizacao) {
 New-Item -ItemType Directory -Force "$pkg\fontes" | Out-Null
 foreach ($d in (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'), (Join-Path $env:WINDIR 'Fonts')) {
-    # só as famílias e pesos que os apps usam (Text, Display, Rounded, Mono; Light a Heavy; itálico só no
+    # só as famílias e pesos que os apps usam (Text, Display, Rounded, Mono, Arabic; Light a Heavy; itálico só no
     # Text, das Notas). Sem isso o pacote passava de 230 MB (o "SF Pro" variável sozinho tem 40 MB)
     Get-ChildItem $d -File -ErrorAction SilentlyContinue | Where-Object {
         $n = $_.Name

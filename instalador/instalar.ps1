@@ -1,6 +1,6 @@
 ﻿# Instala o WacOS neste PC (só para o seu usuário; não precisa de administrador).
 #  - Programas em %LOCALAPPDATA%\Programs\WacOS (bin, icones, sons)
-#  - Fontes SF Pro só para o seu usuário (se vierem na pasta "fontes")
+#  - Fontes SF (Pro, Mono e Arabic) só para o seu usuário (se vierem na pasta "fontes")
 #  - Atalho "WacOS" no Menu Iniciar e, se você quiser, início automático ao entrar no Windows
 # Tudo o que muda fica anotado em %LOCALAPPDATA%\Programs\WacOS\instalacao.log
 # Para desfazer: desinstalar.cmd
@@ -198,7 +198,7 @@ $temFontes = [bool](Get-ChildItem "$src\fontes" -File -Include *.otf, *.ttf -Rec
 $temSons = [bool](Get-ChildItem "$dest\sons\mac" -Filter *.wav -ErrorAction SilentlyContinue)
 $temCursor = [bool](Get-ChildItem "$src\cursor" -Directory -ErrorAction SilentlyContinue)
 if ((Test-Path $baixar) -and -not $temFontes -and
-    (Pergunta 'Baixar as fontes SF Pro e SF Mono do site da Apple (developer.apple.com/fonts; licença da Apple)?')) {
+    (Pergunta 'Baixar as fontes SF Pro, SF Mono e SF Arabic do site da Apple (developer.apple.com/fonts; licença da Apple)?')) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File $baixar -Fontes "$apple\fontes"
 }
 if ($completo -and (Test-Path $baixar) -and -not $temSons -and

@@ -151,7 +151,7 @@ verde), widgets (widgets da mesa).
 
 - **Fonte:** SF Pro Text/Display/Rounded/Mono se instalada; senão Inter; senão Segoe UI Variable. Texto
   em Regular com SF Pro; Medium com Inter. A fonte não vai no repositório (licença Apple; o pacote leva
-  para uso pessoal).
+  para uso pessoal). O árabe vem da **SF Arabic** se instalada (mesmo pacote de fontes); senão da Segoe UI.
 - **Ícones:** `icones/sequoia`, `icones/tahoe`, `icones/tahoe-macosicons`, `icones/simbolos` (SF Symbols em
   SVG), `icones/bloqueio`, `icones/extra`. Ícones do sistema do Windows trocados por `tools/icones-sistema*.ps1`
   (.ico em `bin/icones-sistema`, gerados por `tools/icones-sistema.py`).
