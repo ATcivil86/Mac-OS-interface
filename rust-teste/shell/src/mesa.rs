@@ -738,7 +738,7 @@ fn stop_video() {
     *VIDEO.lock().unwrap() = None;
     VIDEO_GEN.store(0, Ordering::Relaxed);
     unsafe {
-        MFShutdown();
+        let _ = MFShutdown();
     }
 }
 
@@ -842,7 +842,7 @@ fn decode_video_loop(path: &str) {
             Ok(r) => r,
             Err(_) => {
                 log!("mesa: vídeo: não foi possível abrir {}", path);
-                MFShutdown();
+                let _ = MFShutdown();
                 VIDEO_THREAD.store(false, Ordering::Relaxed);
                 return;
             }
@@ -904,7 +904,7 @@ fn decode_video_loop(path: &str) {
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    unsafe { MFShutdown(); }
+    unsafe { let _ = MFShutdown(); }
     VIDEO_THREAD.store(false, Ordering::Relaxed);
 }
 
