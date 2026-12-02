@@ -79,12 +79,50 @@ unsafe trait IPolicyConfig: IUnknown {
     fn SetProcessingPeriod(&self, a: PCWSTR, b: *mut i64) -> HRESULT;
     fn GetShareMode(&self, a: PCWSTR, b: *mut c_void) -> HRESULT;
     fn SetShareMode(&self, a: PCWSTR, b: *mut c_void) -> HRESULT;
-    fn GetPropertyValue(&self, a: PCWSTR, b: *const c_void, c: *mut c_void) -> HRESULT;
-    fn SetPropertyValue(&self, a: PCWSTR, b: *const c_void, c: *mut c_void) -> HRESULT;
+    fn GetPropertyValue(&self, id: PCWSTR, fx_store: BOOL, key: *const comum::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY, value: *mut PROPVARIANT) -> HRESULT;
+    fn SetPropertyValue(&self, id: PCWSTR, fx_store: BOOL, key: *const comum::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY, value: *const PROPVARIANT) -> HRESULT;
     fn SetDefaultEndpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
     fn SetEndpointVisibility(&self, a: PCWSTR, b: i32) -> HRESULT;
 }
 const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+
+fn audio_policy() -> Option<IPolicyConfig> {
+    unsafe { CoCreateInstance(&CLSID_POLICY_CONFIG, None, CLSCTX_INPROC_SERVER).ok() }
+}
+
+pub(crate) unsafe fn set_audio_format(id: &str, format: *mut WAVEFORMATEX, mix: *mut WAVEFORMATEX) -> bool {
+    audio_policy().is_some_and(|policy| {
+        policy.SetDeviceFormat(pc(&wz(id)), format.cast(), mix.cast()).is_ok()
+    })
+}
+
+pub(crate) fn audio_effects(id: &str) -> Option<bool> {
+    unsafe {
+        let mut value = PROPVARIANT::default();
+        audio_policy()?.GetPropertyValue(
+            pc(&wz(id)), TRUE, &PKEY_AudioEndpoint_Disable_SysFx, &mut value,
+        ).ok().ok()?;
+        use comum::windows::Win32::System::Variant::VT_UI4;
+        if value.as_raw().Anonymous.Anonymous.vt != VT_UI4.0 {
+            return None;
+        }
+        let flag = comum::windows::Win32::System::Com::StructuredStorage::PropVariantToUInt32(&value).ok()?;
+        match flag {
+            ENDPOINT_SYSFX_ENABLED => Some(true),
+            ENDPOINT_SYSFX_DISABLED => Some(false),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn set_audio_effects(id: &str, enabled: bool) -> bool {
+    let value = PROPVARIANT::from(if enabled { ENDPOINT_SYSFX_ENABLED } else { ENDPOINT_SYSFX_DISABLED });
+    unsafe {
+        audio_policy().is_some_and(|policy| {
+            policy.SetPropertyValue(pc(&wz(id)), TRUE, &PKEY_AudioEndpoint_Disable_SysFx, &value).is_ok()
+        }) && audio_effects(id) == Some(enabled)
+    }
+}
 
 pub(crate) fn enumerator() -> Option<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok() }
