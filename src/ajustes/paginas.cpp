@@ -1913,10 +1913,10 @@ Page PersonalizarDock() {
     lpX.hasDef = true; lpX.def = 0;
     Row lpY = Slider(L"Posição vertical", -30, 30, [] { return NumSetting(L"launchpad_pos_y", 0); }, SetNum(L"launchpad_pos_y"), L"Acima", L"Abaixo");
     lpY.hasDef = true; lpY.def = 0;
-    p.groups.push_back(G({ lpSize, lpX, lpY }, L"Launchpad",
+    p.groups.push_back(G({ lpSize, lpX, lpY, lpIcones }, L"Launchpad",
                          L"No macOS Tahoe e Golden Gate, o Launchpad abre como o modo Aplicativos do Spotlight; ajuste esse painel em Spotlight."));
     p.groups.push_back(G({ Flag(L"Mostrar o Finder", L"dock_finder", L"1", L"Desligado, o Finder só aparece no Dock com uma janela aberta."),
-                           Flag(L"Mostrar o Launchpad", L"dock_launchpad", L"1"), lpIcones, Flag(L"Mostrar a divisória", L"dock_separador", L"1"),
+                           Flag(L"Mostrar o Launchpad", L"dock_launchpad", L"1"), Flag(L"Mostrar a divisória", L"dock_separador", L"1"),
                            Flag(L"Separar os apps abertos que não estão no Dock", L"dock_separar_abertos", L"1"),
                            Flag(L"Pôr os ícones fora do formato num quadrado cinza (Tahoe e Golden Gate)", L"dock_icones_cinza", L"1"),
                            Flag(L"Mostrar o nome ao passar o ponteiro", L"dock_rotulos", L"1"), ind,
@@ -1932,6 +1932,7 @@ Page PersonalizarDock() {
     p.groups.push_back(Plain(Buttons({ { L"Restaurar o Padrão", [] {
         for (auto k : { L"dock_espaco", L"dock_margem", L"dock_folga", L"dock_raio", L"dock_opacidade" }) SetSetting(k, L"");
         for (auto k : { L"launchpad_escala", L"launchpad_pos_x", L"launchpad_pos_y" }) SetSetting(k, L"");
+        SetSetting(L"launchpad_icones", L"");
         SetSetting(L"dock_cor", L"auto"); SetSetting(L"dock_indicador", L"ponto");
         for (auto k : { L"dock_launchpad", L"dock_separador", L"dock_separar_abertos", L"dock_rotulos" }) SetSetting(k, L"1");
         Rebuild();
@@ -2235,6 +2236,26 @@ void AddPhoto() {
     Rebuild();
 }
 
+void ChooseVideoWallpaper() {
+    IFileOpenDialog* d = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&d)))) return;
+    COMDLG_FILTERSPEC spec[] = { { Tr(L"Vídeos"), L"*.mp4;*.m4v;*.mov;*.wmv" } };
+    d->SetFileTypes(1, spec);
+    if (SUCCEEDED(d->Show(Window()))) {
+        IShellItem* it = nullptr;
+        if (SUCCEEDED(d->GetResult(&it))) {
+            PWSTR path = nullptr;
+            if (SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                SetSetting(L"wallpaper_video", path);
+                CoTaskMemFree(path);
+            }
+            it->Release();
+        }
+    }
+    d->Release();
+    Rebuild();
+}
+
 Page Fundo() {
     Page p;
     std::wstring cur = sys::Wallpaper();
@@ -2288,8 +2309,14 @@ Page Fundo() {
         else if (in(b2)) AddPhoto();
     };
     p.groups.push_back(Plain(head));
-    p.groups.push_back(G({ Note(L"Papéis de parede animados, como os do Lively Wallpaper, são detectados automaticamente. Instale e ative o wallpaper no próprio aplicativo; o WacOS mantém a animação atrás dos ícones da Mesa.") },
-                         L"Papéis de Parede Animados"));
+    std::wstring video = Setting(L"wallpaper_video", L"");
+    p.groups.push_back(G({
+        Value(L"Vídeo selecionado", [video] { return video.empty() ? Tr(L"Nenhum") : PathFindFileNameW(video.c_str()); }),
+        Button(L"Usar Vídeo como Papel de Parede", L"Escolher Vídeo…", ChooseVideoWallpaper,
+               L"O vídeo será reproduzido diretamente pelo WacOS, atrás dos ícones da Mesa."),
+        Button(L"Desativar Papel de Parede em Vídeo", L"Desativar", [] { SetSetting(L"wallpaper_video", L""); Rebuild(); }),
+        Note(L"Vídeos locais são reproduzidos pelo WacOS; apps como Lively continuam disponíveis quando nenhum vídeo está selecionado.")
+    }, L"Papéis de Parede Animados"));
     // seções como no Ajustes do macOS 26: Papéis de Parede Dinâmicos (um por versão do sistema, do mais novo
     // ao mais antigo; "Mostrar Todas" abre todos), Suas Fotos (com "Adicionar Foto…" primeiro), os Aerials por
     // categoria (Paisagem, Cidades, Debaixo d'Água, Terra) e Mac. Os do sistema ficam em

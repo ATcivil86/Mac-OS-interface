@@ -278,9 +278,10 @@ chaves que faltam em cada idioma (texto novo: pôr no en e, se der, nos outros).
   Win+L depende da política `DisableLockWorkstation`; se ela não puder ser ajustada, o Windows pode mostrar sua tela.
 - **Spotlight e Launchpad**: aparência do Spotlight selecionável independentemente do tema global (Seguir o Tema,
   Sequoia, Tahoe ou Golden Gate); tamanho e posição são ajustáveis em Ajustes. No Tahoe/Golden Gate, o Launchpad
-  abre como o modo Aplicativos do Spotlight.
-- **Papéis de parede animados**: a Mesa detecta automaticamente apps como o Lively Wallpaper e mantém o vídeo
-  atrás dos ícones da Mesa e do Liquid Glass.
+  abre como o modo Aplicativos do Spotlight; o tamanho dos ícones também é configurável em Personalizar o Dock.
+- **Papéis de parede animados**: escolha vídeos locais em Ajustes > Imagem de Fundo para reprodução nativa por
+  Media Foundation, atrás dos ícones da Mesa. Apps como o Lively Wallpaper continuam sendo detectados quando
+  nenhum vídeo interno está selecionado.
 - **Atualizações**: travadas no 25H2 (`tools/travar-atualizacoes.ps1`, backup `docs/backup-atualizacoes.json`).
 
 ---

@@ -44,6 +44,7 @@ enum SpotlightStyle { SP_THEME, SP_SEQUOIA, SP_TAHOE, SP_GOLDEN };
 SpotlightStyle g_spotStyle = SP_THEME;
 bool SpotGolden() { return g_spotStyle == SP_GOLDEN || (g_spotStyle == SP_THEME && liquid::Golden()); }
 bool SpotLiquid() { return g_spotStyle == SP_TAHOE || SpotGolden() || (g_spotStyle == SP_THEME && liquid::On()); }
+bool SpotTahoe() { return SpotLiquid() && !SpotGolden(); }
 bool SpotLeopard() { return g_spotStyle == SP_THEME && liquid::Leopard(); }
 // macOS 27 Golden Gate (capturas 2x do 512 Pixels: Spotlight-Search-v2, Spotlight-Actions, Apps): a barra é uma
 // cápsula escura e esfumada de 520 × 85 e os resultados vêm num painel de vidro separado, 11 abaixo, com cantos de 30;
@@ -69,6 +70,10 @@ void Metricas() {
         CARD_H = 63.5f;
         GG_GAP = 11;
     }
+    float iconScale = (float)std::clamp(_wtof(shell::Setting(L"launchpad_icones", L"1").c_str()), 0.6, 1.0);
+    APP_ICON = 77.f * iconScale;
+    APP_ICON_TOP = 1.f + (77.f - APP_ICON) / 2;
+    APP_NAME_TOP = 76.f;
     if (SpotLeopard()) {  // Leopard: o menu do Spotlight do 10.5, preso na barra de menus à direita
         W = 380; FIELD_H = 34; CARD_H = 20;
     }
@@ -1442,7 +1447,8 @@ float Layout() {
             continue;
         }
         if (inTiles) { y += TILE + TILE_GAP; inTiles = false; }
-        float h = row.type == R_MODE ? 47.f : row.type == R_HEAD ? HEAD_H : row.type == R_CARD ? CARD_H : SpotGolden() ? CARD_H : ROW_H;
+        float h = row.type == R_MODE ? 47.f : row.type == R_HEAD ? HEAD_H :
+                  row.type == R_CARD ? (SpotTahoe() ? 82.f : CARD_H) : SpotGolden() ? CARD_H : SpotTahoe() ? 72.f : ROW_H;
         row.r = D2D1::RectF(PAD, y, W - PAD, y + h);
         y += h + (row.type == R_CARD ? 4 : 0);
     }
@@ -2107,19 +2113,28 @@ void Paint() {
                 dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), 13.5f, 13.5f), br, 1);
                 }
             }
-            if (gg && !card) {  // macOS 27: ícone de 36 a 30 da borda, nome de 17 a 80 e o tipo · lugar em cinza de 15 embaixo
+            if ((gg && !card) || SpotTahoe()) {
+                // Tahoe: resultados em duas linhas, com ícones maiores e o tipo abaixo do nome.
                 static IDWriteTextFormat* tfT = ui::Format(17, DWRITE_FONT_WEIGHT_NORMAL);
                 static IDWriteTextFormat* tfS = ui::Format(15, DWRITE_FONT_WEIGHT_NORMAL);
                 float cy2 = (r.top + r.bottom) / 2;
-                DrawIcon(dc, br, res, D2D1::RectF(r.left + 18, cy2 - 18, r.left + 54, cy2 + 18), p);
+                float icon = SpotTahoe() ? (card ? 52.f : 46.f) : 36.f;
+                float iconX = SpotTahoe() ? r.left + 22 : r.left + 18;
+                float textX = SpotTahoe() ? r.left + 88 : r.left + 68;
+                DrawIcon(dc, br, res, D2D1::RectF(iconX, cy2 - icon / 2, iconX + icon, cy2 + icon / 2), p);
                 std::wstring name = res.kind == K_CALC ? res.detail + L" = " + res.name : res.name;
-                NameText(dc, name, tfT, D2D1::RectF(r.left + 68, r.top + 11, r.right - 14, r.top + 33), br, p.text);
-                const wchar_t* kindName = res.kind == K_APP ? L"Aplicativo" : res.kind == K_FOLDER ? L"Pasta" : res.kind == K_DOC ? L"Documento" :
-                                          res.kind == K_IMAGE ? L"Imagem" : res.kind == K_WEB ? L"Pesquisar na Web" : nullptr;
+                float nameY = SpotTahoe() ? cy2 - 17 : r.top + 11;
+                NameText(dc, name, tfT, D2D1::RectF(textX, nameY, r.right - 16, nameY + 22), br, p.text);
+                const wchar_t* kindName = res.kind == K_APP ? L"Aplicativo" : res.kind == K_SETTING ? L"Ajustes do Sistema" :
+                                          res.kind == K_FOLDER ? L"Pasta" : res.kind == K_DOC ? L"Documento" :
+                                          res.kind == K_IMAGE ? L"Imagem" : res.kind == K_MEDIA ? L"Músicas e Filmes" :
+                                          res.kind == K_OTHER ? L"Arquivo" : res.kind == K_CALC ? L"Calculadora" :
+                                          res.kind == K_WEB ? L"Pesquisar na Web" : res.kind == K_AI ? L"Perguntar à Siri" : nullptr;
                 std::wstring acc = Accessory(res), sub = kindName ? Tr(kindName) : L"";
                 if (res.kind == K_WEB) acc.clear();
+                if (res.kind == K_SETTING && acc == sub) acc.clear();
                 if (!acc.empty()) sub += (sub.empty() ? L"" : L" · ") + acc;
-                if (!sub.empty()) Text(dc, sub, tfS, D2D1::RectF(r.left + 68, r.top + 33, r.right - 14, r.top + 53), br, p.text2);
+                if (!sub.empty()) Text(dc, sub, tfS, D2D1::RectF(textX, nameY + 23, r.right - 16, nameY + 44), br, p.text2);
                 continue;
             }
             float ic = card ? (SpotLiquid() ? 38.f : 40.f) : 24.f, cy = (r.top + r.bottom) / 2;
