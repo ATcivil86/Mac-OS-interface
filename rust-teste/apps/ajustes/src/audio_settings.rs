@@ -684,7 +684,7 @@ pub(super) fn open_device(device: &sys::AudioDev, output: bool) {
 }
 
 fn device_page(original: &sys::AudioDev, output: bool) -> Page {
-    let current = sys::all_audio_devices(output)
+    let current = sys::listed_audio_devices(output)
         .into_iter()
         .find(|device| device.id == original.id);
     let device = current.as_ref().unwrap_or(original);
@@ -782,7 +782,7 @@ pub(super) fn devices() -> Page {
     let groups = [true, false]
         .into_iter()
         .map(|output| {
-            let mut devices = sys::all_audio_devices(output);
+            let mut devices = sys::listed_audio_devices(output);
             devices.sort_by_key(|device| {
                 (
                     !device.is_default,

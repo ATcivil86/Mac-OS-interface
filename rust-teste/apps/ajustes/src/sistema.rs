@@ -140,8 +140,10 @@ pub struct AudioDev {
 pub fn audio_devices(output: bool) -> Vec<AudioDev> {
     enum_audio_devices(output, DEVICE_STATE_ACTIVE)
 }
-pub fn all_audio_devices(output: bool) -> Vec<AudioDev> {
-    enum_audio_devices(output, DEVICE_STATE(DEVICE_STATEMASK_ALL))
+pub fn listed_audio_devices(output: bool) -> Vec<AudioDev> {
+    // Keep devices explicitly disabled in Sound settings, but leave disconnected
+    // ports and devices no longer present out of the list.
+    enum_audio_devices(output, DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_DISABLED.0))
 }
 fn enum_audio_devices(output: bool, states: DEVICE_STATE) -> Vec<AudioDev> {
     let mut r = Vec::new();
