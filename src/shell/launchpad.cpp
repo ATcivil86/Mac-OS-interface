@@ -76,6 +76,8 @@ void StyleCheck() {
     for (auto& a : g_all) if (a.bmp) { a.bmp->Release(); a.bmp = nullptr; }
 }
 int g_page = 0, g_press = -1;
+int g_pageWheelX, g_pageWheelY;
+ULONGLONG g_pageWheelAt;
 bool g_desceu;  // issue #313: o botão desceu nesta janela (senão o clique só a ativou e o soltar abre o app)
 std::wstring g_query;
 double g_openedAt, g_closingAt;  // ms de anim::Now (relógio de alta precisão)
@@ -1034,9 +1036,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_CONTEXTMENU: return 0;
+    case WM_MOUSEHWHEEL:
     case WM_MOUSEWHEEL: {
         int d = GET_WHEEL_DELTA_WPARAM(w);
         if (liquid::On()) {
+            if (m == WM_MOUSEHWHEEL) return 0;
             Geo g = Layout();
             auto P = ApPanel(g);
             float view = P.bottom - 8 - (P.top + AP_HEAD + 1);
@@ -1044,7 +1048,17 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             Paint();
             return 0;
         }
-        GoPage(g_page + (d < 0 ? 1 : -1));
+        const auto now = GetTickCount64();
+        if (now - g_pageWheelAt > 250) g_pageWheelX = g_pageWheelY = 0;
+        g_pageWheelAt = now;
+        const bool horizontal = m == WM_MOUSEHWHEEL;
+        int& delta = horizontal ? g_pageWheelX : g_pageWheelY;
+        delta += horizontal ? d : -d;
+        if (std::abs(delta) < WHEEL_DELTA) return 0;
+        const int direction = delta > 0 ? 1 : -1;
+        delta %= WHEEL_DELTA;
+        (horizontal ? g_pageWheelY : g_pageWheelX) = 0;
+        GoPage(g_page + direction);
         Paint();
         return 0;
     }
@@ -1130,6 +1144,7 @@ void launchpad::Toggle() {
     } else BuildBackdrop(r.right - r.left, r.bottom - r.top);
     g_query.clear();
     g_page = 0;
+    g_pageWheelX = g_pageWheelY = 0;
     Settle();
     g_jiggle = false;
     g_cat = 0;
