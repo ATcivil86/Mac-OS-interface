@@ -18,7 +18,7 @@ use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
 use comum::windows::Win32::Graphics::Gdi::*;
-use comum::windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime, GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use comum::windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime, GetSystemPowerStatus, GlobalMemoryStatusEx, MEMORYSTATUSEX, SYSTEM_POWER_STATUS};
 use comum::windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use comum::windows::Win32::System::Time::*;
 use comum::windows::Win32::UI::Accessibility::*;
@@ -985,7 +985,7 @@ unsafe fn paint_digital(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f3
     } else {
         format!("{:02}:{:02}", lt.wHour, lt.wMinute)
     };
-    let tamanho: f32 = shell::setting("widget.relogio_digital.tamanho", "40").parse().unwrap_or(40.0).clamp(16.0f32, 96.0f32);
+    let tamanho: f32 = shell::setting("widget.relogio_digital.tamanho", "40").parse().unwrap_or(40.0f32).clamp(16.0f32, 96.0f32);
     let peso = match shell::setting("widget.relogio_digital.peso", "normal").as_str() {
         "leve" => DWRITE_FONT_WEIGHT_LIGHT,
         "negrito" => DWRITE_FONT_WEIGHT_BOLD,
@@ -995,13 +995,13 @@ unsafe fn paint_digital(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f3
     let tf = ui::fmt(tamanho, peso);
     let r = rf(0.0, 0.0, w_, h);
     br.SetColor(&tom);
-    let _ = dc.DrawText(wz(&texto), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    let _ = dc.DrawText(&wz(&texto), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     if shell::setting("widget.relogio_digital.data", "1") == "1" {
         let meses = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
         let ds = format!("{}, {:02} de {}", dias_semana(lt.wDayOfWeek), lt.wDay, meses[(lt.wMonth-1) as usize]);
         let tf2 = ui::fmt(tamanho * 0.35, DWRITE_FONT_WEIGHT_MEDIUM);
         br.SetColor(&c(tom.r, tom.g, tom.b, if dark { 0.75 } else { 0.60 }));
-        let _ = dc.DrawText(wz(&ds), &tf2, &rf(0.0, h - tamanho * 0.45, w_, h), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        let _ = dc.DrawText(&wz(&ds), &tf2, &rf(0.0, h - tamanho * 0.45, w_, h), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 fn dias_semana(d: u16) -> &'static str {
@@ -1018,7 +1018,7 @@ unsafe fn paint_battery(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f3
     let rotulo = if !pct { tr("Sem bateria").into() } else if carregando { format!("{}% (carregando)", nivel) } else { format!("{}%", nivel) };
     let tf = ui::fmt(16.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     let r = rf(8.0, 0.0, w_ - 8.0, h);
-    let _ = dc.DrawText(wz(&rotulo), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    let _ = dc.DrawText(&wz(&rotulo), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     if pct {
         let yy = h - 10.0;
         let bw = (w_ - 16.0) * (nivel.clamp(0.0,1.0));
@@ -1037,7 +1037,7 @@ unsafe fn paint_memory(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f32
     br.SetColor(&c(1.0,1.0,1.0,0.9));
     let tf = ui::fmt(16.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     let r = rf(8.0, 0.0, w_ - 8.0, h);
-    let _ = dc.DrawText(wz(&rotulo), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    let _ = dc.DrawText(&wz(&rotulo), &tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     let yy = h - 10.0;
     let bw = (w_ - 16.0) * nivel;
     br.SetColor(&c(1.0,1.0,1.0,0.15));
@@ -1053,8 +1053,8 @@ unsafe fn paint_notes(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f32,
     if let Ok(rd) = std::fs::read_dir(&dir) {
         let mut arqs: Vec<_> = rd.flatten().filter(|e| e.path().extension().map_or(false, |x| x=="nota")).collect();
         arqs.sort_by(|a, b| {
-            let ma = a.metadata().and_then(|m| m.modified()).unwrap_or_default();
-            let mb = b.metadata().and_then(|m| m.modified()).unwrap_or_default();
+            let ma = a.metadata().and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            let mb = b.metadata().and_then(|m| m.modified()).unwrap_or(std::time::SystemTime::UNIX_EPOCH);
             mb.cmp(&ma)
         });
         if let Some(p) = arqs.first() {
@@ -1070,7 +1070,7 @@ unsafe fn paint_notes(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f32,
     let tom = if dark { WHITE } else { c(0.0,0.0,0.0,0.85) };
     br.SetColor(&tom);
     let tf = ui::fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL);
-    let _ = dc.DrawText(wz(&txt), &tf, &rf(8.0, 6.0, w_-8.0, h-6.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    let _ = dc.DrawText(&wz(&txt), &tf, &rf(8.0, 6.0, w_-8.0, h-6.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 
 /// (re)pintura dos widgets: o relógio digital repinta sempre; bateria, memória e notas a cada 5 ticks.
@@ -1530,7 +1530,7 @@ fn click(i: usize) {
         Kind::Battery => "ms-settings:batterysaver".into(),
         Kind::Memory => "resmon.exe".into(),
         Kind::Notes => {
-            let app = format!("{}\{}", shell::dir(), comum::nomes::EXE_NOTES);
+            let app = format!("{}\\{}", shell::dir(), comum::nomes::EXE_NOTES);
             if std::path::Path::new(&app).exists() {
                 shell::abrir(Some("open"), &app, "", &shell::dir(), SW_SHOWNORMAL);
                 return;

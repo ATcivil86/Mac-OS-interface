@@ -875,8 +875,8 @@ fn decode_video_loop(path: &str) {
         unsafe {
             let mut sample: Option<IMFSample> = None;
             let mut flags: u32 = 0;
-            let mut ts: i64 = 0;
-            if reader.ReadSample((MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32).into(), 0, Some(&mut flags), Some(&mut ts), None, Some(&mut sample)).is_err() {
+            let mut ts: u32 = 0;
+            if reader.ReadSample((MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32).into(), 0, Some(&mut flags as *mut u32), Some(&mut ts as *mut u32), None, Some(&mut sample as *mut Option<IMFSample>)).is_err() {
                 break;
             }
             if (flags as i32) & MF_SOURCE_READERF_ENDOFSTREAM.0 != 0 {
