@@ -1,4 +1,4 @@
-﻿// Shell no estilo do macOS Sequoia: barra de menus (topo), Dock (embaixo) e bandeja.
+// Shell no estilo do macOS Sequoia: barra de menus (topo), Dock (embaixo) e bandeja.
 // Ver docs/dock-e-barra-de-menus.md e docs/estudo-bandeja.md.
 #pragma once
 #include "../comum/nomes.h"
@@ -762,6 +762,7 @@ std::wstring PastaDoApp(const std::wstring& alvo);
 RECT WorkAreaFor(HMONITOR mon);  // a área de trabalho que o Shell reserva (barra de menus em cima, Dock embaixo), px
 bool NaoIncomodar(HMONITOR mon);  // app em tela cheia nesse monitor (nullptr = qualquer um) ou Windows em "não incomodar"
 void Sound(const wchar_t* name);
+void SiriSound(const wchar_t* name, const wchar_t* fallback = nullptr);  // toca sons\siri\<name>.wav (ou sons\mac\<fallback>.wav) se siri_sons=1
 bool OpenCalculator(const std::wstring& target);  // alvo é a Calculadora do Windows: abre a nossa (Calculadora.exe)
 void OpenForceQuit(bool memory);  // Forçar Encerrar (Ctrl+Alt+Esc, menu da Apple); memory = "ficou sem memória"
 void OpenMonitor();  // Monitor de Atividade (Ctrl+Shift+Esc, menu da Apple)  // toca sons\mac\<name>.wav (sons do Mac), sem esperar

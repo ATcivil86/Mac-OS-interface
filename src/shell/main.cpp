@@ -1,4 +1,4 @@
-﻿// Shell.exe: barra de menus + Dock + bandeja no estilo do macOS Sequoia, por cima do Explorador.
+// Shell.exe: barra de menus + Dock + bandeja no estilo do macOS Sequoia, por cima do Explorador.
 // Enquanto roda, esconde a barra de tarefas do Windows e ajusta a área de trabalho; ao sair
 // (menu do logo → Sair do Shell, Ctrl+Alt+Shift+F12, ou erro), devolve tudo como estava.
 #include "shell.h"
@@ -622,6 +622,19 @@ bool shell::PastaProtegida(const std::wstring& path0) {
 void shell::Sound(const wchar_t* name) {
     std::wstring root = shell::dir.substr(0, shell::dir.find_last_of(L'\\'));  // a pasta do projeto (bin fica dentro dela)
     PlaySoundW((root + L"\\sons\\mac\\" + name + L".wav").c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+}
+
+void shell::SiriSound(const wchar_t* name, const wchar_t* fallback) {
+    if (Setting(L"siri_sons", L"0") != L"1") return;
+    std::wstring root = shell::dir.substr(0, shell::dir.find_last_of(L'\\'));
+    std::wstring path = root + L"\\sons\\siri\\" + name + L".wav";
+    std::wstring fb = (fallback && *fallback) ? (root + L"\\sons\\mac\\" + fallback + L".wav") : std::wstring();
+    std::thread([path = std::move(path), fb = std::move(fb)] {
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES)
+            PlaySoundW(path.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+        else if (!fb.empty())
+            PlaySoundW(fb.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    }).detach();
 }
 
 void shell::OpenSettings(const std::wstring& page) {

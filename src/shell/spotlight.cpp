@@ -2392,6 +2392,7 @@ void Open(int row, bool reveal) {
     // permissão o Windows negava e a frente ia para outro app. Com o Spotlight ainda na frente, qualquer processo pode.
     AllowSetForegroundWindow(ASFW_ANY);
     Close();
+    if (r.kind != K_AI) shell::SiriSound(L"spotlight_enter", L"Pop");
     apps::EsperaAbrir();  // o app aberto fica na frente quando o Spotlight some (issue #268)
     switch (r.kind) {
     case K_APP: {
@@ -3149,6 +3150,7 @@ static void OpenWith(int mode) {
     }
     g_regrabs = 0;
     ShowWindow(g_wnd, SW_SHOW);
+    if (!wasVisible) shell::SiriSound(L"spotlight_open", L"Tink");
     Grab(g_wnd);
     g_caretOn = true;
     SetTimer(g_wnd, T_CARET, 530, nullptr);

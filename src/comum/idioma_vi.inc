@@ -2054,3 +2054,5 @@
 { L"Aplica um filtro monocromático aos ícones originais na barra de menus. O estilo Minimal usa ícones macOS integrados apenas para aplicativos compatíveis.", L"Áp dụng bộ lọc đơn sắc cho biểu tượng ứng dụng gốc trên thanh menu. Kiểu Tối giản chỉ dùng biểu tượng kiểu macOS tích hợp cho các ứng dụng được hỗ trợ." },
 { L"Armazenamento na Nuvem", L"Lưu trữ đám mây" },
 { L"Locais Remotos", L"Vị trí từ xa" },
+{ L"Sons da Siri e do Spotlight", L"Âm thanh cho Siri và Spotlight" },
+{ L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Phát hiệu ứng âm thanh khi mở hoặc sử dụng Siri và Spotlight (dùng tệp sons\\siri\\*.wav nếu có)." },

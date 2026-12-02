@@ -624,6 +624,7 @@ void Esconde() {
 
 void Fecha() {
     if (!g_open) return;
+    if (!g_teste) shell::SiriSound(L"siri_close");
     voz::Parar();
     g_open = false; g_busy = false;
     g_num++;  // a resposta que ainda vem é descartada
@@ -833,6 +834,7 @@ void siri::Abrir(bool teste) {  // o ícone da barra: o painel com o campo para 
     g_num++;
     g_cursorOn = true;
     MostraPainel(teste);
+    if (!teste) shell::SiriSound(L"siri_open", L"Glass");
     SetTimer(g_wnd, T_CURSOR, 530, nullptr);
 }
 
@@ -840,6 +842,7 @@ bool siri::Aberta() { return g_open; }
 
 void siri::Perguntar(const std::wstring& q, bool teste) {
     if (q.empty() || !Ready()) return;
+    const bool estavaAberta = g_open && IsWindowVisible(g_wnd);
     g_teste = teste;
     if (voz::Ouvindo()) voz::Parar();
     g_entrada = false; g_texto.clear();
@@ -848,6 +851,10 @@ void siri::Perguntar(const std::wstring& q, bool teste) {
     g_answerAt = 0;
     int num = ++g_num;
     MostraPainel(teste);
+    if (!teste) {
+        if (estavaAberta) shell::SiriSound(L"siri_send", L"Pop");
+        else shell::SiriSound(L"siri_open", L"Glass");
+    }
     SetTimer(g_wnd, T_PONTOS, 420, nullptr);
     HWND to = g_wnd;
     std::thread([q, num, to] {

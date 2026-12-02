@@ -1,4 +1,4 @@
-﻿// As páginas do Ajustes do Sistema, na ordem e com os nomes do macOS Sequoia (pt-BR). Cada uma
+// As páginas do Ajustes do Sistema, na ordem e com os nomes do macOS Sequoia (pt-BR). Cada uma
 // mostra e muda o equivalente do Windows; o que não tem como ser feito aqui abre a página do Windows.
 #include "ajustes.h"
 #include "../comum/fonte_cjk.h" // a reserva para coreano, japonês e chinês
@@ -1681,6 +1681,9 @@ Page Inteligencia() {
             } else nota = std::wstring(Tr(L"Roda no próprio PC: as perguntas não saem dele. Abra o app antes de perguntar.")) + L" " + pv.site;
         }
     }
+    rows.push_back(Toggle(L"Sons da Siri e do Spotlight", [] { return Setting(L"siri_sons", L"0") == L"1"; },
+                          [](bool v) { SetSetting(L"siri_sons", v ? L"1" : L"0"); },
+                          L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes)."));
     p.groups.push_back(G(rows, L"Siri", nota));
     {   // issue #38: instruções personalizadas (o que a Siri sabe sobre você e como responder), num .txt editável
         std::wstring ins = siri::Instrucoes();
