@@ -960,8 +960,9 @@ pub fn save_png(path: &str, w_: u32, h: u32, pbgra: &[u8]) -> bool {
 fn save_custom_icon(name: &str, exe: &str, src: &str) -> bool {
     let ext = src.to_lowercase();
     let icon = [".ico", ".exe", ".dll", ".lnk"].iter().any(|e| ext.ends_with(e));
-    let mut img = if icon { ui::shell_image(src, 256, true) } else { ui::load_photo(src, 512) };
-    if img.is_none() && !icon {
+    let icns = ext.ends_with(".icns"); // ícone do macOS: o maior PNG de dentro (icns.rs)
+    let mut img = if icns { crate::icns::load(src, 512) } else if icon { ui::shell_image(src, 256, true) } else { ui::load_photo(src, 512) };
+    if img.is_none() && !icon && !icns {
         img = ui::shell_image(src, 256, true);
     }
     let Some(mut img) = img.filter(|i| i.w > 0 && i.h > 0 && i.px.len() >= (i.w * i.h * 4) as usize) else {
@@ -1065,7 +1066,7 @@ pub fn choose_icon(name: &str, exe: &str) {
             let res = res.to_string_lossy().into_owned();
             let start = crate::menubar::known_folder(&FOLDERID_Pictures);
             let q = |s: &str| format!("\"{s}\"");
-            let tipos = format!("{}|*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic||{}|*.ico;*.exe;*.dll", tr("Imagens"), tr("Ícones e programas"));
+            let tipos = format!("{}|*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.icns||{}|*.icns;*.ico;*.exe;*.dll", tr("Imagens"), tr("Ícones e programas"));
             let cmd = format!("{} {} --escolher abrir --tipos {} --tipo 0 --ok {} --resultado {}", q(&finder), q(&start), q(&tipos), q(&tr("Escolher")), q(&res));
             if let Ok(mut ch) = std::process::Command::new(&finder).raw_arg(cmd.splitn(2, ' ').nth(1).unwrap_or("")).spawn() {
                 let _ = AllowSetForegroundWindow(ch.id());
@@ -1088,7 +1089,7 @@ pub fn choose_icon(name: &str, exe: &str) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         if let Ok(dlg) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER) {
             let (imgs, icos) = (wz(&tr("Imagens")), wz(&tr("Ícones e programas")));
-            let f = [COMDLG_FILTERSPEC { pszName: pc(&imgs), pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic") }, COMDLG_FILTERSPEC { pszName: pc(&icos), pszSpec: w!("*.ico;*.exe;*.dll") }];
+            let f = [COMDLG_FILTERSPEC { pszName: pc(&imgs), pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.icns") }, COMDLG_FILTERSPEC { pszName: pc(&icos), pszSpec: w!("*.icns;*.ico;*.exe;*.dll") }];
             let _ = dlg.SetFileTypes(&f);
             let t = wz(&tr("Escolha o novo ícone de “%ls”").replace("%ls", &name));
             let _ = dlg.SetTitle(pc(&t));
