@@ -897,7 +897,7 @@ fn device_page(original: &sys::AudioDev, output: bool, failed: &Rc<Cell<bool>>) 
     if let Some(endpoint) = &endpoint {
         if let Some(format) = DeviceFormat::read(endpoint) {
             let choices = if active {
-                format.choices(endpoint)
+                format.choices(endpoint, output)
             } else {
                 vec![format]
             };
@@ -905,7 +905,7 @@ fn device_page(original: &sys::AudioDev, output: bool, failed: &Rc<Cell<bool>>) 
                 let descriptions = choices.iter().map(DeviceFormat::description).collect();
                 let index = choices
                     .iter()
-                    .position(|choice| choice.rate() == format.rate())
+                    .position(|choice| choice.key() == format.key())
                     .unwrap_or_default();
                 let id = device.id.clone();
                 let endpoint = endpoint.clone();
@@ -916,7 +916,7 @@ fn device_page(original: &sys::AudioDev, output: bool, failed: &Rc<Cell<bool>>) 
                     move || index as i32,
                     move |index| {
                         if let Some(choice) = choices.get(index as usize) {
-                            if choice.rate() != format.rate() {
+                            if choice.key() != format.key() {
                                 discard_meter(&id);
                                 failed.set(!choice.apply(&id, &endpoint));
                             }
@@ -972,6 +972,10 @@ fn device_page(original: &sys::AudioDev, output: bool, failed: &Rc<Cell<bool>>) 
                 "",
                 "",
             );
+            if output {
+                level.min_glyph = g1(0xE993);
+                level.max_glyph = g1(0xE995);
+            }
             let read = volume.clone();
             level.value = Some(Rc::new(move || {
                 percent(unsafe { read.GetMasterVolumeLevelScalar().unwrap_or_default() })
