@@ -563,6 +563,8 @@ void AbreWin(const std::wstring& target) {
     std::vector<BYTE> bytes;
     { std::lock_guard<std::mutex> l(g_mu); if (auto it = g_winId.find(target); it != g_winId.end()) bytes = it->second; }
     std::thread([t = target.substr(wcslen(WIN_PREFIXO)), bytes = std::move(bytes)] {
+        // páginas do Ajustes do Windows: com o Explorador pronto (ele volta escondido) e tentando de novo em silêncio
+        if (bytes.empty() && !_wcsnicmp(t.c_str(), L"ms-settings:", 12) && t.find(L'|') == std::wstring::npos) { mesa::AbrirAjusteWindows(t); return; }
         HRESULT ci = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
         SHELLEXECUTEINFOW se{ sizeof(se) };
         se.fMask = SEE_MASK_NOASYNC;

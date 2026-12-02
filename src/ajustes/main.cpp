@@ -266,6 +266,17 @@ D2D1_COLOR_F aj::Accent() {
 
 void aj::OpenUri(const std::wstring& uri) {
     if (uri.rfind(L"ms-settings:", 0) == 0) {
+        // com o Shell aberto, ele abre: no modo sem Explorador o Ajustes do Windows só abre depois que o Shell
+        // traz o Explorador escondido (sozinho, o ativador dava 0x80040900 ou ficava esperando para sempre)
+        HWND sh = FindWindowExW(HWND_MESSAGE, nullptr, L"ShellMensagens", nullptr);
+        if (!sh) sh = FindWindowW(L"ShellMensagens", nullptr);
+        if (sh) {
+            DWORD shPid = 0; GetWindowThreadProcessId(sh, &shPid);
+            AllowSetForegroundWindow(shPid);
+            COPYDATASTRUCT cd{ 0x5453534D /*'MSST'*/, (DWORD)((uri.size() + 1) * sizeof(wchar_t)), (void*)uri.c_str() };
+            DWORD_PTR r = 0;
+            if (SendMessageTimeoutW(sh, WM_COPYDATA, (WPARAM)g_hwnd, (LPARAM)&cd, SMTO_ABORTIFHUNG, 1000, &r) && r) return;
+        }
         IApplicationActivationManager* am = nullptr;
         IShellItem* it = nullptr;
         IShellItemArray* arr = nullptr;
