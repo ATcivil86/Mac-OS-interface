@@ -775,27 +775,53 @@ void CALLBACK OnMinimize(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG, DWORD,
 
 }  // namespace
 
+// O valor salvo do usuário. O que está em vigor pode ser o que um Shell fechado à força (ou que caiu) deixou:
+// a animação do Windows ficava desligada até sair da conta, mesmo com o gênio desligado (#449).
+static int MinAnimateSalvo() {
+    wchar_t b[8] = {}; DWORD n = sizeof(b);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Desktop\\WindowMetrics", L"MinAnimate", RRF_RT_REG_SZ, nullptr, b, &n) != ERROR_SUCCESS) return -1;
+    return _wtoi(b) ? 1 : 0;
+}
+
+static bool g_ligado;  // o gênio liga e desliga pelo Ajustes na hora, sem reiniciar o Shell (#404, #448)
+
 void genio::Create(HINSTANCE hi) {
-    if (shell::Setting(L"genio", L"1") != L"1") return;
-    WNDCLASSW wc{}; wc.lpfnWndProc = Proc; wc.hInstance = hi; wc.lpszClassName = L"ShellGenio";
-    RegisterClassW(&wc);
-    g_ov = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, hi, nullptr);
-    if (!g_ov) return;
-    apps::ours.push_back(g_ov);
+    if (g_ligado) return;
+    int salvo = MinAnimateSalvo();
+    if (shell::Setting(L"genio", L"1") != L"1") {
+        ANIMATIONINFO ai{ sizeof(ai) };
+        if (salvo == 1 && SystemParametersInfoW(SPI_GETANIMATION, sizeof(ai), &ai, 0) && !ai.iMinAnimate) {
+            ai.iMinAnimate = TRUE;
+            SystemParametersInfoW(SPI_SETANIMATION, sizeof(ai), &ai, 0);
+            Log(L"gênio: desligado; a animação de minimizar do Windows tinha ficado desligada e voltou");
+        }
+        return;
+    }
+    if (!g_ov) {  // ligado de novo pelo Ajustes: a mesma janela
+        WNDCLASSW wc{}; wc.lpfnWndProc = Proc; wc.hInstance = hi; wc.lpszClassName = L"ShellGenio";
+        RegisterClassW(&wc);
+        g_ov = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT, wc.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, hi, nullptr);
+        if (!g_ov) return;
+        apps::ours.push_back(g_ov);
+    }
     // a animação de minimizar do Windows sai de cena enquanto o Shell roda (só nesta sessão, sem gravar).
     // (Tentei manter ligada e cobrir a tela com uma cópia viva dela: apps Chromium/Electron param de
     // desenhar quando se acham cobertos e a cópia ficava preta. Descartado.)
     ANIMATIONINFO ai{ sizeof(ai) };
     if (SystemParametersInfoW(SPI_GETANIMATION, sizeof(ai), &ai, 0)) {
-        g_prevAnim = ai.iMinAnimate;
-        if (ai.iMinAnimate) { ai.iMinAnimate = FALSE; SystemParametersInfoW(SPI_SETANIMATION, sizeof(ai), &ai, 0); g_changedAnim = true; }
+        g_prevAnim = salvo >= 0 ? salvo : ai.iMinAnimate;
+        if (ai.iMinAnimate) { ai.iMinAnimate = FALSE; SystemParametersInfoW(SPI_SETANIMATION, sizeof(ai), &ai, 0); }
+        g_changedAnim = g_prevAnim != 0;  // ao sair devolve a do usuário, mesmo que já estivesse desligada por um Shell anterior
     }
-    if (shell::Setting(L"genio_motor", L"composicao") == L"composicao") comp::Init(hi);
+    static bool compIniciado;
+    if (!compIniciado && shell::Setting(L"genio_motor", L"composicao") == L"composicao") { comp::Init(hi); compIniciado = true; }
+    g_ligado = true;
     g_hook = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, nullptr, OnMinimize, 0, 0, WINEVENT_OUTOFCONTEXT | shell::SemProprio());
     Log(L"gênio: ligado (animação do Windows %ls)", g_changedAnim ? L"desligada nesta sessão" : L"já estava desligada");
 }
 
 void genio::Stop() {
+    g_ligado = false;
     if (g_hook) { UnhookWinEvent(g_hook); g_hook = nullptr; }
     if (g_running) { if (comp::g_active) comp::FinishComp(); else Finish(); }
     if (g_changedAnim) {  // devolve a animação do Windows
@@ -811,7 +837,7 @@ void genio::Pause(DWORD ms) { g_pauseUntil = GetTickCount() + ms; }
 // HSHELL_GETMINRECT: o Windows vai minimizar `h` (ela ainda está na tela). Começa o gênio agora e responde
 // com o lugar no Dock. false: não é uma janela nossa de animar (ou é a volta de uma restauração).
 bool genio::OnMinRect(HWND h, RECT* out) {
-    if (!g_ov || !Wanted(h) || revelar::Owns(h) || IsIconic(h) || (int)(g_pauseUntil - GetTickCount()) > 0) return false;
+    if (!g_ov || !g_ligado || !Wanted(h) || revelar::Owns(h) || IsIconic(h) || (int)(g_pauseUntil - GetTickCount()) > 0) return false;
     if (g_running && g_a.target == h) { *out = g_a.slot; return true; }
     // oculta pelo clique no ícone do Dock: entra no ícone do app pelo gênio, como o botão de minimizar (issue #29: "seria
     // legal usar o gênio também ao clicar no ícone"). Só a da frente (apps::Hide marca); as outras somem sem animação
@@ -829,7 +855,7 @@ int genio::Phase(HWND h) { return g_running && g_a.target == h ? (g_a.restore ? 
 
 // clique na miniatura do Dock: a janela sai do lugar dela (tela) e volta pelo funil
 bool genio::Restore(HWND h, RECT fromSlot) {
-    if (!g_ov) return false;
+    if (!g_ov || !g_ligado) return false;
     Start(h, fromSlot, true);
     return true;
 }

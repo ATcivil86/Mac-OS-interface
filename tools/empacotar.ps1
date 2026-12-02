@@ -5,10 +5,15 @@
 # -SemSistema: sem o que mexe no próprio Windows (janela de Abrir/Salvar do Mac injetada nos programas e ícones
 # do sistema trocados no registro); o resto (apps, Dock, Finder, fontes, cursor opcional) continua
 # -Atualizacao (GitHub Actions): pacote só de atualização: sem fontes, cursor e ajustes deste PC; -Zip escolhe o nome
-param([switch]$SemAjustes, [switch]$SemSistema, [switch]$Atualizacao, [string]$Zip = '')
+# -Bin: os programas vêm de outra pasta (edição única em Rust: rust-teste\dist\WacOS-Unica\bin, do publicar.ps1
+# -SoRust); o resto (ícones do sistema, ícones, sons, fontes, cursor, scripts) continua vindo daqui
+# -AuthUX: a pasta pronta da tela de bloqueio do Mac (EXPERIMENTAL, build-63): vai em tools\authux e os Ajustes
+# (Experimental) só mostram a opção quando ela existe. Padrão: Documents\AuthUX\dist-wacos, se existir.
+param([switch]$SemAjustes, [switch]$SemSistema, [switch]$Atualizacao, [string]$Zip = '', [string]$Bin = '', [string]$AuthUX = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$bin  = Join-Path $root 'bin'
+$binCpp = Join-Path $root 'bin'
+$bin  = if ($Bin) { $Bin } else { $binCpp }
 $data = Get-Date -Format 'yyyy-MM-dd'
 $pkg  = Join-Path $root "dist\WacOS"
 $zip  = if ($Zip) { $Zip } else { Join-Path $root "dist\WacOS-$data.zip" }
@@ -28,6 +33,14 @@ foreach ($p in $progs) {
     if (Test-Path "$bin\$p") { Copy-Item "$bin\$p" "$pkg\bin\$p" } else { Write-Host "faltando: bin\$p" }
 }
 
+# a tela de bloqueio do Mac (AuthUX), experimental: os scripts dela instalam e desinstalam com administrador
+if (-not $AuthUX) { $AuthUX = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AuthUX\dist-wacos' }
+if (Test-Path (Join-Path $AuthUX 'instalar.ps1')) {
+    New-Item -ItemType Directory -Force "$pkg\tools\authux" | Out-Null
+    Copy-Item "$AuthUX\*" "$pkg\tools\authux\" -Recurse -Force
+    Write-Host "AuthUX (experimental): $AuthUX -> tools\authux"
+} else { Write-Host 'sem o AuthUX (pasta dist-wacos não encontrada): a opção não aparece nos Ajustes' }
+
 # extras opcionais do instalador: ícones do Mac no próprio Windows e janela de Abrir/Salvar do Mac
 # (os scripts acham as coisas pela pasta de cima: <instalação>\bin\icones-sistema e <instalação>\docs)
 # Os scripts de DESFAZER vão sempre (mesmo com -SemSistema): um PC que recebeu esses extras de um pacote antigo
@@ -36,7 +49,7 @@ New-Item -ItemType Directory -Force "$pkg\tools" | Out-Null
 foreach ($s in 'icones-sistema.ps1', 'icones-sistema-extra.ps1', 'dialogo-desligar.ps1', 'musica-registrar.ps1', 'quicktime-registrar.ps1', 'atualizar-github.ps1', 'baixar-apple.ps1') { Copy-Item "$PSScriptRoot\$s" "$pkg\tools\$s" }
 if (-not $SemSistema) {
     New-Item -ItemType Directory -Force "$pkg\bin\icones-sistema" | Out-Null
-    Get-ChildItem "$bin\icones-sistema" -File | Where-Object { $_.Extension -in '.ico', '.ps1' } | Copy-Item -Destination "$pkg\bin\icones-sistema"
+    Get-ChildItem "$binCpp\icones-sistema" -File | Where-Object { $_.Extension -in '.ico', '.ps1' } | Copy-Item -Destination "$pkg\bin\icones-sistema"
     Copy-Item "$PSScriptRoot\dialogo-ligar.ps1" "$pkg\tools\dialogo-ligar.ps1"
 }
 

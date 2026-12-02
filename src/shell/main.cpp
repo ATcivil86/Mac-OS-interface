@@ -843,6 +843,16 @@ RECT shell::WorkAreaFor(HMONITOR hm) {
         else if (dock::Posicao() == 2) want.right -= r;
         else want.bottom -= std::max(r, menubar::ReservedBottom(hm));  // barra embaixo: com o Dock oculto, a altura dela
     }
+    // issue #384: a borda que outro programa reservou (AppBar, como o SideDesk) continua dele
+    for (auto& ab : tray::AppBars()) {
+        RECT r;
+        if (!IsWindowVisible(ab.hwnd) || !GetWindowRect(ab.hwnd, &r) || MonitorFromWindow(ab.hwnd, MONITOR_DEFAULTTONULL) != hm) continue;
+        if (ab.edge == 0 && r.left <= mi.rcMonitor.left + 2) want.left = std::max(want.left, r.right);
+        else if (ab.edge == 2 && r.right >= mi.rcMonitor.right - 2) want.right = std::min(want.right, r.left);
+        else if (ab.edge == 1 && r.top <= mi.rcMonitor.top + 2) want.top = std::max(want.top, r.bottom);
+        else if (ab.edge == 3 && r.bottom >= mi.rcMonitor.bottom - 2) want.bottom = std::min(want.bottom, r.top);
+    }
+    if (want.right - want.left < 200 || want.bottom - want.top < 200) { want = mi.rcMonitor; want.top += menubar::ReservedOn(hm); }  // conta errada: como antes
     return want;
 }
 
@@ -1323,6 +1333,15 @@ static LRESULT CALLBACK MsgProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (lastTheme < 0) lastTheme = themeNow();
         LoadSettings();
         ilha::Reload();
+        {   // efeito gênio ligado/desligado no Ajustes: vale na hora (antes só depois de reiniciar o Shell, #404 #448)
+            static std::wstring lastGenio = L"?";
+            std::wstring genioAgora = shell::Setting(L"genio", L"1");
+            if (lastGenio != L"?" && genioAgora != lastGenio) {
+                if (genioAgora == L"1") genio::Create(GetModuleHandleW(nullptr)); else genio::Stop();
+                Log(L"gênio: %ls pelo Ajustes", genioAgora == L"1" ? L"ligado" : L"desligado");
+            }
+            lastGenio = genioAgora;
+        }
         {   // barra_todos_monitores mudou: cria ou tira as barras dos monitores secundários (e a área de trabalho deles)
             static std::wstring lastAll = L"?";
             std::wstring all = shell::Setting(L"barra_todos_monitores", L"1");
