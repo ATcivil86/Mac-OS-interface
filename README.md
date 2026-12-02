@@ -370,6 +370,13 @@ Apple's icons, fonts, sounds and wallpapers, and the third-party icon and cursor
 are not covered by the license: they belong to their owners and are included for personal use only. One Windhawk mod
 in `docs/windhawk/bloqueio-sequoia/` is derived from GPL-3.0 code and keeps that license.
 
+**Mac lock screen (experimental, `tools\authux`):** built on [AuthUX](https://github.com/world-windows-federation/AuthUX)
+by the World Windows Federation and its contributors (wiktorwiktor12, Amrsatrio, rounk-ctrl, AM_Erizur, aubymori,
+CatmanFan, LuisYeah1234-hub, Isabella Lulamoon, __haeppy), itself based on the
+[ConsoleLogon](https://github.com/world-windows-federation/ConsoleLogon) decompilation. It is a separate program under
+**GPL-3.0**, not covered by the WacOS license; its source code (with the Mac-style changes) is attached to each release
+that includes it. Thank you to everyone who made it possible.
+
 ## Note
 
 Apple, macOS, Finder and related names and icons belong to Apple Inc. This is a personal, non-commercial project

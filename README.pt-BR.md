@@ -263,6 +263,13 @@ sem crédito de coautor. Veja o [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licença
 
+**Tela de bloqueio do Mac (experimental, `tools\authux`):** feita sobre o [AuthUX](https://github.com/world-windows-federation/AuthUX),
+da World Windows Federation e seus contribuidores (wiktorwiktor12, Amrsatrio, rounk-ctrl, AM_Erizur, aubymori,
+CatmanFan, LuisYeah1234-hub, Isabella Lulamoon, __haeppy), que por sua vez se baseia na decompilação do
+[ConsoleLogon](https://github.com/world-windows-federation/ConsoleLogon). É um programa à parte, sob **GPL-3.0**, fora
+da licença do WacOS; o código-fonte dele (com as mudanças no estilo do Mac) vai anexado a cada versão que o inclui.
+Obrigado a todos que tornaram isso possível.
+
 **O WacOS disponibiliza seu código-fonte, mas não é um projeto de código aberto.** Copyright (c) 2026 renzyxx, todos os direitos reservados.
 
 Consulte [LICENSE](LICENSE) para conhecer os termos completos.

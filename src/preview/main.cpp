@@ -12,6 +12,7 @@
 #include "../comum/fonte_cjk.h" // a reserva para coreano, japonês e chinês
 #include <windowsx.h>
 #include <shellapi.h>
+#include <commdlg.h>  // PrintDlgEx (imprimir, #455)
 #include <shobjidl.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -828,6 +829,85 @@ void OpenDialog() {
     d->Release();
 }
 
+// Imprimir pelo próprio Pré-Visualização. Antes ia pelo verbo "print" do Windows, que não faz nada quando o
+// leitor de PDF padrão não tem esse verbo (o próprio WacOS, o Edge em alguns PCs) (#455).
+void ImprimePagina(HDC dc, std::vector<BYTE> px, UINT w, UINT h) {
+    if (px.size() < (size_t)w * h * 4 || !w || !h) return;
+    for (size_t i = 0; i + 3 < px.size(); i += 4) {  // pré-multiplicado: o transparente sai branco no papel, não preto
+        BYTE f = (BYTE)(255 - px[i + 3]);
+        px[i] = (BYTE)std::min(255, px[i] + f); px[i + 1] = (BYTE)std::min(255, px[i + 1] + f); px[i + 2] = (BYTE)std::min(255, px[i + 2] + f);
+    }
+    int pw = GetDeviceCaps(dc, HORZRES), ph = GetDeviceCaps(dc, VERTRES);
+    double s = std::min((double)pw / w, (double)ph / h);
+    int dw = (int)(w * s), dh = (int)(h * s);
+    BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = (LONG)w; bi.bmiHeader.biHeight = -(LONG)h; bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    SetStretchBltMode(dc, HALFTONE); SetBrushOrgEx(dc, 0, 0, nullptr);
+    StretchDIBits(dc, (pw - dw) / 2, (ph - dh) / 2, dw, dh, 0, 0, w, h, px.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
+}
+
+void Imprimir() {
+    if (!g_pdf && g_imgPx.empty()) { ShellExecuteW(g_wnd, L"print", g_path.c_str(), nullptr, nullptr, SW_SHOWNORMAL); return; }
+    if (!g_pdf && g_rot) BakeRotation();
+    PRINTPAGERANGE faixas[16] = {};
+    PRINTDLGEXW pd{ sizeof(pd) };
+    pd.hwndOwner = g_wnd;
+    pd.Flags = PD_RETURNDC | PD_NOSELECTION | PD_NOCURRENTPAGE | (g_pdf ? 0 : PD_NOPAGENUMS);
+    pd.nStartPage = START_PAGE_GENERAL;
+    pd.nCopies = 1;
+    pd.nMinPage = 1; pd.nMaxPage = (DWORD)std::max<size_t>(1, g_pages.size());
+    pd.nMaxPageRanges = 16; pd.lpPageRanges = faixas;
+    if (FAILED(PrintDlgExW(&pd)) || pd.dwResultAction != PD_RESULT_PRINT || !pd.hDC) {
+        if (pd.hDC) DeleteDC(pd.hDC);
+        if (pd.hDevMode) GlobalFree(pd.hDevMode);
+        if (pd.hDevNames) GlobalFree(pd.hDevNames);
+        return;
+    }
+    std::vector<int> paginas;
+    int total = (int)std::max<size_t>(1, g_pages.size());
+    if (g_pdf && (pd.Flags & PD_PAGENUMS)) {
+        for (DWORD i = 0; i < pd.nPageRanges; i++)
+            for (DWORD p = faixas[i].nFromPage; p <= faixas[i].nToPage && (int)p <= total; p++) if (p >= 1) paginas.push_back((int)p - 1);
+    } else for (int i = 0; i < total; i++) paginas.push_back(i);
+    if (pd.hDevMode) GlobalFree(pd.hDevMode);
+    if (pd.hDevNames) GlobalFree(pd.hDevNames);
+    HDC dc = pd.hDC;
+    std::wstring path = g_path, nome = path.substr(path.find_last_of(L"\\/") + 1);
+    bool pdf = g_pdf;
+    std::vector<BYTE> img = pdf ? std::vector<BYTE>() : g_imgPx;
+    UINT iw = g_imgW, ih = g_imgH;
+    std::thread([=] {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        DOCINFOW di{ sizeof(di) }; di.lpszDocName = nome.c_str();
+        if (StartDocW(dc, &di) <= 0) { DeleteDC(dc); return; }
+        if (!pdf) { StartPage(dc); ImprimePagina(dc, img, iw, ih); EndPage(dc); }
+        else try {
+            auto file = wst::StorageFile::GetFileFromPathAsync(path).get();
+            auto doc = wdp::PdfDocument::LoadFromFileAsync(file).get();
+            int larg = std::max(1, GetDeviceCaps(dc, HORZRES));
+            for (int i : paginas) {
+                if (i >= (int)doc.PageCount()) break;
+                auto page = doc.GetPage(i);
+                // até ~300 ppp da página (a resolução da impressora pode passar disso e gastar muita memória)
+                int w = std::min(larg, (int)(page.Size().Width / 72.f * 300.f));
+                wss::InMemoryRandomAccessStream ms;
+                wdp::PdfPageRenderOptions opt;
+                opt.DestinationWidth(std::max(1, w));
+                opt.BackgroundColor(winrt::Windows::UI::Color{ 255, 255, 255, 255 });
+                page.RenderToStreamAsync(ms, opt).get();
+                ms.Seek(0);
+                UINT pw = 0, ph = 0; std::vector<BYTE> px;
+                IStream* st = nullptr;
+                if (SUCCEEDED(CreateStreamOverRandomAccessStream(winrt::get_unknown(ms), IID_PPV_ARGS(&st)))) { DecodeStream(st, pw, ph, px); st->Release(); }
+                StartPage(dc); ImprimePagina(dc, px, pw, ph); EndPage(dc);
+            }
+        } catch (...) {}
+        EndDoc(dc);
+        DeleteDC(dc);
+    }).detach();
+}
+
 void Action(int id) {
     if (id == B_SIDE) { g_side = !g_side; ClampScroll(); InvalidateRect(g_wnd, nullptr, FALSE); return; }
     if (g_pages.empty()) return;
@@ -836,7 +916,7 @@ void Action(int id) {
     case B_OUT: SetZoom(Zoom() / 1.25f); break;
     case B_IN: SetZoom(Zoom() * 1.25f); break;
     case B_FIT: g_fit = true; g_sx = g_sy = 0; ClampScroll(); InvalidateRect(g_wnd, nullptr, FALSE); break;
-    case B_PRINT: ShellExecuteW(g_wnd, L"print", g_path.c_str(), nullptr, nullptr, SW_SHOWNORMAL); break;
+    case B_PRINT: Imprimir(); break;
     case B_MARK: SetMarkup(!g_markup); break;
     case B_EXPORT: Export(); break;
     }

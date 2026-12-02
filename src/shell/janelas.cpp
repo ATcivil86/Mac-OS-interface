@@ -46,6 +46,8 @@ const wchar_t* EXCLUDED_EXE[] = {
     // SolidWorks (issue #369): com a DLL, o painel de propriedades da esquerda (PropertyManager) não aparecia ao usar uma
     // ferramenta; a árvore ficava no lugar dele
     L"sldworks.exe",
+    // Outlook clássico (issue #322): com a DLL, o cabeçalho da mensagem (De, Para, Assunto) sumia do Painel de Leitura
+    L"outlook.exe",
     L"explorer.exe", L"dwm.exe", L"shell.exe", L"arquivos.exe", L"ajustes.exe", L"monitoratividade.exe", L"terminal.exe", L"calculadora.exe", L"notas.exe",
     L"wacosshell.exe", L"wacosfinder.exe", L"wacossettings.exe", L"wacosactivitymonitor.exe", L"wacosterminal.exe", L"wacoscalculator.exe", L"wacosnotes.exe", L"wacoswindow32host.exe", L"searchhost.exe", L"startmenuexperiencehost.exe",
     L"snippingtool.exe", L"screenclippinghost.exe",  // Ferramenta de Captura (gravação de tela parava: prints do Discord, 19/11/2026)

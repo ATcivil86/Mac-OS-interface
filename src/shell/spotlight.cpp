@@ -3115,6 +3115,21 @@ bool spotlight::Create(HINSTANCE hi) {
 
 void spotlight::Rescan() { ScanApps(); }
 
+// Ícone próprio escolhido ou restaurado: o "Apps" do Tahoe/Golden Gate (este painel) guardava o ícone velho para sempre,
+// e só o Launchpad do Sequoia e o Dock trocavam (#397). Os dos apps saem do cache e são lidos de novo.
+void spotlight::IconsChanged() {
+    {
+        std::lock_guard<std::mutex> l(g_iconMu);
+        for (auto it = g_icons.begin(); it != g_icons.end();) {
+            if (it->first.rfind(L"app:", 0) == 0 && !it->second.loading) {
+                if (it->second.bmp) it->second.bmp->Release();
+                it = g_icons.erase(it);
+            } else ++it;
+        }
+    }
+    if (g_open && g_wnd) InvalidateRect(g_wnd, nullptr, FALSE);
+}
+
 // issue #27 (22/11/2026): clicar no papel de parede devia fechar o Spotlight, mas só o Win+Espaço fechava
 void spotlight::ClickedDesktop() { if (g_open && g_wnd) PostMessageW(g_wnd, WM_SP_FORA, 0, 0); }
 

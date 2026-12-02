@@ -2241,3 +2241,111 @@ Compilado (tudo), instalado, Shell e reserva do Finder reiniciados às 23:07 sem
     trabalho); jogos.h/jogos.rs: SDL2.dll e SDL3.dll ao lado do .exe contam como jogo (Blender e Deluge têm em subpasta).
   Compilado (build.cmd e build.cmd janelas; Rust) e instalado no PC. Não testado no SolidWorks nem no issn_pc.
   DESFAZER: git revert 64ccdd4 (e c884b35 no Rust).
+
+[2026-12-01 11:30] Issues #381 #384 #322 #193 (C++ 868d364, Rust d7d5314)
+  - #381 central.cpp/som.cpp/som.rs: o volume só manda SetMute quando o mudo muda e no máximo a cada 16 ms (SetMute a
+    cada passo do arrasto reiniciava o som em alguns drivers/APO: "Audio Renderer error", serviço de áudio parado).
+  - #384 tray.cpp/tray.rs + WorkAreaFor: anota as AppBar (SHAppBarMessage, WM_COPYDATA dwData 0: ABM_SETPOS/REMOVE)
+    e deixa a borda delas fora da área de trabalho (SideDesk). Conta impossível (<200 px): volta ao cálculo antigo.
+  - #322 janelas.cpp/janelas.rs: outlook.exe fora da DLL das janelas.
+  - #193 ajustes main.cpp/main.rs: com ocultar_windows=1 a conta diz só "Conta".
+  Compilado e instalado no PC. Não testado com SideDesk nem Outlook. DESFAZER: git revert 868d364 (e d7d5314 no Rust).
+
+[2026-12-01 12:00] Issue #387: escolher vários arquivos pelo GetOpenFileName (C++ e Rust)
+  - dialogo.cpp/dialogo lib.rs: depois do Finder, o diálogo de dentro recebe a pasta e, com vários arquivos, os nomes
+    entre aspas ("a.png" "b.png"). Quem lê pelo comdlg32 (webmail, WhatsApp) ficava só com o 1º. DialogoMac.dll
+    trocada no PC (o registro aponta para bin do repositório). Não testado com WhatsApp. DESFAZER: git revert do commit.
+
+[2026-12-01 15:30] Issues #441 #451 #449 #421 #463 #455 #404 #448 #397 (C++ e Rust)
+  - #441 #451 alertas.cpp/alertas.rs: os títulos e as perguntas das confirmações (apagar, substituir) vêm do shell32 e do
+    comdlg32 no idioma do Windows (IDs 16792.. e 435/257); antes só inglês e português, e no Windows em espanhol a caixa
+    ficava a do Windows com a barra do Mac.
+  - #449 genio.cpp/genio.rs: o MinAnimate salvo (registro) vale ao abrir; um Shell fechado à força deixava a animação de
+    minimizar do Windows desligada até sair da conta, mesmo com o gênio desligado.
+  - #404 #448 genio + main.cpp/principal.rs: ligar/desligar o efeito gênio no Ajustes vale na hora (antes só reiniciando).
+  - #421 apps.cpp/apps.rs: o AUMID guardado da janela vale 3 s (o LibreOffice troca o AUMID da mesma janela entre Writer,
+    Calc e Impress; o Impress ficava no ícone do Writer).
+  - #463 Finder main.cpp / vistas.rs+pasta.rs: Lixeira, etiquetas e Este Computador entram no Voltar/Avançar.
+  - #455 Pré-Visualização main.cpp/main.rs: Imprimir pelo próprio app (PrintDlgEx, páginas do PDF a até 300 ppp); o verbo
+    "print" do Windows não fazia nada quando o leitor de PDF padrão não tem esse verbo.
+  - #397 spotlight.cpp/spotlight.rs: o "Apps" do Tahoe/Golden Gate solta os ícones dos apps quando um ícone próprio muda.
+  Compilado (C++). Finder e Pré-Visualização instalados no PC (backup em Programs\WacOS\backup-2026-12-01-1525); o
+  WacOSShell.exe do PC é o do ramo da Ilha com IA e não foi trocado. Não testado na tela (cliques e impressora).
+  DESFAZER: git revert 433d3c4 (e 3f02091 no Rust).
+
+[2026-12-01 17:00] Preparação para publicar só a edição em Rust (pedido do usuário, repassado pela sessão da Ilha)
+  - Conferido: o Rust tem todos os commits do C++ desde 27/11 (fixes, PRs, Ilha) e todas as traduções.
+  - Rust 7c18094: pânico do WacOSShell grava bin\panico.log (mensagem, thread, versão, base do exe, pilha) antes do
+    abort; era o 0xc0000409 sem nada no log (#440).
+  - Rust (commit seguinte): comum::edicao com WACOS_EDICAO_UNICA = identidade da instalação normal (Programs\WacOS,
+    tarefa WacOS, ProgIDs Sequoia*, atualiza pelo GitHub); build-rust.ps1 -Unica (target-unica, dist\WacOS-Unica, sem
+    WacOSTroca); Ajustes sem o "Usar a edição em Rust" na única.
+  - tools\empacotar.ps1 -Bin <pasta> (programas de outra pasta) e tools\publicar.ps1 -SoRust (compila a única com a
+    versão da release e empacota os programas dela; sem WacOS-Rust.zip). Nada publicado; só conferida a sintaxe.
+  DESFAZER: git revert do commit dos scripts (e dos dois do Rust).
+
+[2026-12-01 16:20] Features #469 #467 #454 #450, só no Rust (07f030f; o usuário: "continue no rust")
+  - #469 dock.rs: pasta solta num lugar vazio do Dock (ou na divisória, Downloads, minimizadas) fica fixada;
+    Finder > menu da pasta > Adicionar ao Dock (comum::novoarq::fixar_no_dock grava dock-pastas.txt e manda
+    ShellDockPastas; principal.rs relê).
+  - #467 previa.rs (novo): dock_previa=1 (padrão desligado; Ajustes > Mesa e Dock): ponteiro parado ~0,6 s num app
+    aberto mostra miniaturas DWM das janelas; clique traz a janela.
+  - #454 comum/novoarq.rs (novo): Novo Arquivo › na mesa e no fundo da pasta do Finder, com os tipos ShellNew do
+    registro (NullFile/Data/FileName) e o Documento de Texto sempre; lista lida numa thread ao abrir. Teste do módulo
+    passou (cria "Text Document.txt" e "... 2.txt").
+  - #450 Finder escolher.rs/main.rs: no painel Salvar/Abrir, Ctrl+Shift+G/Ctrl+L e Ctrl+V/Enter com caminho funcionam
+    com o campo do nome no foco; "pasta\nome" salva lá.
+  Compilado (release do Shell, Finder e Ajustes); não instalado (o PC está no teste do Deskift/Rust de outras
+  sessões) e não testado na tela. DESFAZER: git revert 07f030f (no ramo do Rust).
+
+[2026-12-01 16:50] Issues no Rust (f03b09c; regra: daqui em diante só Rust, C++ descontinuado)
+  - #436 mesa.rs: os ícones da mesa do Explorador ficam escondidos com a mesa do WacOS (Visão de Tarefas do Windows).
+  - #423 janelas.rs: NVIDIA App e Painel NVIDIA fora da DLL das janelas.
+  - #400 backdrop.rs: sem transparência do Windows, o fundo das janelas sem Liquid Glass fica cinza (era preto).
+  - #444 Dock: tamanho do indicador (dock_indicador_tamanho normal/grande) nos Ajustes.
+  - #445/#443 Finder: espaço livre com uma casa decimal; Este Computador mostra o espaço do disco no rodapé.
+  - #447 menubar.rs: "Encerrar" para os apps da bandeja na lista do ».
+  - #453 mesa.rs: Monitor de Atividade no menu da mesa.
+  - #452 Ajustes: "Manter as janelas entre a barra de menus e o Dock" (limitar_janelas), vale na hora.
+  - #439 cantos.rs: nenhum canto ativo por padrão (era a Nota Rápida no inferior direito).
+  - #442 setup: Pré-Visualização registrada para imagens e PDF no Abrir com.
+  - #468 ilha.rs: fundo de vidro opcional (ilha_vidro), versão enxuta (sem as orelhas do entalhe).
+  Instalado no PC (Programs\WacOS-Rust, backup em WacOS-Rust-backup-2026-12-01-1648). Não testado na tela.
+  DESFAZER: git revert f03b09c (ramo do Rust) e reinstalar o backup.
+
+[2026-12-01 16:57] PC só com o Rust (pedido do usuário: "deixe somente rust")
+  - Instalada a edição única (build-rust.ps1 -Unica, f03b09c) em Programs\WacOS pelo WacOSSetup --teste instalar; a
+    tarefa WacOS abre o WacOSShell do Rust direto; sem o vigia do beta e sem volta para o C++ (beta.txt edicao=unica).
+  - WacOSTroca --desinstalar tirou os registros do beta; DialogoMac (64/32) aponta para Programs\WacOSin.
+  - versao.txt = build-62 (senão o atualizador oferecia a release C++ por cima).
+  - Backups em %LOCALAPPDATA%\WacOS-backups (C++, beta em Rust, .reg do Winlogon e do diálogo).
+  DESFAZER: copiar WacOS-backups\WacOS-cpp-backup-2026-12-01 de volta para Programs\WacOS e importar os .reg do diálogo.
+
+[2026-12-01 17:18] Instalador em Rust: achar o --sair também no Shell em Rust (7086ead)
+  - setup main.rs has_helper: procurava "--desfazer-janelas" só em UTF-16 (C++); com o Shell em Rust não pedia o --sair e
+    a atualização falhava com "O WacOS não fechou". Testado no PC: instalou o 7086ead (Ilha nova 6f6b223) e reabriu.
+  DESFAZER: git revert 7086ead (ramo do Rust).
+
+[2026-12-01 20:07] Issues #474 #478 #472 #477 no Rust (5768849), antes da build-63
+  - #474 principal.rs: Alt+Tab entregue ao Windows sobre um jogo fica com o Windows até soltar o Alt (abriam os dois).
+  - #478 Finder abrircom.rs (novo): Abrir Com › Sempre Abrir Com, guardado pelo WacOS por extensão
+    (%APPDATA%\Shell\abrir-com.txt) e usado no duplo clique; "Padrão do Windows" desfaz.
+  - #472 dock.rs: app com todas as janelas minimizadas: o clique no ícone traz a janela pelo gênio da miniatura.
+  - #477 Música: o aleatório vale na hora (embaralha a fila em volta da música atual; desligado volta a ordem).
+  Instalado no PC às 20:06 (edição única). Não testado na tela. DESFAZER: git revert 5768849 (ramo do Rust).
+
+[2026-12-01 20:20] AuthUX (tela de bloqueio do Mac) como EXPERIMENTAL na build-63
+  - Ajustes > Experimental > "Tela de bloqueio e de login do Mac (AuthUX)", desligada por padrão (Rust 336f5b8,
+    28450fe, 718fe77): dois avisos antes de ativar (riscos, Windows 11 24H2/25H2, BitLocker) e as saídas sempre
+    escritas (Ctrl+Alt+Shift+W duas vezes, 10 min, Menu Iniciar > AuthUX, restaurar.cmd no WinRE). Liga = instalar.ps1
+    como administrador; desliga = desinstalar.ps1. Só aparece com toolsuthux no pacote.
+  - tools\empacotar.ps1 leva Documents\AuthUX\dist-wacos (AuthUX 78bde37, GPL-3.0) para toolsuthux (7617279).
+  - Instalado no PC (718fe77, com toolsuthux); o AuthUX que já estava no PC não foi mexido.
+  - Antes de publicar: a GPL exige oferecer o código-fonte da DLL (o ramo mac-logon só existe local).
+  DESFAZER: git revert 718fe77 28450fe 336f5b8 (Rust) e 7617279 (main).
+
+[2026-12-01 20:31] Fundo da tela de bloqueio do Mac nos Ajustes (Rust f7d70e8)
+  - Experimental > Tela de Bloqueio: "Escolher Imagem…", "Usar o papel de parede da mesa" e "Usar o Padrão". Copiam (ou
+    apagam) C:\Windows\Web\Screen\macOS\personalizado.jpg com um script como administrador (UAC). Créditos do AuthUX
+    nos READMEs e nos Ajustes (eaccb10, ae86f38); o publicar.ps1 anexa o zip do código-fonte (GPL-3.0).
+  Instalado no PC. Não testado na tela (cada troca pede UAC). DESFAZER: git revert f7d70e8 (Rust).

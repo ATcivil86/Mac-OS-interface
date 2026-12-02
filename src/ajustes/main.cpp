@@ -1215,7 +1215,8 @@ void DrawSidebar(aj::Ctx& c, const Pal& pal, float H) {
             aj::Text(c, std::wstring(1, (wchar_t)0xE77B), D2D1::RectF(m.x - 17, m.y - 17, m.x + 17, m.y + 17), g_tfGlyph, D2D1::ColorF(1, 1, 1, 1));
         }
         aj::Text(c, inf.fullName, D2D1::RectF(54, y + 8, SIDE_W - 12, y + 26), g_tfBold, pal.text);
-        aj::Text(c, L"Conta do Windows", D2D1::RectF(54, y + 25, SIDE_W - 12, y + 41), g_tfBody, pal.text2);
+        // issue #193: com "Ocultar menções ao Windows" (ocultar_windows=1), só "Conta"
+        aj::Text(c, aj::Setting(L"ocultar_windows", L"0") == L"1" ? std::wstring(L"Conta") : std::wstring(L"Conta do Windows"), D2D1::RectF(54, y + 25, SIDE_W - 12, y + 41), g_tfBody, pal.text2);
         g_hits.push_back({ H_ACCOUNT, ar });
         y += ACCOUNT_H + 10;
     } else y = SEARCH_Y + SEARCH_H + 14 - g_sideScroll;
