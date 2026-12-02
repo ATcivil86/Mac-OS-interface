@@ -483,6 +483,28 @@ pub fn sound(name: &str) {
         let _ = PlaySoundW(pc(&pw), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
     }
 }
+/// toca sons\siri\<name>.wav (ou sons\mac\<fallback>.wav) numa thread se siri_sons=1
+pub fn siri_sound(name: &str, fallback: Option<&str>) {
+    if foto() || setting("siri_sons", "0") != "1" {
+        return;
+    }
+    let root = install_dir();
+    let p = root.join("sons").join("siri").join(format!("{name}.wav"));
+    let fb = fallback.map(|f| root.join("sons").join("mac").join(format!("{f}.wav")));
+    std::thread::spawn(move || {
+        let alvo = if p.is_file() {
+            Some(p)
+        } else {
+            fb.filter(|f| f.is_file())
+        };
+        if let Some(a) = alvo {
+            let pw = wz(&a.to_string_lossy());
+            unsafe {
+                let _ = PlaySoundW(pc(&pw), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+            }
+        }
+    });
+}
 /// abre o Ajustes do Sistema na página
 pub fn open_settings(page: &str) {
     let args = if page.is_empty() {

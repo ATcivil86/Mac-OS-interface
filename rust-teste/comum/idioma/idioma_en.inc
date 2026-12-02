@@ -483,3 +483,5 @@
 { L"Aperte o novo atalho…", L"Press the new shortcut…" },
 { L"Esc cancela", L"Esc cancels" },
 { L"Clique num atalho e aperte as teclas novas (Esc cancela). O atalho escolhido vale antes dos atalhos fixos do WacOS e dos apps.", L"Click a shortcut and press the new keys (Esc cancels). The chosen shortcut takes priority over the built-in WacOS shortcuts and the apps." },
+{ L"Sons da Siri e do Spotlight", L"Siri and Spotlight sounds" },
+{ L"Toca efeitos sonoros ao abrir ou usar a Siri e o Spotlight (usa sons\\siri\\*.wav se presentes).", L"Plays sound effects when opening or using Siri and Spotlight (uses sons\\siri\\*.wav when present)." },
