@@ -428,6 +428,12 @@ static LRESULT CALLBACK KeyHook(int code, WPARAM w, LPARAM l) {
                 g_winCombo = g_winEaten = true;
                 PostMessageW(g_msg, WM_APP_WINKEY, 'E', 0);
                 return 1;
+            } else if (g_winDown && down && !g_winCombo && !shell::nativo && k->vkCode == 'R' && GetAsyncKeyState(VK_SHIFT) >= 0 && GetAsyncKeyState(VK_CONTROL) >= 0 &&
+                       shell::Setting(L"executar_spotlight", L"0") == L"1") {
+                // executar_spotlight=1 (Ajustes do Sistema > Teclado): Win+R é nosso, com ou sem o Explorador: o Spotlight no modo Executar (mesa::WinKey)
+                g_winCombo = g_winEaten = true;
+                PostMessageW(g_msg, WM_APP_WINKEY, 'R', 0);
+                return 1;
             } else if (g_winDown && down && !g_winCombo && !shell::nativo && k->vkCode == 'D') {
                 // Win+D é sempre nosso: com o Explorador de fundo, o "mostrar a área de trabalho" dele punha a mesa
                 // DELE na frente e a nossa voltava por cima em seguida (piscava, os widgets sumiam e voltavam)

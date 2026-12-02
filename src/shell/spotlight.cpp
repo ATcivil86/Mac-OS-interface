@@ -75,7 +75,7 @@ const UINT_PTR T_SEARCH = 1, T_CARET = 2, T_ICONS = 3, T_REGRAB = 4, T_VOZ = 5;
 const UINT_PTR T_FRENTE = 9;
 const UINT WM_SP_VOZ = WM_APP + 66;  // voz.cpp: o texto falado (ditado pelo microfone do campo)
 
-enum Kind { K_APP, K_SETTING, K_DOC, K_FOLDER, K_IMAGE, K_MEDIA, K_OTHER, K_CALC, K_WEB, K_AI };  // K_AI: Perguntar à Siri (issue #39)
+enum Kind { K_APP, K_SETTING, K_DOC, K_FOLDER, K_IMAGE, K_MEDIA, K_OTHER, K_CALC, K_WEB, K_AI, K_RUN };  // K_RUN: executar um comando, como o Executar (Win+R)  // K_AI: Perguntar à Siri (issue #39)
 
 struct Result {
     Kind kind;
@@ -821,6 +821,7 @@ std::wstring IconKey(const Result& r) {
     case K_CALC: return L"calc";
     case K_WEB: return L"web";
     case K_AI: return L"siri";
+    case K_RUN: return r.detail.empty() ? L"run" : L"file:" + r.detail;  // o ícone do programa que vai rodar
     default: return L"file:" + r.target;
     }
 }
@@ -868,13 +869,15 @@ void IconWorker() {
 
 void RequestIcon(const Result& r, int px) {
     std::wstring key = IconKey(r);
-    if (key == L"calc" || key == L"web") return;
+    if (key == L"calc" || key == L"web" || key == L"run" || key == L"siri") return;
+    Result rr = r;
+    if (r.kind == K_RUN) { rr.kind = K_OTHER; rr.target = r.detail; }  // o ícone do .exe resolvido
     {
         std::lock_guard<std::mutex> l(g_iconMu);
         auto& ic = g_icons[key];
         if (ic.loading || !ic.px.empty() || ic.bmp) return;
         ic.loading = true;
-        g_iconQ.push_back({ r, key, px });
+        g_iconQ.push_back({ rr, key, px });
         while (g_iconQ.size() > 64) {  // pedidos velhos demais saem da fila (voltam a ser pedidos se aparecerem)
             g_icons[g_iconQ.front().key].loading = false;
             g_iconQ.pop_front();
@@ -988,6 +991,7 @@ const wchar_t* Section(Kind k) {
     case K_CALC: return Tr(L"Calculadora");
     case K_WEB: return Tr(L"Web");
     case K_AI: return L"Siri";
+    case K_RUN: return Tr(L"Executar");
     default: return Tr(L"Outros");
     }
 }
@@ -1003,6 +1007,7 @@ const wchar_t* KindName(Kind k) {
     case K_CALC: return Tr(L"Calculadora");
     case K_WEB: return Tr(L"Pesquisar na Web");
     case K_AI: return L"Siri";
+    case K_RUN: return Tr(L"Executar");
     default: return Tr(L"Arquivo");
     }
 }
@@ -1275,6 +1280,121 @@ void BuildMode() {
         if (g_rows[i].res >= 0) { RequestIcon(g_res[g_rows[i].res], 96); n++; }
 }
 
+// ---- Executar (Win+R): o Spotlight faz o papel da caixa Executar do Windows. Aberto pelo Win+R (g_runMode), o texto
+// digitado vira o melhor resultado ("Executar “cmd”"); aberto do jeito normal, a linha só aparece quando o texto é
+// mesmo um comando (um programa achado no PATH/App Paths, um caminho que existe, um endereço com esquema).
+bool g_runMode = false;
+
+// separa "programa argumentos" como o Executar: com aspas, o que está entre elas; sem aspas, o texto todo se ele
+// for um caminho que existe ("C:\Program Files\x"), senão a primeira palavra
+void SeparaComando(const std::wstring& q, std::wstring& file, std::wstring& args) {
+    std::wstring s = q;
+    while (!s.empty() && iswspace(s.front())) s.erase(s.begin());
+    while (!s.empty() && iswspace(s.back())) s.pop_back();
+    wchar_t ex[4096];
+    if (s.find(L'%') != std::wstring::npos && ExpandEnvironmentStringsW(s.c_str(), ex, 4096) && ex[0]) s = ex;
+    file.clear(); args.clear();
+    if (s.empty()) return;
+    if (s[0] == L'"') {
+        size_t e = s.find(L'"', 1);
+        file = s.substr(1, e == std::wstring::npos ? std::wstring::npos : e - 1);
+        if (e != std::wstring::npos && e + 1 < s.size()) args = s.substr(e + 1);
+    } else {
+        bool local = s.size() > 2 && s[1] == L':' && GetDriveTypeW(s.substr(0, 3).c_str()) != DRIVE_REMOTE;
+        if (local && GetFileAttributesW(s.c_str()) != INVALID_FILE_ATTRIBUTES) { file = s; return; }
+        size_t sp = s.find(L' ');
+        file = s.substr(0, sp);
+        if (sp != std::wstring::npos) args = s.substr(sp + 1);
+    }
+    while (!args.empty() && iswspace(args.front())) args.erase(args.begin());
+}
+
+// o programa por trás do nome: caminho que existe, PATH (com as extensões do PATHEXT, .msc e .cpl) ou App Paths
+std::wstring ResolveComando(const std::wstring& file, bool& ok) {
+    ok = false;
+    if (file.empty()) return {};
+    size_t colon = file.find(L':');
+    if (file.rfind(L"\\\\", 0) == 0) { ok = true; return {}; }  // rede: sem tocar no disco (podia travar)
+    if (colon != std::wstring::npos && colon > 1) {  // esquema (https:, ms-settings:, shell:...)
+        bool esquema = true;
+        for (size_t i = 0; i < colon; i++) if (!iswalnum(file[i]) && file[i] != L'-' && file[i] != L'+' && file[i] != L'.') esquema = false;
+        ok = esquema;
+        return {};
+    }
+    if (colon == 1) {
+        if (GetDriveTypeW(file.substr(0, 3).c_str()) == DRIVE_REMOTE) { ok = true; return {}; }
+        DWORD a = GetFileAttributesW(file.c_str());
+        if (a != INVALID_FILE_ATTRIBUTES) { ok = true; return file; }
+    }
+    if (file.find_first_of(L"\\/") != std::wstring::npos) return {};
+    wchar_t found[MAX_PATH];
+    std::vector<std::wstring> exts{ L"" };
+    if (!wcschr(file.c_str(), L'.')) {
+        exts.clear();
+        wchar_t pe[512] = L".COM;.EXE;.BAT;.CMD";
+        GetEnvironmentVariableW(L"PATHEXT", pe, 512);
+        std::wstring all = std::wstring(pe) + L";.MSC;.CPL";
+        for (size_t a = 0, b; a < all.size(); a = b + 1) {
+            b = all.find(L';', a);
+            if (b == std::wstring::npos) b = all.size();
+            if (b > a) exts.push_back(all.substr(a, b - a));
+        }
+    }
+    for (auto& e : exts)
+        if (SearchPathW(nullptr, (file + e).c_str(), nullptr, MAX_PATH, found, nullptr)) { ok = true; return found; }
+    std::wstring exe = file;
+    if (!wcschr(file.c_str(), L'.')) exe += L".exe";
+    for (HKEY root : { HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE }) {
+        wchar_t v[MAX_PATH]; DWORD cb = sizeof(v);
+        std::wstring k = L"Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe;
+        if (RegGetValueW(root, k.c_str(), nullptr, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, v, &cb) == ERROR_SUCCESS && v[0]) {
+            std::wstring p = v;
+            if (p.size() > 1 && p.front() == L'"') p = p.substr(1, p.find(L'"', 1) - 1);
+            ok = true;
+            return p;
+        }
+    }
+    return {};
+}
+
+// a linha "Executar “...”" para o texto (true se ela deve aparecer)
+bool ComandoExecutar(const std::wstring& q, bool forcado, Result& out) {
+    std::wstring file, args;
+    SeparaComando(q, file, args);
+    if (file.empty() || (!forcado && q.size() < 2)) return false;
+    bool ok = false;
+    std::wstring exe = ResolveComando(file, ok);
+    if (!ok && !forcado) return false;
+    std::wstring t = q;
+    while (!t.empty() && iswspace(t.back())) t.pop_back();
+    out = { K_RUN, Tr(L"Executar") + std::wstring(L" “") + t + L"”", t, exe, forcado ? 1000 : 60 };
+    return true;
+}
+
+void Executar(const std::wstring& q, bool admin) {
+    std::wstring file, args;
+    SeparaComando(q, file, args);
+    if (file.empty()) return;
+    std::thread([file, args, admin] {
+        if (!_wcsnicmp(file.c_str(), L"ms-settings:", 12) && args.empty() && !admin) { mesa::AbrirAjusteWindows(file); return; }
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        wchar_t home[MAX_PATH] = L"";
+        GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH);
+        SHELLEXECUTEINFOW se{ sizeof(se) };
+        se.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        se.lpVerb = admin ? L"runas" : nullptr;
+        se.lpFile = file.c_str();
+        se.lpParameters = args.empty() ? nullptr : args.c_str();
+        se.lpDirectory = home;
+        se.nShow = SW_SHOWNORMAL;
+        AllowSetForegroundWindow(ASFW_ANY);
+        BOOL ok = ShellExecuteExW(&se);
+        if (!ok) MessageBeep(MB_ICONWARNING);
+        Log(L"spotlight: executar %ls %ls%ls: %ls (%lu)", file.c_str(), args.c_str(), admin ? L" (administrador)" : L"", ok ? L"ok" : L"falhou", ok ? 0 : GetLastError());
+        CoUninitialize();
+    }).detach();
+}
+
 void Rebuild() {
     g_res.clear();
     g_rows.clear();
@@ -1333,7 +1453,10 @@ void Rebuild() {
     std::vector<std::pair<const wchar_t*, std::vector<Result>>> groups;
     Result top{ K_OTHER };
     bool hasTop = false;
-    if (Calculate(g_query, g_calc)) { top = { K_CALC, g_calc, g_calc, g_query }; hasTop = true; }
+    Result run{ K_OTHER };
+    bool hasRun = g_mode == 0 && (g_runMode || shell::Setting(L"executar_spotlight", L"0") == L"1") && ComandoExecutar(g_query, g_runMode, run);
+    if (hasRun && g_runMode) { top = run; hasTop = true; hasRun = false; }  // aberto pelo Win+R: o comando é o melhor resultado
+    else if (Calculate(g_query, g_calc)) { top = { K_CALC, g_calc, g_calc, g_query }; hasTop = true; }
     else {
         // como no Mac, apps vêm antes de ajustes e arquivos com a mesma nota (e mesmo um pouco menor)
         const Result* best = nullptr;
@@ -1362,6 +1485,7 @@ void Rebuild() {
     if (hasTop) groups.push_back({ Tr(L"Melhor Resultado"), { top } });
     take(appsR, K_APP, 5);
     take(setR, K_SETTING, 5);
+    if (hasRun) groups.push_back({ Tr(L"Executar"), { run } });
     for (Kind k : { K_DOC, K_FOLDER, K_IMAGE, K_MEDIA, K_OTHER }) take(g_files, k, k == K_IMAGE ? 14 : 4);  // imagens: duas fileiras
     if (g_mode == 0) {
         std::vector<Result> web{ { K_WEB, Tr(L"Pesquisar no Google por “") + g_query + L"”", g_query } };
@@ -1489,6 +1613,12 @@ void DrawIcon(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const Result& r,
         simbolo::Draw(dc, L"apple.intelligence", D2D1::RectF(box.left + k, box.top + k, box.right - k, box.bottom - k), br);
         return;
     }
+    if (r.kind == K_RUN && r.detail.empty()) {  // comando sem um .exe achado (URL, ms-settings:...): o símbolo
+        br->SetColor(p.text2);
+        float k = (box.right - box.left) * 0.18f;
+        simbolo::Draw(dc, L"play.fill", D2D1::RectF(box.left + k, box.top + k, box.right - k, box.bottom - k), br);
+        return;
+    }
     if (r.kind == K_CALC || r.kind == K_WEB) {
         br->SetColor(p.text2);
         float k = (box.right - box.left) * 0.12f;
@@ -1555,6 +1685,7 @@ std::wstring Accessory(const Result& r) {
     case K_SETTING: return EhWin(r.target) ? NomeWin() : Tr(L"Ajustes do Sistema");
     case K_WEB: return L"\x2197";
     case K_AI: return L"";
+    case K_RUN: return Tr(L"Executar");
     case K_CALC: return Tr(L"Calculadora");
     default: {
         size_t s = r.detail.find_last_of(L'\\');
@@ -1892,7 +2023,7 @@ void Paint() {
         bool completou = false;
         if (!g_selAll && g_sel >= 0 && g_rows[g_sel].res >= 0) {
             const Result& r = g_res[g_rows[g_sel].res];
-            if (r.kind != K_WEB && r.kind != K_CALC && r.kind != K_AI && Lower(r.name).rfind(Lower(g_query), 0) == 0 && r.name.size() > g_query.size()) {
+            if (r.kind != K_WEB && r.kind != K_CALC && r.kind != K_AI && r.kind != K_RUN && Lower(r.name).rfind(Lower(g_query), 0) == 0 && r.name.size() > g_query.size()) {
                 Text(dc, r.name.substr(g_query.size()), tfF, D2D1::RectF(field.left + tw, 0, field.right, FIELD_H), br, pf.place);
                 completou = true;
             }
@@ -2354,6 +2485,7 @@ Composicao g_comp;  // sílaba ainda em composição no fim da busca (composicao
 
 void Close(bool restore = false) {
     if (!g_open) return;
+    g_runMode = false;
     if (voz::Ouvindo()) voz::Parar();  // o ditado não continua com o Spotlight fechado
     g_comp.Cancela(g_wnd, g_query);
     g_open = false;
@@ -2427,6 +2559,7 @@ void Open(int row, bool reveal) {
         }
         break;
     case K_AI: siri::Perguntar(r.target); break;
+    case K_RUN: Executar(r.target, reveal); break;  // Ctrl+Enter: como administrador
     case K_WEB: {
         std::wstring u = L"https://www.google.com/search?q=";
         for (wchar_t c : r.target) {
@@ -3113,6 +3246,15 @@ void spotlight::OpenMode(int mode) {
     g_chip = 0;
     if (g_open) { g_mode = mode; g_scroll = 0; ModeChanged(); Refresh(); return; }
     OpenWith(mode);
+}
+
+void spotlight::OpenRun() {  // Win+R: o Spotlight no lugar do Executar do Windows
+    if (g_open && g_runMode) { Close(true); g_closedAt = 0; return; }
+    g_chip = 0;
+    if (g_open) { g_runMode = true; g_mode = 0; g_selAll = !g_query.empty(); Refresh(); return; }
+    OpenWith(0);
+    g_runMode = true;
+    Refresh();
 }
 
 static void OpenWith(int mode) {

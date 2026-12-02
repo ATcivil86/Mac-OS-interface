@@ -2671,6 +2671,8 @@ Page Teclado() {
                            Popup(L"Win+H", { L"Ocultar o app", L"Digitação por voz do Windows" },
                                  [] { return Setting(L"atalho_win_h", L"ocultar") == L"voz" ? 1 : 0; },
                                  [](int i) { SetSetting(L"atalho_win_h", i == 1 ? L"voz" : L"ocultar"); }),
+                           Toggle(L"Win+R abre o Spotlight para executar comandos", [] { return Setting(L"executar_spotlight", L"0") == L"1"; },
+                                  [](bool on) { SetSetting(L"executar_spotlight", on ? L"1" : L"0"); }),
                            Note(L"Win+Q encerra o app, Win+H oculta o app e Win+W fecha a janela, como Command no Mac. Desligado, esses atalhos voltam ao Windows.") },
                          L"Atalhos"));
     p.groups.push_back(G({

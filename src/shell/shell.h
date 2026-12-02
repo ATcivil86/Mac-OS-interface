@@ -381,6 +381,7 @@ namespace spotlight {  // Win+Espaço / lupa da barra de menus: busca de apps, a
 bool Create(HINSTANCE hi);
 void Toggle();
 bool IsOpen();
+void OpenRun();           // Win+R: o Spotlight no lugar do Executar (o texto digitado vira um comando)
 void OpenMode(int mode);  // Tahoe: abre direto num modo (1 Aplicativos = o "Apps" do Dock, 2 Arquivos, 3 Ações); de novo fecha
 void Rescan();            // relê a lista de apps (um programa foi instalado ou removido)
 void IconsChanged();      // ícone próprio mudou: os ícones dos apps são lidos de novo (#397)
