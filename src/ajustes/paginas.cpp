@@ -1791,7 +1791,7 @@ Page CentralControle() {
     // issue #40: como no Mac, a barra some e as janelas usam o topo da tela; aparece com o ponteiro no topo
     Row ocultar = Toggle(L"Ocultar e mostrar a barra de menus automaticamente", [] { return Setting(L"barra_ocultar", L"0") == L"1"; },
                          [](bool v) { SetSetting(L"barra_ocultar", v ? L"1" : L"0"); },
-                         L"As janelas usam a tela inteira. Leve o ponteiro até o topo da tela para a barra aparecer.");
+                         L"As janelas usam a tela inteira. Leve o ponteiro até o topo para mostrar a barra sobre o papel de parede.");
     ocultar.icon = 0xE8A7; ocultar.iconColor = C_GRAY;
     // issue #179: tira a barra de menus de vez (para usar outra, como a YASB); volta desligando aqui
     Row desligar = Toggle(L"Desligar a barra de menus", [] { return Setting(L"barra_desligada", L"0") == L"1"; },
@@ -1956,24 +1956,26 @@ Page PersonalizarMesa() {
                            Flag(L"Relógio Digital", L"widget.relogio_digital.on", L"1"), Flag(L"Calendário", L"widget.calendario.on", L"1"),
                            Flag(L"Relógio Mundial", L"widget.mundial.on", L"1"), Flag(L"Nascer do Sol", L"widget.sol.on", L"1"),
                            Flag(L"Bateria", L"widget.bateria.on", L"0"), Flag(L"Memória", L"widget.memoria.on", L"0") }, L"Widgets na Mesa"));
+    const std::vector<std::wstring> clockFonts = {
+        L"SF Pro Display", L"SF Pro Rounded", L"Avenir Next", L"Segoe UI Variable", L"Segoe UI",
+        L"Aptos", L"Bahnschrift", L"Candara", L"Cambria", L"Georgia", L"Constantia",
+        L"Palatino Linotype", L"Century Gothic", L"Trebuchet MS", L"Consolas"
+    };
     p.groups.push_back(G({
-        Popup(L"Fonte do Relógio Digital", { L"SF Pro Display", L"SF Pro Rounded", L"Segoe UI", L"Bahnschrift", L"Georgia", L"Consolas" },
-              [] {
+        Popup(L"Fonte do Relógio Digital", clockFonts,
+              [clockFonts] {
                   std::wstring f = Setting(L"widget.relogio_digital.fonte", L"sf-display");
+                  if (f == L"sf-display") return 0;
                   if (f == L"sf-rounded") return 1;
-                  if (f == L"segoe") return 2;
-                  if (f == L"bahnschrift") return 3;
-                  if (f == L"georgia") return 4;
-                  if (f == L"consolas") return 5;
-                  return 0;
+                  auto it = std::find(clockFonts.begin(), clockFonts.end(), f);
+                  return it == clockFonts.end() ? 0 : (int)(it - clockFonts.begin());
               },
-              [](int i) {
-                  static const wchar_t* fonts[] = { L"sf-display", L"sf-rounded", L"segoe", L"bahnschrift", L"georgia", L"consolas" };
-                  SetSetting(L"widget.relogio_digital.fonte", fonts[std::clamp(i, 0, 5)]);
+              [clockFonts](int i) {
+                  SetSetting(L"widget.relogio_digital.fonte", clockFonts[std::clamp(i, 0, (int)clockFonts.size() - 1)]);
               }),
         Toggle(L"Mostrar segundos", [] { return Setting(L"widget.relogio_digital.segundos", L"0") == L"1"; },
                [](bool on) { SetSetting(L"widget.relogio_digital.segundos", on ? L"1" : L"0"); }),
-        Note(L"O Relógio Digital usa o vidro e o contorno do tema atual. A fonte pode ser escolhida independentemente do tema.")
+        Note(L"O relógio fica sem cápsula de fundo e usa brilho e relevo Liquid Glass no texto. Fontes ausentes no Windows usam a fonte padrão.")
     }, L"Relógio Digital"));
     p.groups.push_back(Plain(Buttons({ { L"Restaurar o Padrão", [] {
         for (auto k : { L"mesa_icone_tamanho", L"mesa_espaco", L"mesa_texto" }) SetSetting(k, L"");

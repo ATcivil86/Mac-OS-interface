@@ -590,12 +590,40 @@ void PaintClock(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, ID2D1StrokeSty
 
 std::wstring DigitalClockFont() {
     std::wstring f = shell::Setting(L"widget.relogio_digital.fonte", L"sf-display");
-    if (f == L"sf-rounded") return L"SF Pro Rounded";
-    if (f == L"segoe") return L"Segoe UI";
-    if (f == L"bahnschrift") return L"Bahnschrift";
-    if (f == L"georgia") return L"Georgia";
-    if (f == L"consolas") return L"Consolas";
-    return L"SF Pro Display";
+    static const std::pair<const wchar_t*, const wchar_t*> fonts[] = {
+        { L"sf-display", L"SF Pro Display" }, { L"sf-rounded", L"SF Pro Rounded" },
+        { L"avenir", L"Avenir Next" }, { L"segoe-variable", L"Segoe UI Variable" },
+        { L"segoe", L"Segoe UI" }, { L"aptos", L"Aptos" },
+        { L"bahnschrift", L"Bahnschrift" }, { L"candara", L"Candara" },
+        { L"cambria", L"Cambria" }, { L"georgia", L"Georgia" },
+        { L"constantia", L"Constantia" }, { L"palatino", L"Palatino Linotype" },
+        { L"century-gothic", L"Century Gothic" }, { L"trebuchet", L"Trebuchet MS" },
+        { L"consolas", L"Consolas" }
+    };
+    const wchar_t* family = L"SF Pro Display";
+    for (const auto& font : fonts) if (f == font.first || f == font.second) { family = font.second; break; }
+
+    static std::map<std::wstring, bool> available;
+    auto it = available.find(family);
+    if (it == available.end()) {
+        IDWriteFontCollection* collection = nullptr;
+        BOOL exists = FALSE; UINT32 index = 0;
+        if (ui::dw && SUCCEEDED(ui::dw->GetSystemFontCollection(&collection)) && collection) {
+            collection->FindFamilyName(family, &index, &exists);
+            collection->Release();
+        }
+        it = available.emplace(family, exists != FALSE).first;
+    }
+    return it->second ? family : ui::family;
+}
+
+void GlassText(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& text, float size,
+               DWRITE_FONT_WEIGHT weight, DWRITE_TEXT_ALIGNMENT align, D2D1_RECT_F r, bool dark, const wchar_t* font) {
+    D2D1_RECT_F shadow = D2D1::RectF(r.left, r.top + 2, r.right, r.bottom + 2);
+    D2D1_RECT_F shine = D2D1::RectF(r.left, r.top - 1, r.right, r.bottom - 1);
+    Txt(dc, br, text, size, weight, align, shadow, C(0, 0, 0, dark ? 0.42f : 0.20f), false, font);
+    Txt(dc, br, text, size, weight, align, r, dark ? C(0.92f, 0.97f, 1, 0.88f) : C(0.08f, 0.13f, 0.18f, 0.90f), false, font);
+    Txt(dc, br, text, size, weight, align, shine, C(1, 1, 1, dark ? 0.38f : 0.48f), false, font);
 }
 
 void PaintDigitalClock(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
@@ -607,15 +635,10 @@ void PaintDigitalClock(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w
     if (time.size() > 5) timeSize *= w < SMALL + 1 ? 0.82f : h > SMALL + 1 ? 0.86f : 0.88f;
     float timeTop = h > SMALL + 1 ? 82.f : 45.f;
     float dateTop = h > SMALL + 1 ? 184.f : w < SMALL + 1 ? 108.f : 132.f;
-    D2D1_COLOR_F ink = dark ? C(1, 1, 1, 0.96f) : C(0.10f, 0.10f, 0.12f, 0.96f);
-    D2D1_COLOR_F shadow = C(0, 0, 0, dark ? 0.28f : 0.18f);
     D2D1_RECT_F tr = D2D1::RectF(8, timeTop - 2, w - 8, timeTop + timeSize + 12);
-    Txt(dc, br, time, timeSize, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER,
-        D2D1::RectF(tr.left, tr.top + 2, tr.right, tr.bottom + 2), shadow, false, font.c_str());
-    Txt(dc, br, time, timeSize, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER, tr, ink, false, font.c_str());
-    Txt(dc, br, date, h > SMALL + 1 ? 18.f : 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-        DWRITE_TEXT_ALIGNMENT_CENTER, D2D1::RectF(10, dateTop, w - 10, dateTop + 26),
-        dark ? C(1, 1, 1, 0.76f) : C(0.12f, 0.12f, 0.14f, 0.74f), false, font.c_str());
+    GlassText(dc, br, time, timeSize, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER, tr, dark, font.c_str());
+    GlassText(dc, br, date, h > SMALL + 1 ? 18.f : 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+              DWRITE_TEXT_ALIGNMENT_CENTER, D2D1::RectF(10, dateTop, w - 10, dateTop + 26), dark, font.c_str());
 }
 
 void PaintBattery(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
@@ -783,7 +806,7 @@ void Paint(Widget& wd) {
     // ao desenho normal do tema claro/escuro.
     g_vidroWidgets = (est == L"transparente" || est == L"tingido") && wd.glass && !backdrop::Current().reduce;
     bool dark = g_dark || g_vidroWidgets;  // vidro: o conteúdo em branco, como no modo escuro
-    if (br && g_vidroWidgets && !g_dark && est == L"transparente") {
+    if (br && wd.kind != K_DIGITAL && g_vidroWidgets && !g_dark && est == L"transparente") {
         // vidro claro sobre papel de parede claro (e a tinta do vidro no 0): o branco some. Uma sombra fixa, fora do
         // ajuste da tinta, mantém o conteúdo legível
         br->SetColor(C(0, 0, 0, 0.16f));
@@ -800,8 +823,8 @@ void Paint(Widget& wd) {
         case K_BATTERY: PaintBattery(dc, br, wd.w, wd.h, dark); break;
         case K_MEMORY: PaintMemory(dc, br, wd.w, wd.h, dark); break;
         }
-        if (liquid::On()) liquid::Rim(dc, D2D1::RectF(0, 0, wd.w, wd.h), WidgetRadius(), dark, 0.9f);  // Tahoe: contorno especular
-        else if (dark) {  // borda clarinha do vidro
+        if (wd.kind != K_DIGITAL && liquid::On()) liquid::Rim(dc, D2D1::RectF(0, 0, wd.w, wd.h), WidgetRadius(), dark, 0.9f);  // Tahoe: contorno especular
+        else if (wd.kind != K_DIGITAL && dark) {  // borda clarinha do vidro
             br->SetColor(C(1, 1, 1, 0.10f));
             dc->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, wd.w - 0.5f, wd.h - 0.5f), WidgetRadius() - 0.5f, WidgetRadius() - 0.5f), br, 1);
         }
@@ -809,6 +832,7 @@ void Paint(Widget& wd) {
     }
     if (st) st->Release();
     ui::GpuEnd(wd.s);
+    if (wd.kind == K_DIGITAL) return;
     D2D1_COLOR_F tint = dark ? C(0.10f, 0.10f, 0.11f, 0.38f)
                       : wd.kind == K_CLOCK || wd.kind == K_DIGITAL || wd.kind == K_BATTERY || wd.kind == K_MEMORY
                           ? C(0.96f, 0.95f, 1.0f, 0.30f) : C(1, 1, 1, 0);
@@ -1287,8 +1311,8 @@ void widgets::Create(HINSTANCE hi) {
     for (auto& wd : g_w) {
         wd.back = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_NOREDIRECTIONBITMAP, bc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, hi, nullptr);
         if (!wd.back) continue;
-        wd.glass = backdrop::Attach(wd.back);
-        if (!wd.glass) {
+        wd.glass = wd.kind != K_DIGITAL && backdrop::Attach(wd.back);
+        if (!wd.glass && wd.kind != K_DIGITAL) {
             DestroyWindow(wd.back);
             wd.back = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, bc.lpszClassName, L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, hi, nullptr);
             DWORD corner = 2; DwmSetWindowAttribute(wd.back, 33, &corner, sizeof(corner));
