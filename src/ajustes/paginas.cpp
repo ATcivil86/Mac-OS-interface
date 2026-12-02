@@ -1983,23 +1983,21 @@ Page PersonalizarMesa() {
         Popup(L"Tom do vidro", { L"Prata", L"Gelo azulado", L"Champagne", L"Verde água" },
               [] { return std::clamp(_wtoi(Setting(L"widget.relogio_digital.tom", L"0").c_str()), 0, 3); },
               [](int i) { SetSetting(L"widget.relogio_digital.tom", std::to_wstring(std::clamp(i, 0, 3))); }),
-        Slider(L"Tamanho do horário", 36, 108,
-               [] { return NumSetting(L"widget.relogio_digital.tamanho", 64); }, SetNum(L"widget.relogio_digital.tamanho"), L"Compacto", L"Grande"),
-        Slider(L"Profundidade do vidro", 0, 100,
-               [] { return NumSetting(L"widget.relogio_digital.profundidade", 62); }, SetNum(L"widget.relogio_digital.profundidade"), L"Suave", L"Profundo"),
-        Slider(L"Brilho especular", 0, 100,
-               [] { return NumSetting(L"widget.relogio_digital.brilho", 72); }, SetNum(L"widget.relogio_digital.brilho"), L"Discreto", L"Intenso"),
-        Slider(L"Opacidade do texto", 15, 100,
-               [] { return NumSetting(L"widget.relogio_digital.opacidade", 88); }, SetNum(L"widget.relogio_digital.opacidade"), L"Translúcido", L"Visível"),
+        Slider(L"Tamanho do horário", 36, 108, [] { return NumSetting(L"widget.relogio_digital.tamanho", 64); },
+               SetNum(L"widget.relogio_digital.tamanho"), L"Compacto", L"Grande"),
+        Slider(L"Profundidade do vidro", 0, 100, [] { return NumSetting(L"widget.relogio_digital.profundidade", 62); },
+               SetNum(L"widget.relogio_digital.profundidade"), L"Suave", L"Profundo"),
+        Slider(L"Brilho especular", 0, 100, [] { return NumSetting(L"widget.relogio_digital.brilho", 72); },
+               SetNum(L"widget.relogio_digital.brilho"), L"Discreto", L"Intenso"),
+        Slider(L"Opacidade do texto", 15, 100, [] { return NumSetting(L"widget.relogio_digital.opacidade", 88); },
+               SetNum(L"widget.relogio_digital.opacidade"), L"Translúcido", L"Visível"),
         Note(L"Widget sem painel de fundo: personaliza fonte, peso, tamanho, tom, profundidade, brilho e opacidade. O desenho usa Direct2D em camadas; refração real do papel de parede dentro dos glifos ainda não está implementada.")
     }, L"Relógio Digital"));
     p.groups.push_back(Plain(Buttons({ { L"Restaurar o Padrão", [] {
         for (auto k : { L"mesa_icone_tamanho", L"mesa_espaco", L"mesa_texto" }) SetSetting(k, L"");
-        for (auto k : { L"widget.relogio_digital.fonte", L"widget.relogio_digital.segundos",
-                        L"widget.relogio_digital.data", L"widget.relogio_digital.peso",
-                        L"widget.relogio_digital.tom", L"widget.relogio_digital.tamanho",
-                        L"widget.relogio_digital.profundidade", L"widget.relogio_digital.brilho",
-                        L"widget.relogio_digital.opacidade" }) SetSetting(k, L"");
+        for (auto k : { L"widget.relogio_digital.fonte", L"widget.relogio_digital.segundos", L"widget.relogio_digital.data",
+                        L"widget.relogio_digital.peso", L"widget.relogio_digital.tom", L"widget.relogio_digital.tamanho",
+                        L"widget.relogio_digital.profundidade", L"widget.relogio_digital.brilho", L"widget.relogio_digital.opacidade" }) SetSetting(k, L"");
         Rebuild();
     } } })));
     return p;
