@@ -545,7 +545,7 @@ pub fn sobre() -> Page {
     if crate::setting("ocultar_windows", "0") != "1" {
         p.groups.push(g(vec![value_s("Windows", &i.windows), value_s("Compilação", &i.build)], "Sistema", ""));
     }
-    let mode = sys::current_resolution();
+    let mode = sys::current_resolution(None);
     p.groups.push(g(vec![button("Tela", "Ajustes de Telas…", || crate::select_side_id("telas"), &cf!("%d × %d", mode.w, mode.h))], "Telas", ""));
     let mut disks = Vec::new();
     for d in sys::disks() {
