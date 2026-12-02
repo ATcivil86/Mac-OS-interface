@@ -619,11 +619,26 @@ std::wstring DigitalClockFont() {
 
 void GlassText(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, const std::wstring& text, float size,
                DWRITE_FONT_WEIGHT weight, DWRITE_TEXT_ALIGNMENT align, D2D1_RECT_F r, bool dark, const wchar_t* font) {
-    D2D1_RECT_F shadow = D2D1::RectF(r.left, r.top + 2, r.right, r.bottom + 2);
-    D2D1_RECT_F shine = D2D1::RectF(r.left, r.top - 1, r.right, r.bottom - 1);
-    Txt(dc, br, text, size, weight, align, shadow, C(0, 0, 0, dark ? 0.42f : 0.20f), false, font);
-    Txt(dc, br, text, size, weight, align, r, dark ? C(0.92f, 0.97f, 1, 0.88f) : C(0.08f, 0.13f, 0.18f, 0.90f), false, font);
-    Txt(dc, br, text, size, weight, align, shine, C(1, 1, 1, dark ? 0.38f : 0.48f), false, font);
+    // Transparent, text-only glass: subtle edge dispersion, inner bevel, translucent body and specular highlight.
+    auto setting = [](const wchar_t* key, const wchar_t* def) {
+        return (float)_wtof(shell::Setting(key, def).c_str());
+    };
+    const float depth = std::clamp(setting(L"widget.relogio_digital.profundidade", L"62") / 100.f, 0.f, 1.f);
+    const float shine = std::clamp(setting(L"widget.relogio_digital.brilho", L"72") / 100.f, 0.f, 1.f);
+    const float opacity = std::clamp(setting(L"widget.relogio_digital.opacidade", L"88") / 100.f, 0.15f, 1.f);
+    const int tone = _wtoi(shell::Setting(L"widget.relogio_digital.tom", L"0").c_str());
+    D2D1_COLOR_F body = tone == 1 ? C(0.78f, 0.91f, 1.0f, 1) :
+                        tone == 2 ? C(1.0f, 0.88f, 0.76f, 1) :
+                        tone == 3 ? C(0.82f, 1.0f, 0.96f, 1) : C(0.94f, 0.98f, 1.0f, 1);
+    D2D1_RECT_F shadow = D2D1::RectF(r.left, r.top + 1.5f + depth * 2.f, r.right, r.bottom + 1.5f + depth * 2.f);
+    D2D1_RECT_F cyan = D2D1::RectF(r.left - 0.65f * depth, r.top, r.right - 0.65f * depth, r.bottom);
+    D2D1_RECT_F rose = D2D1::RectF(r.left + 0.65f * depth, r.top, r.right + 0.65f * depth, r.bottom);
+    D2D1_RECT_F shineRect = D2D1::RectF(r.left, r.top - 1.1f, r.right, r.bottom - 1.1f);
+    Txt(dc, br, text, size, weight, align, shadow, C(0.0f, 0.015f, 0.04f, (dark ? 0.58f : 0.30f) * depth), false, font);
+    Txt(dc, br, text, size, weight, align, cyan, C(0.35f, 0.88f, 1.0f, 0.12f * depth * opacity), false, font);
+    Txt(dc, br, text, size, weight, align, rose, C(1.0f, 0.52f, 0.72f, 0.09f * depth * opacity), false, font);
+    Txt(dc, br, text, size, weight, align, r, C(body.r, body.g, body.b, (dark ? 0.90f : 0.82f) * opacity), false, font);
+    Txt(dc, br, text, size, weight, align, shineRect, C(1.0f, 1.0f, 1.0f, (dark ? 0.52f : 0.66f) * shine * opacity), false, font);
 }
 
 void PaintDigitalClock(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
@@ -631,14 +646,21 @@ void PaintDigitalClock(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w
     std::wstring font = DigitalClockFont();
     std::wstring time = shell::Hora(t, shell::Setting(L"widget.relogio_digital.segundos", L"0") == L"1");
     std::wstring date = idioma::Cap(idioma::DayName(t.wDayOfWeek)) + L", " + idioma::Date(t, 1);
-    float timeSize = w < SMALL + 1 ? 36.f : h > SMALL + 1 ? 86.f : 64.f;
-    if (time.size() > 5) timeSize *= w < SMALL + 1 ? 0.82f : h > SMALL + 1 ? 0.86f : 0.88f;
+    float timeSize = (float)_wtof(shell::Setting(L"widget.relogio_digital.tamanho", L"64").c_str());
+    timeSize = std::clamp(timeSize, 36.f, 108.f);
+    if (w < SMALL + 1) timeSize = std::min(timeSize, 38.f);
+    if (time.size() > 5) timeSize *= w < SMALL + 1 ? 0.82f : 0.90f;
     float timeTop = h > SMALL + 1 ? 82.f : 45.f;
     float dateTop = h > SMALL + 1 ? 184.f : w < SMALL + 1 ? 108.f : 132.f;
+    int weightIndex = std::clamp(_wtoi(shell::Setting(L"widget.relogio_digital.peso", L"1").c_str()), 0, 3);
+    const DWRITE_FONT_WEIGHT weights[] = { DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_MEDIUM,
+        DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_WEIGHT_BOLD };
     D2D1_RECT_F tr = D2D1::RectF(8, timeTop - 2, w - 8, timeTop + timeSize + 12);
-    GlassText(dc, br, time, timeSize, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER, tr, dark, font.c_str());
-    GlassText(dc, br, date, h > SMALL + 1 ? 18.f : 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-              DWRITE_TEXT_ALIGNMENT_CENTER, D2D1::RectF(10, dateTop, w - 10, dateTop + 26), dark, font.c_str());
+    GlassText(dc, br, time, timeSize, weights[weightIndex], DWRITE_TEXT_ALIGNMENT_CENTER, tr, dark, font.c_str());
+    if (shell::Setting(L"widget.relogio_digital.data", L"1") == L"1") {
+        GlassText(dc, br, date, h > SMALL + 1 ? 18.f : 14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                  DWRITE_TEXT_ALIGNMENT_CENTER, D2D1::RectF(10, dateTop, w - 10, dateTop + 26), dark, font.c_str());
+    }
 }
 
 void PaintBattery(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
