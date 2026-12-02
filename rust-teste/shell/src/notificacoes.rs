@@ -21,7 +21,7 @@ use comum::windows::Win32::Graphics::Direct2D::Common::*;
 use comum::windows::Win32::Graphics::Direct2D::*;
 use comum::windows::Win32::Graphics::DirectWrite::*;
 use comum::windows::Win32::Graphics::Dwm::*;
-use comum::windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
+use comum::windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromPoint, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, PAINTSTRUCT};
 use comum::windows::Win32::Graphics::Imaging::*;
 use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::System::SystemInformation::*;
@@ -30,6 +30,7 @@ use comum::windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop
 use comum::windows::Win32::System::WinRT::CreateStreamOverRandomAccessStream;
 use comum::windows::Win32::UI::Accessibility::*;
 use comum::windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use comum::windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
 use comum::windows::Win32::UI::Shell::{IEnumShellItems, IShellItem, IShellItem2, SHCreateItemFromParsingName, BHID_EnumItems, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING};
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
@@ -417,6 +418,7 @@ struct GlassHost {
 struct N {
     wnd: HWND,
     back: HWND,
+    mon: HMONITOR,
     s: ui::GpuSurface,
     open: bool,
     closing: bool,
@@ -481,6 +483,7 @@ fn n() -> &'static mut N {
     NS.get().get_or_insert_with(|| N {
         wnd: HWND::default(),
         back: HWND::default(),
+        mon: HMONITOR::default(),
         s: ui::GpuSurface::default(),
         open: false,
         closing: false,
@@ -1156,9 +1159,33 @@ fn advance(dt: f32) -> bool {
     busy | (before != st.scroll)
 }
 // ================= desenho
+fn target_monitor() -> HMONITOR {
+    unsafe {
+        let mon = n().mon;
+        if !mon.0.is_null() {
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                return mon;
+            }
+        }
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_ok() {
+            return MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        }
+        MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
+    }
+}
 fn sc() -> f32 {
     if n().foto.is_some() {
         return ui::foto_scale();
+    }
+    let mon = n().mon;
+    if !mon.0.is_null() {
+        let mut dx = 96u32;
+        let mut dy = 96u32;
+        if unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) }.is_ok() && dx > 0 {
+            return dx as f32 / 96.0;
+        }
     }
     ui::scale(n().wnd)
 }
@@ -1689,11 +1716,13 @@ unsafe fn continue_layer(dc: &ID2D1DeviceContext, clip: bool, fade: bool) {
 // ================= abrir e fechar
 fn place() {
     let st = n();
+    let mon = target_monitor();
+    st.mon = mon;
     let k = sc();
     unsafe {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), &mut mi);
-        let tp = mi.rcMonitor.top + menubar::top_inset();
+        let _ = GetMonitorInfoW(mon, &mut mi);
+        let tp = mi.rcMonitor.top + if menubar::embaixo() { 0 } else { menubar::height_on(mon) };
         let (w_, h) = ((COL_W * k).round() as i32, 100.max(mi.rcWork.bottom - tp));
         let x = mi.rcMonitor.right - w_;
         let _ = SetWindowPos(st.wnd, HWND_TOPMOST, x, tp, w_, h, SWP_NOACTIVATE);
@@ -2884,6 +2913,9 @@ pub fn banner_visible() -> bool {
     ban_any_in()
 }
 pub fn toggle() {
+    toggle_on(None);
+}
+pub fn toggle_on(mon: Option<HMONITOR>) {
     let st = n();
     if st.open {
         close("clique no relógio / canto ativo");
@@ -2892,6 +2924,14 @@ pub fn toggle() {
     if unsafe { GetTickCount() }.wrapping_sub(st.closed_at) < 300 {
         return;
     }
+    st.mon = mon.unwrap_or_else(|| unsafe {
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_ok() {
+            MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
+        }
+    });
     banner_hide();
     st.open = true;
     menubar::sound_changed(false);

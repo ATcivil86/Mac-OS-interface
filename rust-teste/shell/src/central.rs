@@ -33,6 +33,7 @@ use comum::windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop
 use comum::windows::Win32::System::WinRT::CreateStreamOverRandomAccessStream;
 use comum::windows::Win32::System::Wmi::*;
 use comum::windows::Win32::UI::Controls::WM_MOUSELEAVE;
+use comum::windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
 use comum::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
@@ -221,6 +222,7 @@ struct Slot {
 struct C {
     wnd: HWND,
     back: HWND,
+    mon: HMONITOR,
     s: ui::GpuSurface,
     open: bool,
     glass: bool,
@@ -270,6 +272,7 @@ fn c() -> &'static mut C {
     CS.get().get_or_insert_with(|| C {
         wnd: HWND::default(),
         back: HWND::default(),
+        mon: HMONITOR::default(),
         s: ui::GpuSurface::default(),
         open: false,
         glass: false,
@@ -317,9 +320,33 @@ fn c() -> &'static mut C {
 fn tahoe() -> bool {
     liquid::on()
 }
+fn target_monitor() -> HMONITOR {
+    unsafe {
+        let mon = c().mon;
+        if !mon.0.is_null() {
+            let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                return mon;
+            }
+        }
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_ok() {
+            return MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+        }
+        MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
+    }
+}
 fn sc() -> f32 {
     if c().foto.is_some() {
         return ui::foto_scale();
+    }
+    let mon = c().mon;
+    if !mon.0.is_null() {
+        let mut dx = 96u32;
+        let mut dy = 96u32;
+        if unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) }.is_ok() && dx > 0 {
+            return dx as f32 / 96.0;
+        }
     }
     ui::scale(c().wnd)
 }
@@ -615,10 +642,11 @@ fn veil_show(cc: RECT, below: HWND) {
         return;
     }
     unsafe {
+        let mon = MonitorFromPoint(POINT { x: cc.right - 1, y: cc.top }, MONITOR_DEFAULTTOPRIMARY);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: cc.right - 1, y: cc.top }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(mon, &mut mi);
         let (ww, hh) = (cc.right - cc.left, cc.bottom - cc.top);
-        let top = mi.rcMonitor.top + (menubar::top_inset() as f32 * comum::windows::Win32::UI::HiDpi::GetDpiForWindow(v.w) as f32 / 96.0).round() as i32;
+        let top = mi.rcMonitor.top + if menubar::embaixo() { 0 } else { menubar::height_on(mon) };
         let r = RECT { left: mi.rcMonitor.left.max(cc.left - ww * 3 / 2), top, right: mi.rcMonitor.right, bottom: mi.rcMonitor.bottom.min(cc.bottom + hh * 2 / 3) };
         let _ = SetWindowPos(v.w, below, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
@@ -757,7 +785,7 @@ fn outputs() -> Vec<Out> {
 }
 fn with_monitor(f: impl FnOnce(HANDLE)) {
     unsafe {
-        let mon = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let mon = if c().open && !c().mon.0.is_null() { c().mon } else { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
         let mut n = 0u32;
         if GetNumberOfPhysicalMonitorsFromHMONITOR(mon, &mut n).is_err() || n == 0 {
             return;
@@ -1576,23 +1604,25 @@ fn place() {
     if cs.wnd.0.is_null() {
         return;
     }
+    let mon = target_monitor();
+    cs.mon = mon;
     let k = sc();
     let (wpx, hpx) = ((panel_w() * k).round() as i32, (panel_h() * k).round() as i32);
     unsafe {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let prim = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        let _ = GetMonitorInfoW(prim, &mut mi);
+        let _ = GetMonitorInfoW(mon, &mut mi);
+        let bar_h = if menubar::embaixo() { 0 } else { menubar::height_on(mon) };
         let mut x = mi.rcMonitor.right - wpx - (8.0 * k).round() as i32;
-        let mut y = mi.rcMonitor.top + menubar::height() + (6.0 * k).round() as i32;
+        let mut y = mi.rcMonitor.top + bar_h + (6.0 * k).round() as i32;
         // Tahoe (seção 40): os módulos começam 12 abaixo da barra e terminam a 14 da borda direita
         if tahoe() {
             x = mi.rcMonitor.right - wpx - ((14.0 - T_M) * k).round() as i32;
-            y = mi.rcMonitor.top + menubar::height() + ((12.0 - T_M) * k).round() as i32;
+            y = mi.rcMonitor.top + bar_h + ((12.0 - T_M) * k).round() as i32;
         }
         if liquid::leopard() {
-            y = mi.rcMonitor.top + menubar::height();
+            y = mi.rcMonitor.top + bar_h;
         }
-        let baixo = menubar::reserved_bottom(prim);
+        let baixo = menubar::reserved_bottom(mon);
         if baixo > 0 {
             y = mi.rcMonitor.top.max(mi.rcMonitor.bottom - baixo - hpx - (6.0 * k).round() as i32);
         }
@@ -3607,6 +3637,9 @@ pub fn ilha_escuro() {
     set_tema_escuro(!ui::dark());
 }
 pub fn toggle() {
+    toggle_on(None);
+}
+pub fn toggle_on(mon: Option<HMONITOR>) {
     let cs = c();
     if cs.open {
         close();
@@ -3615,6 +3648,14 @@ pub fn toggle() {
     if unsafe { GetTickCount() }.wrapping_sub(cs.closed_at) < 300 {
         return; // o clique no ícone acabou de fechar (perdeu o foco): não reabre
     }
+    cs.mon = mon.unwrap_or_else(|| unsafe {
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_ok() {
+            MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+        } else {
+            MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
+        }
+    });
     read_fast();
     read_media();
     // brilho: lido numa thread (DDC/CI demora); o painel abre já e o controle aparece quando chegar
