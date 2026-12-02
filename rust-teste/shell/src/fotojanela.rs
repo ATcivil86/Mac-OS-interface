@@ -157,6 +157,18 @@ struct Cap {
     /// sinal: chegou o primeiro
     ev: isize,
     failed: Mutex<bool>,
+    /// Stop já passou: a thread que terminar de abrir depois fecha a captura ela mesma (issue #615)
+    stopped: Mutex<bool>,
+}
+impl Drop for Cap {
+    // o evento fecha com a última referência (a thread que ainda abre a captura pode segurar uma depois do Stop)
+    fn drop(&mut self) {
+        if self.ev != 0 {
+            unsafe {
+                let _ = CloseHandle(HANDLE(self.ev as *mut _));
+            }
+        }
+    }
 }
 unsafe impl Send for Cap {}
 unsafe impl Sync for Cap {}
@@ -188,21 +200,23 @@ pub fn start(hs: &[HWND], srcs: &[RECT]) -> Option<Live> {
     let dv = dev()?;
     let n = hs.len().min(60);
     let mut live = Live { caps: Vec::with_capacity(n) };
-    let mut ths = Vec::new(); // todas ao mesmo tempo, uma thread por janela
+    // todas ao mesmo tempo, uma thread por janela; cada uma avisa pelo canal quando terminou de abrir (ou falhou)
+    let (tx, rx) = std::sync::mpsc::channel::<usize>();
     for i in 0..n {
         let ev = unsafe { CreateEventW(None, true, false, None) }.map(|e| e.0 as isize).unwrap_or(0);
-        let c = Arc::new(Cap { h: hs[i].0 as isize, src: srcs[i], item: Mutex::new(None), pool: Mutex::new(None), session: Mutex::new(None), frame: Mutex::new(None), ev, failed: Mutex::new(false) });
+        let c = Arc::new(Cap { h: hs[i].0 as isize, src: srcs[i], item: Mutex::new(None), pool: Mutex::new(None), session: Mutex::new(None), frame: Mutex::new(None), ev, failed: Mutex::new(false), stopped: Mutex::new(false) });
         live.caps.push(c.clone());
         let dv = dv.clone();
         struct SendDev(IDirect3DDevice);
         unsafe impl Send for SendDev {}
         let sd = SendDev(dv);
-        ths.push(std::thread::spawn(move || {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
             let sd = sd;
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             }
-            let r = (|| -> Result<()> {
+            let r = (|| -> Result<(GraphicsCaptureItem, Direct3D11CaptureFramePool, GraphicsCaptureSession)> {
                 let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
                 let item: GraphicsCaptureItem = unsafe { interop.CreateForWindow(HWND(c.h as *mut _)) }?;
                 let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&sd.0, DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, item.Size()?)?;
@@ -223,23 +237,67 @@ pub fn start(hs: &[HWND], srcs: &[RECT]) -> Option<Live> {
                     }
                     Ok(())
                 }))?;
-                ses.StartCapture()?;
-                *c.item.lock().unwrap() = Some(item);
-                *c.pool.lock().unwrap() = Some(pool);
-                *c.session.lock().unwrap() = Some(ses);
-                Ok(())
+                Ok((item, pool, ses))
             })();
-            if r.is_err() {
+            let mut ok = false;
+            if let Ok((item, pool, ses)) = r {
+                // na trava de `stopped`: ou o Stop ainda não passou e a captura fica guardada para ele fechar, ou já
+                // passou e é fechada aqui mesmo
+                let stopped = c.stopped.lock().unwrap();
+                if *stopped {
+                    let _ = ses.Close();
+                    let _ = pool.Close();
+                } else if ses.StartCapture().is_ok() {
+                    *c.item.lock().unwrap() = Some(item);
+                    *c.pool.lock().unwrap() = Some(pool);
+                    *c.session.lock().unwrap() = Some(ses);
+                    ok = true;
+                } else {
+                    let _ = ses.Close();
+                    let _ = pool.Close();
+                }
+            }
+            if !ok {
                 *c.failed.lock().unwrap() = true;
                 unsafe {
                     let _ = SetEvent(HANDLE(c.ev as *mut _));
                 }
             }
+            let _ = tx.send(i);
             unsafe { CoUninitialize() };
-        }));
+        });
     }
-    for t in ths {
-        let _ = t.join();
+    drop(tx);
+    // issue #615: aqui era um join() de cada thread, sem limite, na thread da interface. Uma captura que não abre
+    // (CreateForWindow/CreateCaptureSession presos) parava o Shell inteiro no clique que revela a mesa. Agora espera
+    // no máximo SETUP_MS; a que não respondeu conta como falha (quem chamou usa a CPU ou as miniaturas do DWM) e a
+    // thread dela termina sozinha, fechando o que abrir (veja `stopped`)
+    const SETUP_MS: u64 = 500;
+    let fim = std::time::Instant::now() + std::time::Duration::from_millis(SETUP_MS);
+    let mut pronta = vec![false; n];
+    let mut faltam = n;
+    while faltam > 0 {
+        let agora = std::time::Instant::now();
+        if agora >= fim {
+            break;
+        }
+        match rx.recv_timeout(fim - agora) {
+            Ok(i) => {
+                if !pronta[i] {
+                    pronta[i] = true;
+                    faltam -= 1;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if faltam > 0 {
+        for (i, c) in live.caps.iter().enumerate() {
+            if !pronta[i] {
+                *c.failed.lock().unwrap() = true;
+            }
+        }
+        log!("foto (GPU): {faltam} de {n} capturas não abriram em {SETUP_MS} ms; seguem sem elas (issue #615)");
     }
     Some(live)
 }
@@ -248,7 +306,8 @@ pub fn grab(live: Option<&Live>, timeout_ms: u32) -> Vec<Gpu> {
     let mut out: Vec<Gpu> = live.caps.iter().map(|_| Gpu { surf: None, w: 0, h: 0 }).collect();
     let (Some(d3d), Some(cd)) = (ui::d3d(), ui::comp()) else { return out };
     unsafe {
-        let evs: Vec<HANDLE> = live.caps.iter().filter(|c| c.ev != 0).map(|c| HANDLE(c.ev as *mut _)).collect();
+        // as que falharam (ou não abriram a tempo no Start) não sinalizam: esperar por elas gastaria o timeout inteiro
+        let evs: Vec<HANDLE> = live.caps.iter().filter(|c| c.ev != 0 && !*c.failed.lock().unwrap()).map(|c| HANDLE(c.ev as *mut _)).collect();
         if !evs.is_empty() {
             let _ = WaitForMultipleObjects(&evs, true, timeout_ms);
         }
@@ -301,6 +360,7 @@ pub fn grab(live: Option<&Live>, timeout_ms: u32) -> Vec<Gpu> {
 }
 pub fn stop(live: Live) {
     for c in &live.caps {
+        *c.stopped.lock().unwrap() = true; // a thread que ainda abre esta captura fecha ela mesma
         if let Some(s) = c.session.lock().unwrap().take() {
             let _ = s.Close();
         }
@@ -311,11 +371,7 @@ pub fn stop(live: Live) {
             let _ = f.Close();
         }
         c.item.lock().unwrap().take();
-        if c.ev != 0 {
-            unsafe {
-                let _ = CloseHandle(HANDLE(c.ev as *mut _));
-            }
-        }
+        // o evento fecha no Drop do Cap
     }
 }
 /// tudo de uma vez: abre, fotografa e fecha
