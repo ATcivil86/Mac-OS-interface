@@ -683,8 +683,23 @@ Page Geral() {
     p.groups.push_back(G({ Link(L"Sobre", [] { Push(L"Sobre", Sobre); }, 0xE7F4, C_GRAY),
                            Link(L"Atualização de Software", [] { Push(L"Atualização de Software", Atualizacao); }, 0xE895, C_GRAY) }));
     p.groups.push_back(G({ Link(L"Armazenamento", [] { Push(L"Armazenamento", Armazenamento); }, 0xEDA2, C_GRAY) }));
-    p.groups.push_back(G({ Uri(L"Compartilhamento por Proximidade", L"ms-settings:crossdevice", 0xE72D, C_BLUE),
-                           Link(L"Itens de Início", [] { Push(L"Itens de Início", Inicio); }, 0xE8FD, C_GRAY) }));
+    // AirDrop = Compartilhamento por Proximidade do Windows, escolhido aqui mesmo (o mesmo valor que o Ajustes do Windows
+    // grava, HKCU\...\CDP NearShareChannelUserAuthzPolicy: 0 desligado, 1 meus dispositivos, 2 todos). A página do Windows
+    // (ms-settings:crossdevice) nem sempre abre sem o Explorador.
+    Row air = Popup(L"AirDrop", { L"Desativado", L"Só Meus Dispositivos", L"Todos" },
+                    [] {
+                        DWORD v = 0, cb = sizeof(v);
+                        RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\CDP", L"NearShareChannelUserAuthzPolicy",
+                                     RRF_RT_REG_DWORD, nullptr, &v, &cb);
+                        return (int)std::min<DWORD>(v, 2);
+                    },
+                    [](int i) {
+                        DWORD v = (DWORD)std::clamp(i, 0, 2);
+                        RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\CDP", L"NearShareChannelUserAuthzPolicy",
+                                        REG_DWORD, &v, sizeof(v));
+                        if (v) SetSetting(L"airdrop_modo", std::to_wstring(v));  // a Central de Controle religa neste modo
+                    });
+    p.groups.push_back(G({ air, Link(L"Itens de Início", [] { Push(L"Itens de Início", Inicio); }, 0xE8FD, C_GRAY) }));
     // Idioma do WacOS (idioma=<código> no ajustes.txt, idioma.h): o Shell troca na hora; este app também;
     // os outros apps abertos leem o idioma ao abrir. Cada idioma aparece com o nome na própria língua.
     std::vector<std::wstring> langs;
