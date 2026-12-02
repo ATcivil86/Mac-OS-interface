@@ -229,6 +229,9 @@ pub fn mesa_dock() -> Page {
         3 => "desligado",
         _ => "0",
     }));
+    // barrinha na borda onde o Dock oculto fica (sugestão do Discord)
+    let mut barra = flag1("Mostrar barra quando o Dock estiver oculto", "dock_barra_oculto", "1");
+    barra.enabled = matches!(setting("ocultar", "0").as_str(), "1" | "inteligente");
     // issue #8: a janela minimizada vai para o ícone do app
     let min_icon = flag1("Minimizar janelas no ícone do aplicativo", "dock_minimizar_no_icone", "0");
     let anim = flag1("Animar aplicativos ao abrir", "animar_abertura", "1");
@@ -249,7 +252,7 @@ pub fn mesa_dock() -> Page {
     // issue #452: as janelas voltam para dentro ao soltar por cima da barra de menus ou do Dock (como no Mac)
     let limites = flag1("Manter as janelas entre a barra de menus e o Dock", "limitar_janelas", "1");
     let pers = link("Personalizar o Dock…", || push_page("Personalizar o Dock", personalizar_dock), 0, 0);
-    p.groups.push(g(vec![size, mag, mag_size, pos, mon_row, hide, min_icon, anim, ind, previa, previa_tam, previa_atraso, limites, dl, pers], "Dock", ""));
+    p.groups.push(g(vec![size, mag, mag_size, pos, mon_row, hide, barra, min_icon, anim, ind, previa, previa_tam, previa_atraso, limites, dl, pers], "Dock", ""));
     // como no macOS 15/26 (Mesa e Dock > Área de Trabalho e Organizador Visual)
     let icons = toggle("Mostrar ícones na mesa", || setting("mesa_icones", "1") != "0", |v| set_setting("mesa_icones", if v { "1" } else { "0" }), "");
     let pers_mesa = link("Personalizar a Mesa…", || push_page("Personalizar a Mesa", personalizar_mesa), 0, 0);
@@ -618,6 +621,10 @@ fn fundo_layout(rr: RectF) -> (RectF, RectF, RectF, RectF) {
 pub fn fundo() -> Page {
     let mut p = Page::default();
     let cur = sys::wallpaper();
+    // o ajuste (Preencher, Ajustar...) lido aqui, ao montar a página: no desenho ele era uma chamada COM ao Explorador
+    // (IDesktopWallpaper) a cada quadro, que processa mensagens enquanto espera e deixava outro desenho começar no meio
+    // deste: a página Papel de Parede piscava (02/12/2026)
+    let fit_atual = sys::wallpaper_fit();
     // como no macOS 26: a imagem atual à esquerda; à direita, numa caixa, o nome e o ajuste (menu), e embaixo os botões
     let c1 = cur.clone();
     let head = custom(128.0, move |c, rr| unsafe {
@@ -628,7 +635,7 @@ pub fn fundo() -> Page {
         }
         fill_rr(c, bx, 12.0, c.group);
         let n = file_stem(&c1);
-        let fit = FIT_NAMES[sys::wallpaper_fit().clamp(0, 5) as usize];
+        let fit = FIT_NAMES[fit_atual.clamp(0, 5) as usize];
         let fw = crate::text_width(fit, &c.body);
         text(c, if n.is_empty() { "Imagem de fundo" } else { &n }, rf(bx.left + 12.0, bx.top, bx.right - fw - 50.0, bx.bottom), &c.body, c.text);
         text(c, fit, rf(bx.right - 38.0 - fw, bx.top, bx.right - 30.0, bx.bottom), &c.body, c.text);

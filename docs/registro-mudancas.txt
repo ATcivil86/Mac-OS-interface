@@ -2354,3 +2354,7 @@ Compilado (tudo), instalado, Shell e reserva do Finder reiniciados às 23:07 sem
   WacOS-2026-12-02.zip (185 MB, versao.txt = build-63) + AuthUX-source-f72696b.tar.gz, marcada como Latest.
   Notas em dist/notas-63.md, texto do Discord em dist/discord-63.md. Respondidos 43 issues (dist/resp-63.py),
   fechados os corrigidos. DESFAZER: não apagar a release (regra); publicar uma build nova por cima.
+
+02/12/2026 - build-64 publicada (Rust, edição única) do 8700bb7: correções das regressões da build-63, atalhos
+  personalizáveis, PRs portados; AuthUX 3e254e3 anexado (.tar.gz); notas com a explicação do falso positivo do Defender
+  (dist/notas-64.md). Código público do main sincronizado (dba7084). DESFAZER: não apagar a release; publicar outra.

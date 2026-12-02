@@ -2126,12 +2126,19 @@ fn barra_geo(max_s: f32) -> (f32, f32, f32, f32) {
 /// medido ao desenhar, e a rolagem ficava além do fim, com o pé da janela vazio até rolar de novo: volta e redesenha
 fn prende_rolo() {
     let m = max_scroll();
-    if a().scroll <= m && a().scroll_target <= m {
+    if a().scroll <= m + 0.5 && a().scroll_target <= m + 0.5 {
         return;
     }
     a().scroll = a().scroll.min(m);
     a().scroll_target = a().scroll_target.min(m);
-    invalidate();
+    // o content_h é medido no desenho: se ele oscilar entre dois valores, prender e redesenhar a cada quadro piscava a
+    // janela (pedido de 02/12, "Ajustes piscando"). Um redesenho de correção a cada 250 ms no máximo
+    static ULT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let agora = unsafe { GetTickCount() };
+    if agora.wrapping_sub(ULT.load(Ordering::Relaxed)) >= 250 {
+        ULT.store(agora, Ordering::Relaxed);
+        invalidate();
+    }
 }
 fn render(rt: &ID2D1RenderTarget) {
     render_pagina(rt);
