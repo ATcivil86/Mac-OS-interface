@@ -475,7 +475,7 @@ void RunStartupApps();                  // shell do Windows: Run e pastas Inicia
 }
 namespace notificacoes {  // Central de Notificações: clique na data/hora da barra de menus (notificacoes.cpp)
 bool Create(HINSTANCE hi);
-void Toggle();
+void Toggle(HMONITOR mon = nullptr);
 bool IsOpen();
 bool BannerVisible();  // um banner está na tela (Tahoe: o relógio da barra ganha a pílula de destaque)
 void IconsChanged();   // ícone próprio do Dock mudou (apps::ReloadIcons): relê os ícones das notificações

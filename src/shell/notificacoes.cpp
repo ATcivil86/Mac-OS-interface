@@ -18,6 +18,7 @@
 #include <dwmapi.h>
 #include <wincodec.h>
 #include <shcore.h>
+#include <shellscalingapi.h>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <propkey.h>
@@ -75,6 +76,7 @@ const UINT WM_NC_FRAME = WM_APP + 90, WM_NC_DATA = WM_APP + 91, WM_NC_NEW = WM_A
 const UINT_PTR T_TICK = 1, T_FOCO = 2, T_ANIM = 3;  // T_FOCO: confere quem ficou na frente depois de perder o foco "para ninguém"
 
 HWND g_wnd, g_back;
+HMONITOR g_mon = nullptr;
 bool IsOurBanner(HWND h) { wchar_t c[64] = {}; GetClassNameW(h, c, 64); return wcsstr(c, L"Notifica") != nullptr || wcsstr(c, L"Banner") != nullptr; }
 ui::GpuSurface g_s;
 bool g_open, g_closing, g_menu;
@@ -760,7 +762,22 @@ std::vector<Hit> g_hits;
 std::wstring g_hover;       // chave do cartão sob o mouse
 std::wstring g_hoverPart;   // "x" (✕ do cartão), "opt" (Opções) ou ""
 
-float Sc() { return ui::Scale(g_wnd); }
+HMONITOR TargetMonitor() {
+    MONITORINFO mi{ sizeof(mi) };
+    if (g_mon && GetMonitorInfoW(g_mon, &mi)) return g_mon;
+    POINT pt{};
+    if (GetCursorPos(&pt)) return MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+    return MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+}
+
+float Sc() {
+    if (g_mon) {
+        UINT dx = 96, dy = 96;
+        if (SUCCEEDED(GetDpiForMonitor(g_mon, MDT_EFFECTIVE_DPI, &dx, &dy)) && dx)
+            return dx / 96.f;
+    }
+    return ui::Scale(g_wnd);
+}
 
 ID2D1Bitmap* IconFor(ID2D1DeviceContext* dc, const Group& g) {
     auto it = g_icons.find(g.aumid);
@@ -1217,10 +1234,12 @@ void Paint() {
 
 // ================= abrir e fechar
 void Place() {
+    HMONITOR mon = TargetMonitor();
+    g_mon = mon;
     float sc = Sc();
     MONITORINFO mi{ sizeof(mi) };
-    GetMonitorInfoW(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &mi);
-    int top = mi.rcMonitor.top + menubar::TopInset();
+    GetMonitorInfoW(mon, &mi);
+    int top = mi.rcMonitor.top + (menubar::Embaixo() ? 0 : menubar::HeightOn(mon));
     int w = (int)std::lround(COL_W * sc), h = std::max(100, (int)mi.rcWork.bottom - top);
     int x = mi.rcMonitor.right - w;
     SetWindowPos(g_wnd, HWND_TOPMOST, x, top, w, h, SWP_NOACTIVATE);
@@ -2059,9 +2078,15 @@ void notificacoes::IconsChanged() {
 }
 bool notificacoes::BannerVisible() { return BanAnyIn(); }
 
-void notificacoes::Toggle() {
+void notificacoes::Toggle(HMONITOR mon) {
     if (g_open) { Close(L"clique no relógio / canto ativo"); return; }
     if (GetTickCount() - g_closedAt < 300) return;  // o clique no relógio acabou de fechar (perdeu o foco): não reabre
+    if (!mon) {
+        POINT pt{};
+        mon = GetCursorPos(&pt) ? MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+                                : MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
+    }
+    g_mon = mon;
     BannerHide();
     g_open = true;
     menubar::SoundChanged(false);  // o ícone da barra ganha a cápsula do Tahoe

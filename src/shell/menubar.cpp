@@ -2323,7 +2323,7 @@ void Click(D2D1_POINT_2F p, bool right) {
     }  // painel da Central de Controle (central.cpp)
     case K_LETRA: ilha::LetraToggle(); break;  // #342: liga/desliga a letra (na ilha e aqui em cima)
     case K_CLOCK: {
-        if (!right) { notificacoes::Toggle(); break; }  // clique: Central de Notificações; botão direito: data e ajustes
+        if (!right) { notificacoes::Toggle(MonitorFromWindow(Cur(), MONITOR_DEFAULTTONEAREST)); break; }  // clique: Central de Notificações; botão direito: data e ajustes
         SYSTEMTIME st; GetLocalTime(&st);
         wchar_t full[128] = {};
         GetDateFormatEx(idioma::Locale(), DATE_LONGDATE, &st, nullptr, full, 128, nullptr);
