@@ -600,7 +600,7 @@ fn trimmed(size: f32, wt: DWRITE_FONT_WEIGHT, a: DWRITE_TEXT_ALIGNMENT) -> IDWri
     tf
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, s_: &str, tf: &IDWriteTextFormat, r: RectF, br: &ID2D1SolidColorBrush) {
-    dc.DrawText(&w(s_), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(s_), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 unsafe fn paint_on(dc: &ID2D1DeviceContext) {
     let st = s();

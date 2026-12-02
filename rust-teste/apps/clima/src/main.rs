@@ -548,7 +548,7 @@ fn paint_golden() {
             text(idioma::compass(k), tf("hdr"), rf(c.x + s - 8.0, c.y - co - 8.0, c.x + s + 8.0, c.y - co + 8.0), white);
         }
         text(&(w.wind.round() as i32).to_string(), tf("condtitle"), rf(c.x - 20.0, c.y - 12.0, c.x + 20.0, c.y + 6.0), white);
-        text("km/h", tf("hdr"), rf(c.x - 20.0, c.y + 3.0, c.x + 20.0, c.y + 15.0), white);
+        text(&tr("km/h"), tf("hdr"), rf(c.x - 20.0, c.y + 3.0, c.x + 20.0, c.y + 15.0), white);
     }
     glass_card(c3);
     text(&tr("Condições"), tf("condtitle"), rf(c3.left + 14.0, c3.top + 10.0, c3.right, c3.top + 28.0), white);
@@ -777,7 +777,7 @@ fn paint() {
     };
     quad(0, &tr("SENSAÇÃO"), &graus(w.feels), &sensacao(w));
     quad(1, &tr("UMIDADE"), &format!("{}%", w.hum.round() as i32), "");
-    quad(2, &tr("VENTO"), &format!("{} km/h", w.wind.round() as i32), "");
+    quad(2, &tr("VENTO"), &format!("{} {}", w.wind.round() as i32, tr("km/h")), "");
     if let Some(d0) = w.days.first() {
         quad(3, &tr("NASCER DO SOL"), &hm_of(d0.rise, w.off), &format!("{}{}", tr("Pôr do sol: "), hm_of(d0.set, w.off)));
     }

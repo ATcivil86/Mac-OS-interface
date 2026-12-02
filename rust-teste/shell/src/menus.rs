@@ -155,11 +155,12 @@ fn menu_r() -> f32 {
 }
 /// macOS 27: o menu da Apple tem símbolo só nestes
 fn golden_icon(label: &str) -> bool {
+    let label = &comum::idioma::reverso(label);
     ["Ajustes", "Settings", "System Settings", "Preferências", "Preferences", "Sobre Este", "About This", "App Store", "Microsoft Store"].iter().any(|k| label.starts_with(k))
 }
 /// Tahoe: um símbolo (Segoe Fluent Icons) pelo nome do item (o mesmo de menu/context_menu.cpp AutoIcon)
 pub fn auto_icon(label: &str) -> u16 {
-    let s_ = label.to_lowercase();
+    let s_ = comum::idioma::reverso(label).to_lowercase();
     let has = |k: &str| s_.contains(k);
     let st = |k: &str| s_.starts_with(k);
     let tab: &[(&dyn Fn() -> bool, u16)] = &[
@@ -417,15 +418,15 @@ unsafe fn paint_on(l: &Level, rt: &ID2D1DeviceContext) {
         }
         if it.icon != 0 && !it.checked {
             if let Some(fi) = &tf_icon {
-                rt.DrawText(&[it.icon], fi, &rf(13.0, it.r.top, 33.0, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                comum::cjk::draw(&rt, &[it.icon], fi, &rf(13.0, it.r.top, 33.0, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
             }
         }
-        rt.DrawText(&w(&it.label), &tf, &rf(l.text_l, it.r.top, l.w - TEXTR, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &w(&it.label), &tf, &rf(l.text_l, it.r.top, l.w - TEXTR, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         if !it.shortcut.is_empty() {
             if !hot {
                 br.SetColor(&if it.disabled { dim } else { gray });
             }
-            rt.DrawText(&w(&it.shortcut), &tf_r, &rf(l.text_l, it.r.top, l.w - TEXTR - if it.sub { 16.0 } else { 0.0 }, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt, &w(&it.shortcut), &tf_r, &rf(l.text_l, it.r.top, l.w - TEXTR - if it.sub { 16.0 } else { 0.0 }, it.r.bottom), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
         if it.sub {
             // ›

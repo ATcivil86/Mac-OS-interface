@@ -247,7 +247,7 @@ fn text_h(s_: &str, tf: &IDWriteTextFormat, width: f32) -> f32 {
         return 0.0;
     }
     unsafe {
-        ui::dw().CreateTextLayout(&w(s_), tf, width, 4000.0).ok().and_then(|l| {
+        comum::cjk::layout(&ui::dw(), &w(s_), tf, width, 4000.0).ok().and_then(|l| {
             let mut m = DWRITE_TEXT_METRICS::default();
             l.GetMetrics(&mut m).ok().map(|_| m.height)
         })
@@ -255,7 +255,7 @@ fn text_h(s_: &str, tf: &IDWriteTextFormat, width: f32) -> f32 {
     .unwrap_or(0.0)
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF) {
-    dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 /// o ícone no lugar r ("sym:pc": o computador em alumínio do Sobre Este Mac)
 unsafe fn draw_icone(dc: &ID2D1DeviceContext, r: RectF) {

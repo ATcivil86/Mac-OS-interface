@@ -1109,7 +1109,7 @@ fn colors() -> Pal {
 }
 unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, s: &str, r: RectF, tf: &IDWriteTextFormat, cl: Cor) {
     br.SetColor(&cl);
-    dc.DrawText(&w(s), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(s), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 unsafe fn sym(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &str, fb: u16, r: RectF, cl: Cor) {
     br.SetColor(&cl);
@@ -1155,7 +1155,7 @@ unsafe fn sym(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &str, fb
         tf
     });
     let (cx, cy) = ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0);
-    dc.DrawText(&[fb], &*tf, &rf(cx - s / 2.0, cy - s / 2.0, cx + s / 2.0, cy + s / 2.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &[fb], &*tf, &rf(cx - s / 2.0, cy - s / 2.0, cx + s / 2.0, cy + s / 2.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 fn rt_of(dc: &ID2D1DeviceContext) -> ID2D1RenderTarget {
     dc.cast().unwrap()

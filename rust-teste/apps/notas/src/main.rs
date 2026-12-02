@@ -848,12 +848,12 @@ fn text(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, s: &str, tf: &IDWrite
     }
     unsafe {
         br.SetColor(&c);
-        rt.DrawText(&w(s), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &w(s), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 fn text_w(tf: &IDWriteTextFormat, s: &str) -> f32 {
     unsafe {
-        let Ok(l) = dw().CreateTextLayout(&w(s), tf, 4000.0, 100.0) else { return 0.0 };
+        let Ok(l) = comum::cjk::layout(&dw(), &w(s), tf, 4000.0, 100.0) else { return 0.0 };
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = l.GetMetrics(&mut m);
         m.widthIncludingTrailingWhitespace
@@ -1381,7 +1381,7 @@ unsafe fn draw_sheet(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, pal: &Pa
     let mut wd = 280.0;
     let mut x = (cw - wd) / 2.0;
     let y = TOOLBAR_H + 10.0;
-    let ml = dw().CreateTextLayout(&w(&sh.msg), &a().f.f11, wd - 40.0, 400.0).ok();
+    let ml = comum::cjk::layout(&dw(), &w(&sh.msg), &a().f.f11, wd - 40.0, 400.0).ok();
     let mut mh = 0.0;
     if let Some(ml) = &ml {
         let _ = ml.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);

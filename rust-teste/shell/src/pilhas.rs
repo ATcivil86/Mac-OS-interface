@@ -300,7 +300,7 @@ unsafe fn draw_icon(dc: &ID2D1DeviceContext, f: &mut File, cx: f32, cy: f32, siz
     }
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF) {
-    dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 /// o corpo e a setinha numa peça só (Leopard) ou só a setinha
 unsafe fn arrow_shape(body: f32, rr_: f32, with_body: bool) -> Option<ID2D1PathGeometry> {

@@ -1293,7 +1293,7 @@ unsafe fn gradient(rt: &ID2D1RenderTarget, stops: &[(f32, Cor)], a: Ponto, b: Po
 }
 unsafe fn txt(rt: &ID2D1RenderTarget, t: &str, tf: &IDWriteTextFormat, r: RectF, b: &ID2D1SolidColorBrush) {
     let w_ = w(t);
-    rt.DrawText(&w_, tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&rt, &w_, tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 fn bar_size(bar: HWND) -> (f32, f32, f32) {
     if let Some((w_, h)) = s().foto {
@@ -1473,7 +1473,7 @@ unsafe fn render_on(rt: &ID2D1RenderTarget, bar: HWND, wd: f32, hd: f32, sc: f32
     let tf_icon = s().tf_icon.clone().unwrap();
     let glyph = |g: u16, bx: RectF| {
         let gg = [g];
-        rt.DrawText(&gg, &tf_icon, &bx, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &gg, &tf_icon, &bx, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     };
     // Leopard (captura do 10.5): a lupa do Spotlight é o último item, na ponta direita
     if leo && shell::setting("barra_spotlight", "1") == "1" {

@@ -680,7 +680,7 @@ fn font(size: f32, wt: DWRITE_FONT_WEIGHT, serif: bool, fam: i32) -> IDWriteText
         let _ = tf.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
         let mut b = size * 0.8;
-        if let Ok(l) = dw().CreateTextLayout(&w("0"), &tf, 1000.0, 1000.0) {
+        if let Ok(l) = comum::cjk::layout(&dw(), &w("0"), &tf, 1000.0, 1000.0) {
             let mut lm = [DWRITE_LINE_METRICS::default()];
             let mut n = 0u32;
             if l.GetLineMetrics(Some(&mut lm), &mut n).is_ok() && n > 0 {
@@ -700,7 +700,7 @@ fn tw(tf: &IDWriteTextFormat, s: &str) -> f32 {
         return 0.0;
     }
     unsafe {
-        let Ok(l) = dw().CreateTextLayout(&w(s), tf, 8000.0, 1000.0) else { return 0.0 };
+        let Ok(l) = comum::cjk::layout(&dw(), &w(s), tf, 8000.0, 1000.0) else { return 0.0 };
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = l.GetMetrics(&mut m);
         m.widthIncludingTrailingWhitespace
@@ -715,7 +715,7 @@ fn text_at(rt: &ID2D1RenderTarget, br: &ID2D1SolidColorBrush, s: &str, size: f32
     let top = baseline - baseline_of(size, wt, serif, fam);
     unsafe {
         br.SetColor(&c);
-        rt.DrawText(&w(s), &tf, &rf(x, top, x + 8000.0, top + size * 2.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &w(s), &tf, &rf(x, top, x + 8000.0, top + size * 2.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 fn run_size(size: f32, lvl: i32) -> f32 {
@@ -2599,7 +2599,7 @@ unsafe fn render_into(rt: &ID2D1RenderTarget) {
         let _ = tt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
         let _ = tt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         br.SetColor(&rgb(0, 0, 0, if a().active { 0.85 } else { 0.45 }));
-        rt.DrawText(&w(&tr("Calculadora")), &tt, &rf(80.0, 0.0, cw - 80.0, 22.0), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &w(&tr("Calculadora")), &tt, &rf(80.0, 0.0, cw - 80.0, 22.0), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         if a().mode != Mode::Prog {
             let lcd = rf(side() + 10.0, 30.0, cw - 10.0, keys_top() - 10.0);
             if let Some(lb) = linear(rt, &[(0.0, rgb(226, 234, 190, 1.0)), (1.0, rgb(240, 245, 205, 1.0))], pt(0.0, lcd.top), pt(0.0, lcd.bottom)) {

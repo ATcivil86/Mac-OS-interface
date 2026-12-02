@@ -519,7 +519,7 @@ pub unsafe fn draw_icon_grid(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Sol
             continue;
         }
         let lr = to_view(label_doc(i as usize));
-        if let Ok(tl) = app2d::dw().CreateTextLayout(&w(&e.label), &tf_label, lr.right - lr.left, lr.bottom - lr.top) {
+        if let Ok(tl) = comum::cjk::layout(&app2d::dw(), &w(&e.label), &tf_label, lr.right - lr.left, lr.bottom - lr.top) {
             let mut m = DWRITE_TEXT_METRICS::default();
             let _ = tl.GetMetrics(&mut m);
             if e.sel {

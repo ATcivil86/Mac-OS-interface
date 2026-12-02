@@ -216,7 +216,7 @@ fn paint_leopard() {
             });
             let cx = m.pad_x + st.sel as f32 * m.pitch + m.tile / 2.0;
             br.SetColor(&col(1.0, 1.0, 1.0, 0.97));
-            dc.DrawText(&w(&e.name), &TF.with(|t| t.clone()), &rf(cx - 140.0, m.label_cy - 10.0, cx + 140.0, m.label_cy + 10.0), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&dc, &w(&e.name), &TF.with(|t| t.clone()), &rf(cx - 140.0, m.label_cy - 10.0, cx + 140.0, m.label_cy + 10.0), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
     ui::gpu_end(&mut st.s);
@@ -279,7 +279,7 @@ fn paint() {
             let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             let cx = m.pad_x + st.sel as f32 * m.pitch + m.tile / 2.0;
             br.SetColor(&if dark { col(1.0, 1.0, 1.0, 0.80) } else { col(0.0, 0.0, 0.0, 0.70) });
-            dc.DrawText(&w(&e.name), &tf, &rf(cx - 120.0, m.label_cy - 10.0, cx + 120.0, m.label_cy + 10.0), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&dc, &w(&e.name), &tf, &rf(cx - 120.0, m.label_cy - 10.0, cx + 120.0, m.label_cy + 10.0), &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
     ui::gpu_end(&mut st.s);

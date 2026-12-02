@@ -700,7 +700,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext, g: &Geo) {
     };
     let txt = |t: &str, tf: &IDWriteTextFormat, r: RectF, c: Cor| {
         br.SetColor(&c);
-        dc.DrawText(&w(t), tf, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&dc, &w(t), tf, &r, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     };
     // busca
     let sr = search_rect(g);

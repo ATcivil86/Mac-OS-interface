@@ -1287,7 +1287,7 @@ unsafe fn draw_icons(rt: &ID2D1RenderTarget) {
         }
         let it = &st.items[i];
         let lb = label_box(it);
-        let Ok(lay) = ui::dw().CreateTextLayout(&w(&it.name), &tf, lb.right - lb.left, lb.bottom - lb.top) else { continue };
+        let Ok(lay) = comum::cjk::layout(&ui::dw(), &w(&it.name), &tf, lb.right - lb.left, lb.bottom - lb.top) else { continue };
         let claro = !it.sel && label_on_light(&lb);
         if it.sel {
             let mut tm = DWRITE_TEXT_METRICS::default();

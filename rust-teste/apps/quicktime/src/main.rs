@@ -216,7 +216,7 @@ fn paint_bar() {
             rt2.DrawRoundedRectangle(&rr(rf(0.5, 0.5, ww - 0.5, hh - 0.5), 14.0, 14.0), b, 1.0, None);
             let txt = |t: &str, f: &str, r: RectF, al: f32| {
                 b.SetColor(&col(1.0, 1.0, 1.0, al));
-                rt2.DrawText(&w(t), tf(f), &r, b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                comum::cjk::draw(&rt2, &w(t), tf(f), &r, b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
             };
             let (cy, cx) = (24.0, ww / 2.0);
             txt(if vol <= 0.01 { "\u{E74F}" } else { "\u{E767}" }, "icon", rf(10.0, cy - 12.0, 34.0, cy + 12.0), 0.85);
@@ -297,7 +297,7 @@ fn paint_top() {
             b.SetColor(&col(0.6, 0.6, 0.62, 1.0));
             rt2.FillRectangle(&rf(90.5, cy - 6.5, 94.0, cy - 3.0), b);
             b.SetColor(&col(1.0, 1.0, 1.0, 0.92));
-            rt2.DrawText(&w(&name), tf("top"), &rf(101.5, 0.0, ww - 12.0, GG_TOP), b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt2, &w(&name), tf("top"), &rf(101.5, 0.0, ww - 12.0, GG_TOP), b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         });
         let mut above = GetWindow(wnd(), GW_HWNDPREV).unwrap_or_default();
         if above == top {

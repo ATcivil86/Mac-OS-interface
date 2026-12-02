@@ -86,12 +86,12 @@ unsafe fn px_guia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, ca: RectF)
     let tit = tr(titulo);
     let (_, th) = medir(&tit, &tf_t, tw);
     br.SetColor(&tinta(&alfa(WHITE, t)));
-    dc.DrawText(&w(&tit), &tf_t, &rf(tx, ca.top + 22.0, ca.right, ca.top + 26.0 + th), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(&tit), &tf_t, &rf(tx, ca.top + 22.0, ca.right, ca.top + 26.0 + th), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     let tf_c = fonte_q(13.0, DWRITE_FONT_WEIGHT_NORMAL);
     let corpo = tr(texto);
     let (_, ch) = medir(&corpo, &tf_c, tw);
     br.SetColor(&tinta(&col(1.0, 1.0, 1.0, 0.72 * t)));
-    dc.DrawText(&w(&corpo), &tf_c, &rf(tx, ca.top + 32.0 + th, ca.right, ca.top + 36.0 + th + ch), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(&corpo), &tf_c, &rf(tx, ca.top + 32.0 + th, ca.right, ca.top + 36.0 + th + ch), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     // Anterior / Próximo (no último, Concluir: volta ao Início)
     let by = fr.bottom - 30.0;
     let ultimo = passo + 1 == n;

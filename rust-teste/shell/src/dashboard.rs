@@ -111,7 +111,7 @@ fn f(size: f32, bold: bool, center: bool) -> IDWriteTextFormat {
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: &IDWriteTextFormat, r: RectF, c: Cor) {
     br.SetColor(&c);
-    dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 unsafe fn grad(dc: &ID2D1DeviceContext, r: RectF, rad: f32, stops: &[(f32, Cor)], ellipse: bool) {
     let Some(lb) = linear(&dc.cast().unwrap(), stops, pt(0.0, r.top), pt(0.0, r.bottom)) else { return };

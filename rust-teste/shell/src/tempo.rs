@@ -311,7 +311,7 @@ unsafe fn nebula(dc: &ID2D1DeviceContext, c: Ponto, rx: f32, ry: f32, cl: Cor) {
     }
 }
 unsafe fn txt(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, f: &IDWriteTextFormat, r: RectF) {
-    dc.DrawText(&w(t), f, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(t), f, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 unsafe fn draw_window(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, sn: &Snap, r: RectF, front: bool) {
     let st = s();

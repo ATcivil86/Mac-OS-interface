@@ -496,7 +496,7 @@ impl Canvas {
             let Some(mut tf) = comum::cjk::format(dw, &f.face, w_, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") else { return };
             if !wrap {
                 // a SF Pro é mais larga que a fonte do Windows: encolhe até 85% para caber no controle
-                if let Ok(lay) = dw.CreateTextLayout(&sw, &tf, 10000.0, 1000.0) {
+                if let Ok(lay) = comum::cjk::layout(&dw, &sw, &tf, 10000.0, 1000.0) {
                     let mut m = DWRITE_TEXT_METRICS::default();
                     let _ = lay.GetMetrics(&mut m);
                     let avail = r.right - r.left;
@@ -513,7 +513,7 @@ impl Canvas {
             let tr = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 };
             let _ = tf.SetTrimming(&tr, None);
             self.set(cc);
-            self.rt().DrawText(&sw, &tf, &r, self.br(), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&self.rt(), &sw, &tf, &r, self.br(), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
 }
@@ -546,7 +546,7 @@ fn text_width(s: &str, size: f32, weight: DWRITE_FONT_WEIGHT, trailing: bool) ->
     let sw: Vec<u16> = s.encode_utf16().collect();
     unsafe {
         let tf = comum::cjk::format(dw, &f.face, weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br")?;
-        let lay = dw.CreateTextLayout(&sw, &tf, 4000.0, 400.0).ok()?;
+        let lay = comum::cjk::layout(&dw, &sw, &tf, 4000.0, 400.0).ok()?;
         let mut m = DWRITE_TEXT_METRICS::default();
         lay.GetMetrics(&mut m).ok()?;
         Some(if trailing { m.widthIncludingTrailingWhitespace } else { m.width })
@@ -562,7 +562,7 @@ fn text_height(s: &str, size: f32, weight: DWRITE_FONT_WEIGHT, width: f32) -> f3
     unsafe {
         let Some(tf) = comum::cjk::format(dw, &f.face, weight, DWRITE_FONT_STYLE_NORMAL, size, "pt-br") else { return 0.0 };
         let _ = tf.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        let Ok(lay) = dw.CreateTextLayout(&sw, &tf, width, 4000.0) else { return 0.0 };
+        let Ok(lay) = comum::cjk::layout(&dw, &sw, &tf, width, 4000.0) else { return 0.0 };
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = lay.GetMetrics(&mut m);
         m.height

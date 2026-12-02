@@ -308,7 +308,7 @@ unsafe fn draw_space(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, i: usiz
         comum::leopard::metal(&rt, rf(q.left, q.top, q.right, q.top + bh), true, false, true, 3.0);
         if q.right - q.left > 40.0 {
             br.SetColor(&col(0.0, 0.0, 0.0, 0.8));
-            dc.DrawText(&w(&w_.title), ft, &rf(q.left + 4.0, q.top, q.right - 4.0, q.top + bh), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&dc, &w(&w_.title), ft, &rf(q.left + 4.0, q.top, q.right - 4.0, q.top + bh), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
         if let Some(b) = bmp(&rt, &mut w_.bmp, &w_.icon) {
             let sz = 40.0f32.min((q.right - q.left).min(q.bottom - q.top - bh) * 0.5);
@@ -378,7 +378,7 @@ unsafe fn paint_on(dc: &ID2D1DeviceContext) {
                     br.SetColor(&col(0.0, 0.0, 0.0, 0.55 * k));
                     dc.FillRoundedRectangle(&rr(nb, 11.0, 11.0), &br);
                     br.SetColor(&col(1.0, 1.0, 1.0, 0.95 * k));
-                    dc.DrawText(&w(&(i + 1).to_string()), &fnum, &nb, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                    comum::cjk::draw(&dc, &w(&(i + 1).to_string()), &fnum, &nb, &br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 }
             }
             dc.PopLayer();

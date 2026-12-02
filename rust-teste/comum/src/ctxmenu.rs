@@ -255,12 +255,13 @@ fn leopard() -> bool {
     !t && if *GLASS_SET.get() { GLASS.get().leopard } else { FILE_THEME.lock().unwrap().3 }
 }
 fn golden_icon(l: &str) -> bool {
+    let l = &crate::idioma::reverso(l);
     ["Ajustes", "Settings", "System Settings", "Preferências", "Preferences", "Sobre Este", "About This", "App Store", "Microsoft Store"].iter().any(|k| l.starts_with(k))
 }
 
 /// Ícone do Tahoe (glifo da Segoe Fluent Icons) pelo nome do item, para os menus que não escolhem os seus; 0 = nenhum
 pub fn auto_icon(label: &str) -> u16 {
-    let s = label.to_lowercase();
+    let s = crate::idioma::reverso(label).to_lowercase();
     let has = |k: &str| s.contains(k);
     let starts = |k: &str| s.starts_with(k);
     if has("nova aba") || has("new tab") {
@@ -1222,7 +1223,7 @@ fn apply_effects(h: HWND, dark: bool) {
 }
 fn text_width(tf: &IDWriteTextFormat, s: &str) -> f32 {
     unsafe {
-        let Ok(tl) = app2d::dw().CreateTextLayout(&w(s), tf, 10000.0, 100.0) else { return 0.0 };
+        let Ok(tl) = crate::cjk::layout(&app2d::dw(), &w(s), tf, 10000.0, 100.0) else { return 0.0 };
         let mut tm = DWRITE_TEXT_METRICS::default();
         let _ = tl.GetMetrics(&mut tm);
         tm.widthIncludingTrailingWhitespace
@@ -1819,7 +1820,7 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
         }
         if m.header {
             if let Some(t) = &tf_hdr {
-                rt.DrawText(&w(&m.label), t, &trc, &hdr, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                crate::cjk::draw(&rt, &w(&m.label), t, &trc, &hdr, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
             }
             continue;
         }
@@ -1846,18 +1847,18 @@ unsafe fn paint_body(rt: &ID2D1RenderTarget, l: &Level, dk: bool, begin: bool, c
             &text
         };
         if let Some(t) = &tf {
-            rt.DrawText(&w(&m.label), t, &trc, fg, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            crate::cjk::draw(&rt, &w(&m.label), t, &trc, fg, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
             if !m.shortcut.is_empty() {
                 let sw = text_width(t, &m.shortcut);
                 let sr = rf(ww - l.text_r - sw, r.top, ww - l.text_r + 2.0 * sc, r.bottom);
-                rt.DrawText(&w(&m.shortcut), t, &sr, if hot && !m.disabled { &white } else { &dim }, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                crate::cjk::draw(&rt, &w(&m.shortcut), t, &sr, if hot && !m.disabled { &white } else { &dim }, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
             }
         }
         let cy = (r.top + r.bottom) / 2.0;
         if m.icon != 0 && !m.checked {
             if let Some(ti) = &l.tf_icon {
                 // ícone do Tahoe na coluna da esquerda
-                rt.DrawText(&[m.icon], ti, &rf((icon_cx() - 10.0) * sc, r.top, (icon_cx() + 10.0) * sc, r.bottom), fg, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                crate::cjk::draw(&rt, &[m.icon], ti, &rf((icon_cx() - 10.0) * sc, r.top, (icon_cx() + 10.0) * sc, r.bottom), fg, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
             }
         }
         if m.img != 0 && !m.checked {

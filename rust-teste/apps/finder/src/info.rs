@@ -454,7 +454,7 @@ fn value_h(v: &str) -> f32 {
     unsafe {
         let _ = tf.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         let vw = w(v);
-        if let Ok(lay) = app2d::dw().CreateTextLayout(&vw, &tf, wid() - PAD - label_x(), 400.0) {
+        if let Ok(lay) = comum::cjk::layout(&app2d::dw(), &vw, &tf, wid() - PAD - label_x(), 400.0) {
             let mut m = DWRITE_TEXT_METRICS::default();
             let _ = lay.GetMetrics(&mut m);
             return ROW.max(m.height + 3.0);
@@ -497,7 +497,7 @@ unsafe fn txt(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, t: &str, tf: &Op
     }
     b.SetColor(&c);
     let tw = w(t);
-    rt.DrawText(&tw, tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&rt, &tw, tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 unsafe fn chevron(rt: &ID2D1RenderTarget, b: &ID2D1SolidColorBrush, cx: f32, cy: f32, open: bool) {
     let (a, m, c) = if open { (pt(cx - 3.5, cy - 1.8), pt(cx, cy + 1.8), pt(cx + 3.5, cy - 1.8)) } else { (pt(cx - 1.8, cy - 3.5), pt(cx + 1.8, cy), pt(cx - 1.8, cy + 3.5)) };

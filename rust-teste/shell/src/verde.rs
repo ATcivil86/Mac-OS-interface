@@ -179,7 +179,7 @@ mod tiling {
             let txt = |s: &str, f: &IDWriteTextFormat, r: RectF, c: Cor| {
                 br.SetColor(&c);
                 let w16: Vec<u16> = s.encode_utf16().collect();
-                rt.DrawText(&w16, f, &r, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                comum::cjk::draw(&rt, &w16, f, &r, &br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
             };
             // cabeçalhos: com o ponteiro num ícone, o nome dele aparece no lugar do título da seção (como no Mac)
             let h1 = if (0..4).contains(&st.hover) { tr(ico_at(st.hover).name) } else { tr("Mover e Redimensionar") };

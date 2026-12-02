@@ -1,6 +1,8 @@
 //! Porte de src\comum\fonte_cjk.h: a reserva de fontes para coreano, japonês e chinês em todo formato de texto.
 
 use windows::core::{Interface, PCWSTR};
+use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
+use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 
 use crate::{pc, wz, Global};
@@ -30,6 +32,7 @@ unsafe fn criar(f: &IDWriteFactory) -> Option<IDWriteFontFallback> {
     let kr = chain(&["Apple SD Gothic Neo", "Pretendard", "Pretendard Variable", "Noto Sans KR", "Malgun Gothic"], ko || (!ja && !zh));
     let jp = chain(&["Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Meiryo UI"], ja);
     let cn = chain(&["PingFang SC", "Noto Sans SC", "Microsoft YaHei UI"], zh);
+    let he = chain(&["SF Hebrew", "Segoe UI"], false);
     let ptrs = |v: &Vec<Vec<u16>>| -> Vec<*const u16> { v.iter().map(|x| x.as_ptr()).collect() };
     let r = |a: u32, b: u32| DWRITE_UNICODE_RANGE { first: a, last: b };
     let hangul = [r(0x1100, 0x11FF), r(0x3130, 0x318F), r(0xA960, 0xA97F), r(0xAC00, 0xD7AF), r(0xD7B0, 0xD7FF), r(0xFFA0, 0xFFDC)];
@@ -40,6 +43,8 @@ unsafe fn criar(f: &IDWriteFactory) -> Option<IDWriteFontFallback> {
     // A escolha do idioma já foi feita acima (qual lista vai para o han).
     let _ = b.AddMapping(&hangul, &ptrs(&kr), None, PCWSTR::null(), PCWSTR::null(), 1.0);
     let _ = b.AddMapping(&kana, &ptrs(&jp), None, PCWSTR::null(), PCWSTR::null(), 1.0);
+    // hebraico: o SF Pro não tem as letras; o SF Hebrew do macOS se estiver instalado, senão o Segoe UI
+    let _ = b.AddMapping(&[r(0x0590, 0x05FF), r(0xFB1D, 0xFB4F)], &ptrs(&he), None, PCWSTR::null(), PCWSTR::null(), 1.0);
     if ko {
         let _ = b.AddMapping(&han, &ptrs(&kr), None, PCWSTR::null(), PCWSTR::null(), 1.0);
     } else if ja {
@@ -70,7 +75,8 @@ pub fn apply(f: &IDWriteFactory, tf: &IDWriteTextFormat) {
 unsafe fn uniforme(tf: &IDWriteTextFormat, family: &str, weight: DWRITE_FONT_WEIGHT, style: DWRITE_FONT_STYLE, size: f32) {
     static LANG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let lang = LANG.get_or_init(|| prefs().0);
-    if lang != "ko" && lang != "ja" && lang != "zh" {
+    // he: a fonte de reserva tem outra altura e cortava a segunda linha dos textos quebrados
+    if lang != "ko" && lang != "ja" && lang != "zh" && lang != "he" {
         return;
     }
     let Ok(col) = tf.GetFontCollection() else { return };
@@ -100,4 +106,43 @@ pub fn format(f: &IDWriteFactory, family: &str, weight: DWRITE_FONT_WEIGHT, styl
         uniforme(&tf, family, weight, style, size);
         Some(tf)
     }
+}
+
+// ---- texto da direita para a esquerda (hebraico)
+// Texto com letras hebraicas é lido da direita para a esquerda; LEADING/TRAILING trocam para o texto ficar do mesmo
+// lado da janela (o layout não é espelhado). Texto sem hebraico vai direto para a chamada original.
+
+pub fn tem_hebraico(s: &[u16]) -> bool {
+    s.iter().any(|&c| (0x0590..=0x05FF).contains(&c) || (0xFB1D..=0xFB4F).contains(&c))
+}
+
+fn espelho(a: DWRITE_TEXT_ALIGNMENT) -> DWRITE_TEXT_ALIGNMENT {
+    match a {
+        DWRITE_TEXT_ALIGNMENT_LEADING => DWRITE_TEXT_ALIGNMENT_TRAILING,
+        DWRITE_TEXT_ALIGNMENT_TRAILING => DWRITE_TEXT_ALIGNMENT_LEADING,
+        x => x,
+    }
+}
+
+/// factory.CreateTextLayout(...) com a direção certa
+pub unsafe fn layout(f: &IDWriteFactory, s: &[u16], tf: &IDWriteTextFormat, w: f32, h: f32) -> windows::core::Result<IDWriteTextLayout> {
+    let l = f.CreateTextLayout(s, tf, w, h)?;
+    if tem_hebraico(s) {
+        let _ = l.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+        let _ = l.SetTextAlignment(espelho(tf.GetTextAlignment()));
+    }
+    Ok(l)
+}
+
+/// rt.DrawText(...) com a direção certa (muda o formato compartilhado só durante o desenho)
+pub unsafe fn draw<B: windows::core::Param<ID2D1Brush>>(rt: &ID2D1RenderTarget, s: &[u16], tf: &IDWriteTextFormat, r: &D2D_RECT_F, br: B, opt: D2D1_DRAW_TEXT_OPTIONS, mm: DWRITE_MEASURING_MODE) {
+    if !tem_hebraico(s) {
+        return rt.DrawText(s, tf, r, br, opt, mm);
+    }
+    let (dir, al) = (tf.GetReadingDirection(), tf.GetTextAlignment());
+    let _ = tf.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+    let _ = tf.SetTextAlignment(espelho(al));
+    rt.DrawText(s, tf, r, br, opt, mm);
+    let _ = tf.SetReadingDirection(dir);
+    let _ = tf.SetTextAlignment(al);
 }

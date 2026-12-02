@@ -163,7 +163,7 @@ fn write_ico(ico: &std::path::Path, tahoe: bool, inf: &Info) -> bool {
             if !inf.emoji.is_empty() {
                 if let Some(tf) = emoji_format(s as f32 * 0.3) {
                     let br = rt.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None)?;
-                    rt.DrawText(&w(&inf.emoji), &tf, &emoji_box(rf(0.0, 0.0, s as f32, s as f32)), &br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
+                    comum::cjk::draw(&rt, &w(&inf.emoji), &tf, &emoji_box(rf(0.0, 0.0, s as f32, s as f32)), &br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
                 }
             }
             rt.EndDraw(None, None)?;
@@ -252,7 +252,7 @@ pub fn draw_info(rt: &ID2D1RenderTarget, inf: &Info, bx: RectF, tahoe: bool) -> 
         if !inf.emoji.is_empty() && s >= 14.0 {
             if let Some(tf) = emoji_format((s * 0.3).round().max(6.0)) {
                 if let Ok(br) = rt.CreateSolidColorBrush(&col(1.0, 1.0, 1.0, 1.0), None) {
-                    rt.DrawText(&w(&inf.emoji), &tf, &emoji_box(bx), &br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
+                    comum::cjk::draw(&rt, &w(&inf.emoji), &tf, &emoji_box(bx), &br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL);
                 }
             }
         }

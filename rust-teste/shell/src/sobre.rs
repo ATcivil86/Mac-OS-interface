@@ -232,7 +232,7 @@ unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, size
         let _ = tf.SetTrimming(&tr_, &dots);
     }
     let tw = w(t);
-    if let Ok(lay) = ui::dw().CreateTextLayout(&tw, &tf, r.right - r.left, r.bottom - r.top) {
+    if let Ok(lay) = comum::cjk::layout(&ui::dw(), &tw, &tf, r.right - r.left, r.bottom - r.top) {
         if underline {
             let _ = lay.SetUnderline(true, DWRITE_TEXT_RANGE { startPosition: 0, length: tw.len() as u32 });
         }

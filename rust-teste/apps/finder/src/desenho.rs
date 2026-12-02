@@ -67,14 +67,14 @@ pub fn line(rt: &ID2D1RenderTarget, b: &ID2D1Brush, x1: f32, y1: f32, x2: f32, y
 }
 pub fn draw_glyph(rt: &ID2D1RenderTarget, g: u16, r: RectF, b: &ID2D1Brush, tf: Option<&IDWriteTextFormat>) {
     unsafe {
-        rt.DrawText(&[g], tf.unwrap_or(&s().f.glyph), &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        comum::cjk::draw(&rt, &[g], tf.unwrap_or(&s().f.glyph), &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 pub fn text(rt: &ID2D1RenderTarget, t: &str, tf: &IDWriteTextFormat, r: RectF, b: &ID2D1Brush) {
     if t.is_empty() {
         return;
     }
-    unsafe { rt.DrawText(&w(t), tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL) }
+    unsafe { comum::cjk::draw(&rt, &w(t), tf, &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, DWRITE_MEASURING_MODE_NATURAL) }
 }
 pub fn br(c: &ID2D1SolidColorBrush) -> ID2D1Brush {
     c.cast().unwrap()
@@ -824,7 +824,7 @@ pub unsafe fn draw_sidebar(rt: &ID2D1RenderTarget, pal: &Palette, b: &ID2D1Solid
 }
 pub fn text_width(t: &str, tf: &IDWriteTextFormat) -> f32 {
     unsafe {
-        let Ok(l) = app2d::dw().CreateTextLayout(&w(t), tf, 4000.0, 40.0) else { return 0.0 };
+        let Ok(l) = comum::cjk::layout(&app2d::dw(), &w(t), tf, 4000.0, 40.0) else { return 0.0 };
         let mut m = DWRITE_TEXT_METRICS::default();
         let _ = l.GetMetrics(&mut m);
         m.widthIncludingTrailingWhitespace

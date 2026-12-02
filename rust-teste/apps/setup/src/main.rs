@@ -41,7 +41,14 @@ static LOGO: &[u8] = include_bytes!("../../../../docs/logo-256.png");
 
 // ============================================================ textos (português ou inglês, pelo idioma do Windows)
 static PT: AtomicBool = AtomicBool::new(false);
+static HE: AtomicBool = AtomicBool::new(false);
+mod textos_he;
 fn t(pt: &str, en: &str) -> String {
+    if HE.load(Ordering::Relaxed) {
+        if let Some((_, h)) = textos_he::HE.iter().find(|(p, _)| *p == pt) {
+            return h.to_string();
+        }
+    }
     if PT.load(Ordering::Relaxed) { pt } else { en }.to_string()
 }
 
@@ -1507,14 +1514,14 @@ fn text(s: &str, r: RectF, size: f32, c: Cor, wt: DWRITE_FONT_WEIGHT, title: boo
             let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         }
         if let Some(b) = brush(&rt(), c) {
-            rt().DrawText(&w(s), &f, &r, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            comum::cjk::draw(&rt(), &w(s), &f, &r, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
 }
 fn metrics(s: &str, wd: f32, size: f32, wt: DWRITE_FONT_WEIGHT) -> Option<DWRITE_TEXT_METRICS> {
     let f = fmt(size, wt, false, LEAD)?;
     unsafe {
-        let l = dw().CreateTextLayout(&w(s), &f, wd, 10000.0).ok()?;
+        let l = comum::cjk::layout(&dw(), &w(s), &f, wd, 10000.0).ok()?;
         let mut m = DWRITE_TEXT_METRICS::default();
         l.GetMetrics(&mut m).ok()?;
         Some(m)
@@ -1660,7 +1667,7 @@ fn steps() -> (Vec<String>, usize) {
             let mut s = vec![t("Introdução", "Introduction"), t("Tipo de Instalação", "Installation Type")];
             let apps = matches!(a().ch.mode, Mode::Apps | Mode::AppsBars);
             if apps {
-                s.push("Apps".into());
+                s.push(t("Apps", "Apps"));
             }
             s.push(t("Instalação", "Installation"));
             s.push(t("Resumo", "Summary"));
@@ -1844,7 +1851,7 @@ fn paint() {
                 }
                 let (x, y2) = (l + (n % 2) as f32 * cw, yy + (n / 2) as f32 * 27.0);
                 let (nm, on) = (a().apps[i].name, a().apps[i].on);
-                check_box(x, y2, nm, on, B_APP0 + i as i32, cw - 10.0);
+                check_box(x, y2, &t(nm, nm), on, B_APP0 + i as i32, cw - 10.0);
                 n += 1;
             }
             yy += ((n + 1) / 2) as f32 * 27.0 + 8.0;
@@ -2375,6 +2382,7 @@ fn main() {
     }
     let lang = unsafe { comum::windows::Win32::Globalization::GetUserDefaultUILanguage() };
     PT.store(lang & 0x3FF == 0x16, Ordering::Relaxed); // LANG_PORTUGUESE
+    HE.store(lang & 0x3FF == 0x0D, Ordering::Relaxed); // LANG_HEBREW
     let me = std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
     let dest = comum::edicao::pasta_instalacao();
     *P.get() = Some(Caminhos { me_dir: parent(&me), me: me.clone(), src: String::new(), log: format!("{dest}\\instalacao.log"), dest: dest.clone() });

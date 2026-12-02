@@ -890,7 +890,7 @@ fn paint_editor(sz: D2D_SIZE_F) {
     y += 4.0 * 36.0 + 14.0;
     btn(3, 0, rf(px, y, px + 112.0, y + 32.0), &tr("Girar"), false);
     let cm = a().ed.crop_mode;
-    btn(4, 0, rf(px + 120.0, y, px + 232.0, y + 32.0), &tr("Recortar"), cm);
+    btn(4, 0, rf(px + 120.0, y, px + 232.0, y + 32.0), &comum::idioma::tr_pick("Recortar", "Crop"), cm);
     btn(5, 0, rf(px, y + 40.0, px + 232.0, y + 72.0), &tr("Restaurar Original"), false);
     if cm {
         text(&tr("Arraste sobre a foto para escolher o recorte."), tf("small"), rf(px, y + 80.0, sz.width - 10.0, y + 100.0), gray);

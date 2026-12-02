@@ -2213,7 +2213,7 @@ fn ia_mede(t: &str) -> f32 {
     }
     let mut h = 0.0;
     unsafe {
-        if let Ok(lay) = ui::dw().CreateTextLayout(&w(t), tf, IA_W - 32.0, 1000.0) {
+        if let Ok(lay) = comum::cjk::layout(&ui::dw(), &w(t), tf, IA_W - 32.0, 1000.0) {
             let mut m = DWRITE_TEXT_METRICS::default();
             if lay.GetMetrics(&mut m).is_ok() {
                 h = m.height;
@@ -2765,11 +2765,11 @@ unsafe fn text(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, t: &str, tf: 
         return;
     }
     br.SetColor(&tinta(&c));
-    dc.DrawText(&w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &w(t), tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 unsafe fn glyph(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, g: u16, tf: &IDWriteTextFormat, r: RectF, c: Cor) {
     br.SetColor(&tinta(&c));
-    dc.DrawText(&[g], tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    comum::cjk::draw(&dc, &[g], tf, &r, br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 unsafe fn sym(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, name: &str, r: RectF, c: Cor) {
     br.SetColor(&tinta(&c));
@@ -4783,7 +4783,7 @@ unsafe fn draw_ia(dc: &ID2D1DeviceContext, br: &ID2D1SolidColorBrush, b: RectF) 
                 let e = if anim::reduce_motion() { 1.0 } else { anim::ease_out((((anim::now() - a.fase_at - 60.0) / 260.0).clamp(0.0, 1.0)) as f32) };
                 let y = top + IA_ROW - 2.0 + (1.0 - e) * 6.0;
                 br.SetColor(&tinta(&col(1.0, 1.0, 1.0, e)));
-                dc.DrawText(&w(&a.resp), tf, &rf(b.left + 16.0, y, b.right - 16.0, y + a.resp_h), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                comum::cjk::draw(&dc, &w(&a.resp), tf, &rf(b.left + 16.0, y, b.right - 16.0, y + a.resp_h), br, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
             }
         }
     }
@@ -5746,7 +5746,7 @@ fn largura_texto(t: &str, tf: &IDWriteTextFormat) -> f32 {
         return 0.0;
     }
     unsafe {
-        if let Ok(lay) = ui::dw().CreateTextLayout(&w(t), tf, 4000.0, 100.0) {
+        if let Ok(lay) = comum::cjk::layout(&ui::dw(), &w(t), tf, 4000.0, 100.0) {
             let mut m = DWRITE_TEXT_METRICS::default();
             if lay.GetMetrics(&mut m).is_ok() {
                 return m.widthIncludingTrailingWhitespace;
@@ -6987,7 +6987,7 @@ fn ola() {
         return;
     }
     unsafe { GlobalAddAtomW(w!("WacOS.IlhaOla")) };
-    const OLA: [&str; 12] = ["olá", "hello", "hola", "bonjour", "hallo", "ciao", "こんにちは", "你好", "안녕하세요", "привет", "cześć", "merhaba"];
+    const OLA: [&str; idioma::COUNT] = ["olá", "hello", "hola", "bonjour", "hallo", "ciao", "こんにちは", "你好", "안녕하세요", "привет", "cześć", "merhaba", "xin chào", "שלום"];
     let l = idioma::current();
     log!("ilha: olá ({})", idioma::code());
     show_peek(Peek { ola: true, title: OLA.get(l).unwrap_or(&OLA[1]).to_string(), ..Default::default() }, 3200);
