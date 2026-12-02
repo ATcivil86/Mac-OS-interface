@@ -2403,6 +2403,9 @@ void Open(int row, bool reveal) {
             break;
         }
         if (reveal && r.target.find(L":\\") != std::wstring::npos) { ShowInFinder(r.target); break; }  // app com .exe
+        // Permitir que o app venha para a frente e esperar sua janela (como apps::Launch)
+        AllowSetForegroundWindow(ASFW_ANY);
+        apps::EsperaAbrir();
         if (shell::OpenCalculator(target)) break;  // a Calculadora do Windows: abre a nossa
         if (apps::LaunchNoOcclusion(target)) break;
         if (apps::ActivatePackaged(target)) break;  // Segurança do Windows, ChatGPT...: sem o Explorador, só pelo ativador

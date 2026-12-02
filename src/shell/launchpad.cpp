@@ -809,6 +809,11 @@ void Close() {
 
 void Launch(int i) {
     if (i < 0 || i >= (int)g_all.size()) return;
+    // Permitir que o app aberto venha para a frente (como faz apps::Launch)
+    AllowSetForegroundWindow(ASFW_ANY);
+    // Esperar a janela do app aparecer e trazê-la para a frente
+    apps::EsperaAbrir();
+
     if (g_all[i].proprio) {  // app nosso sem atalho: o exe direto
         ShellExecuteW(nullptr, L"open", g_all[i].parsing.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         Log(L"launchpad: abrindo %ls", g_all[i].name.c_str());
