@@ -216,6 +216,20 @@ static BOOL CALLBACK VigiaUma(HWND w, LPARAM) {
     if (!wcscmp(c, L"MacJanelaSombra")) dono = (HWND)GetPropW(w, L"MacSombraDono");
     else if (!wcscmp(c, L"MacJanelaCanto") || !wcscmp(c, L"MacJanelaBarra")) dono = GetWindow(w, GW_OWNER);
     if (!dono) return TRUE;
+    // Sombra órfã: ela não tem dono no Windows (só a propriedade), então não some junto com a janela. Em alguns programas
+    // a janela morre sem o nosso OwnerProc ver o WM_NCDESTROY e a sombra ficava na mesa, como se fizesse parte do papel de
+    // parede (Mister Download Manager, 01/12/2026). Dono morto (ou o número dele reaproveitado por outro processo):
+    // esconde já pelo DWM e pede para a thread dela destruir. Dono escondido com a sombra à mostra: esconde a sombra.
+    if (!wcscmp(c, L"MacJanelaSombra")) {
+        DWORD donoPid = 0;
+        if (!GetWindowThreadProcessId(dono, &donoPid) || donoPid != pid) {
+            BOOL on = TRUE;
+            DwmSetWindowAttribute(w, DWMWA_CLOAK, &on, sizeof(on));
+            PostMessageW(w, WM_CLOSE, 0, 0);
+            return TRUE;
+        }
+        if (IsWindowVisible(w) && (!IsWindowVisible(dono) || IsIconic(dono)) && !IsHungAppWindow(dono)) ShowWindowAsync(w, SW_HIDE);
+    }
     const bool escondida = GetPropW(w, L"MacTravadaOculta") != nullptr;
     const bool travado = IsWindow(dono) && IsHungAppWindow(dono);
     if (travado && !escondida && IsWindowVisible(w)) {
