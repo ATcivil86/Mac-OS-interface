@@ -782,9 +782,14 @@ void MenusPorCima() {
 }
 
 void RaiseLayers() {
-    for (HWND window : { View().back, View().thumbWnd, View().icons })
-        if (window) SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
-                                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    // The icons go up first and the other layers are placed right BELOW them: the glass never passes in front. Raising
+    // the glass first made one frame show the Dock with no icons when a window was minimized or opened
+    HWND above = HWND_TOPMOST;
+    for (HWND window : { View().icons, View().thumbWnd, View().back })
+        if (window) {
+            SetWindowPos(window, above, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            above = window;
+        }
     MenusPorCima();
 }
 
