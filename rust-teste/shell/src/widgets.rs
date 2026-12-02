@@ -1010,7 +1010,7 @@ fn dias_semana(d: u16) -> &'static str {
 
 unsafe fn paint_battery(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f32, h: f32, _dark: bool) {
     // GetSystemPowerStatus / SYSTEM_POWER_STATUS não existem no windows-rs 0.58
-    let rotulo = tr("Sem bateria").into();
+    let rotulo = tr("Sem bateria");
     let tf = ui::fmt(16.0, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     let r = rf(8.0, 0.0, w_ - 8.0, h);
     br.SetColor(&c(1.0, 1.0, 1.0, 0.9));
