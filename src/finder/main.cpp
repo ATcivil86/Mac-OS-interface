@@ -1294,6 +1294,12 @@ static void ApplyFolderGroup() {
 // a escolha de grupo atual vale para a pasta em que ela foi feita (Downloads ou as outras)
 static void NoteGroupChoice() { if (g_inDownloads) g_groupDl = (int)g_groupBy; else g_groupMain = g_groupBy; }
 
+// No histórico (Voltar/Avançar) também a Lixeira, as etiquetas e Este Computador, que não têm caminho: antes, ao abrir
+// uma pasta da Lixeira, Voltar ia para a pasta de antes dela, e não para a Lixeira (#463).
+static const wchar_t VISAO_HIST[] = L"\x1Fvisao:";
+static std::wstring Onde() { return !g_folder.empty() ? g_folder : g_tagView >= 0 ? VISAO_HIST + std::to_wstring(g_tagView) : std::wstring(); }
+static int VisaoDoHist(const std::wstring& s) { return s.rfind(VISAO_HIST, 0) == 0 ? _wtoi(s.c_str() + wcslen(VISAO_HIST)) : -1; }
+
 static void Navigate(const std::wstring& path, bool push = true, const std::wstring& selectName = L"", bool keepColumns = false) {
     if (rede::IsFtpPath(path) || rede::IsUncServerRoot(path)) {
         rede::ParsedTarget pt = rede::ParseTarget(path);
@@ -1302,7 +1308,7 @@ static void Navigate(const std::wstring& path, bool push = true, const std::wstr
             return;
         }
         std::wstring p = pt.canonical;
-        if (push && !g_folder.empty() && !SamePath(p, g_folder)) { g_back.push_back(g_folder); g_fwd.clear(); }
+        if (push) { std::wstring o = Onde(); if (!o.empty() && !SamePath(p, o)) { g_back.push_back(o); g_fwd.clear(); } }
         if (!keepColumns) g_colTrail.clear();
         g_tagView = -1;
         g_searching = false; g_searchBusy = false; g_searchGen++;
@@ -1362,7 +1368,7 @@ static void Navigate(const std::wstring& path, bool push = true, const std::wstr
     std::wstring p = path;
     while (p.size() > 3 && p.back() == L'\\') p.pop_back();
     if (p.size() == 2) p += L"\\";
-    if (push && !g_folder.empty() && !SamePath(p, g_folder)) { g_back.push_back(g_folder); g_fwd.clear(); }
+    if (push) { std::wstring o = Onde(); if (!o.empty() && !SamePath(p, o)) { g_back.push_back(o); g_fwd.clear(); } }
     if (!keepColumns) g_colTrail.clear();
     g_tagView = -1;
     g_searching = false; g_searchBusy = false; g_searchGen++;
@@ -1547,9 +1553,9 @@ static void RefreshTagView() {
     Invalidate();
 }
 
-static void NavigateTag(int t) {
+static void NavigateTag(int t, bool push = true) {
     if (g_renameIdx >= 0) EndRename(false);
-    if (!g_folder.empty()) { g_back.push_back(g_folder); g_fwd.clear(); }
+    if (push) { std::wstring o = Onde(); if (!o.empty() && VisaoDoHist(o) != t) { g_back.push_back(o); g_fwd.clear(); } }
     if (g_notifyId) { SHChangeNotifyDeregister(g_notifyId); g_notifyId = 0; }
     g_tagView = t;
     g_searching = false; g_searchBusy = false; g_searchGen++;
@@ -1682,10 +1688,15 @@ static void OnSearchBatch(int gen, SearchBatch* b) {
 static void GoBack() {
     if (g_searching) { ExitSearch(); return; }  // voltar sai da busca
     if (g_back.empty()) return;
-    std::wstring from = g_folder, to = g_back.back();
+    std::wstring from = Onde(), to = g_back.back();
     g_back.pop_back();
-    g_fwd.push_back(from);
-    std::wstring leaf = rede::IsRemotePath(from) ? rede::RemoteLeaf(from) : from.substr(from.find_last_of(L'\\') + 1);
+    if (!from.empty()) g_fwd.push_back(from);
+    if (int v = VisaoDoHist(to); v >= 0) { NavigateTag(v, false); return; }
+    std::wstring leaf;
+    if (!from.empty() && VisaoDoHist(from) < 0) {
+        if (rede::IsRemotePath(from)) leaf = rede::RemoteLeaf(from);
+        else { size_t sl = from.find_last_of(L'\\'); leaf = sl == std::wstring::npos ? L"" : from.substr(sl + 1); }
+    }
     Navigate(to, false, leaf);
 }
 
@@ -1693,7 +1704,8 @@ static void GoForward() {
     if (g_fwd.empty()) return;
     std::wstring to = g_fwd.back();
     g_fwd.pop_back();
-    g_back.push_back(g_folder);
+    if (std::wstring o = Onde(); !o.empty()) g_back.push_back(o);
+    if (int v = VisaoDoHist(to); v >= 0) { NavigateTag(v, false); return; }
     Navigate(to, false);
 }
 
@@ -5070,7 +5082,8 @@ static void NetDisconnect(const std::wstring& serverKeyOrPath) {
             if (!rede::IsRemotePath(g_back[k]) || rede::ServerKeyOf(g_back[k]) != key) { fallback = g_back[k]; break; }
         }
         if (fallback.empty()) fallback = FirstFavoritePath();
-        Navigate(fallback, false);
+        if (int v = VisaoDoHist(fallback); v >= 0) NavigateTag(v, false);
+        else Navigate(fallback, false);
     } else {
         Invalidate();
     }
@@ -7119,7 +7132,7 @@ static bool OverTitle(D2D1_POINT_2F p) {
 // Menu do caminho, como no Finder: Cmd-clique, Ctrl-clique ou clique direito no título da janela abre a hierarquia de
 // pastas (a atual em cima e cada pasta acima dela, até o disco e o computador); escolher uma vai para ela. Aqui um
 // clique simples no título (sem arrastar a janela) também abre.
-static void NavigateTag(int t);
+static void NavigateTag(int t, bool push);
 static void PathMenu() {
     if (g_folder.empty()) return;  // etiqueta, Lixeira, Este Computador: não há caminho
     std::vector<std::wstring> chain;

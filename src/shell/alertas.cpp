@@ -562,6 +562,56 @@ bool HasDirectUI(HWND dlg) {
     return f;
 }
 
+// Os textos dessas confirmações no idioma do Windows, lidos do shell32/comdlg32: antes só reconhecia inglês e
+// português, e no Windows em espanhol a caixa ficava a do Windows com a barra do Mac por cima (#441, #451).
+std::wstring TextoSis(const wchar_t* dll, UINT id) {
+    HMODULE m = GetModuleHandleW(dll);
+    if (!m) m = LoadLibraryExW(dll, nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    const wchar_t* t = nullptr;
+    int n = m ? LoadStringW(m, id, (LPWSTR)&t, 0) : 0;
+    return n > 0 && t ? std::wstring(t, n) : std::wstring();
+}
+std::wstring Minusc(std::wstring s) { for (auto& c : s) c = towlower(c); return s; }
+std::wstring Comeco(const std::wstring& s) { return Minusc(s.substr(0, s.find_first_of(L"%\n\r"))); }  // até o 1º %n
+struct TextosSis {
+    std::vector<std::wstring> titulos, apagar, lixeira;
+    std::wstring salvar, existeAntes, existeDepois;  // "%1 already exists." → "" e " already exists."
+};
+const TextosSis& Sis() {
+    static const TextosSis t = [] {
+        TextosSis r;
+        for (UINT id : { 16792u, 16793u, 16877u, 16884u, 16934u, 16979u }) {  // Delete File/Folder/Multiple Items/Shortcut/Item
+            std::wstring s = TextoSis(L"shell32.dll", id);
+            if (!s.empty()) r.titulos.push_back(s);
+        }
+        r.salvar = TextoSis(L"comdlg32.dll", 435);  // Confirm Save As
+        if (!r.salvar.empty()) r.titulos.push_back(r.salvar);
+        for (UINT id : { 16724u, 16725u, 16731u, 16800u, 16855u, 16977u, 16983u, 16984u }) {  // "...permanently delete..."
+            std::wstring s = Comeco(TextoSis(L"shell32.dll", id));
+            if (s.size() > 8) r.apagar.push_back(s);
+        }
+        for (UINT id : { 16722u, 16723u, 16730u, 16798u }) {  // "...move ... to the Recycle Bin?"
+            std::wstring s = Comeco(TextoSis(L"shell32.dll", id));
+            if (s.size() > 8) r.lixeira.push_back(s);
+        }
+        std::wstring e = TextoSis(L"comdlg32.dll", 257);  // "%1 already exists.\nDo you want to replace it?"
+        size_t a = e.find(L"%1");
+        if (a != std::wstring::npos) {
+            size_t f = e.find_first_of(L"\n\r", a);
+            r.existeAntes = Minusc(e.substr(0, a));
+            r.existeDepois = Minusc(e.substr(a + 2, f == std::wstring::npos ? std::wstring::npos : f - a - 2));
+            while (!r.existeDepois.empty() && (r.existeDepois.back() == L'.' || r.existeDepois.back() == L' ')) r.existeDepois.pop_back();
+            if (r.existeDepois.size() < 4) r.existeDepois.clear();
+        }
+        return r;
+    }();
+    return t;
+}
+bool ComecaCom(const std::wstring& l, const std::vector<std::wstring>& v) {
+    for (auto& p : v) if (l.compare(0, p.size(), p) == 0) return true;
+    return false;
+}
+
 // A posição original fica numa propriedade da própria janela (de outro programa). O vigia encerra o Shell travado
 // sem passar pelo Stop: a caixa ficava em -32000 para sempre e o programa, esperando a resposta, parecia travado.
 // O Shell novo (alertas::Create) devolve à tela as que ficaram assim.
@@ -613,7 +663,8 @@ void Take(HWND dlg) {
     std::wstring q, file;
     // substituir: "x.wav already exists." / "x.wav já existe." + "Do you want to replace it?"
     wchar_t cap[128] = {}; GetWindowTextW(dlg, cap, 128);
-    bool saveAs = !_wcsicmp(cap, L"Confirm Save As") || !_wcsicmp(cap, L"Confirmar Salvar como");
+    bool saveAs = !_wcsicmp(cap, L"Confirm Save As") || !_wcsicmp(cap, L"Confirmar Salvar como") ||
+                  (!Sis().salvar.empty() && !_wcsicmp(cap, Sis().salvar.c_str()));
     bool achou = false;
     std::wstring name;
     for (auto& t : texts) {
@@ -621,8 +672,13 @@ void Take(HWND dlg) {
         for (auto& c : l) c = towlower(c);
         size_t at = l.find(L" already exists");
         if (at == std::wstring::npos) at = l.find(L" já existe");
-        if (at == std::wstring::npos || at == 0) continue;
-        name = t.substr(0, at); achou = true;
+        if (at != std::wstring::npos && at > 0) { name = t.substr(0, at); achou = true; break; }
+        // no idioma do Windows: "<antes>nome<depois>" ("x.png ya existe.")
+        const auto& S = Sis();
+        if (S.existeDepois.empty() || l.compare(0, S.existeAntes.size(), S.existeAntes)) continue;
+        at = l.find(S.existeDepois, S.existeAntes.size());
+        if (at == std::wstring::npos || at <= S.existeAntes.size()) continue;
+        name = t.substr(S.existeAntes.size(), at - S.existeAntes.size()); achou = true;
         break;
     }
     // A do Abrir/Salvar novo (a do Ableton) é um TaskDialog: nem o texto nem a UI Automation leem por fora
@@ -661,7 +717,8 @@ void Take(HWND dlg) {
     for (size_t i = 0; i < texts.size(); i++) {
         std::wstring l = texts[i];
         for (auto& c : l) c = towlower(c);
-        if (q.empty() && (l.find(L"are you sure") != std::wstring::npos || l.find(L"tem certeza") != std::wstring::npos)) {
+        if (q.empty() && (l.find(L"are you sure") != std::wstring::npos || l.find(L"tem certeza") != std::wstring::npos ||
+                          ComecaCom(l, Sis().apagar) || ComecaCom(l, Sis().lixeira))) {
             q = texts[i];
             if (i + 1 < texts.size() && texts[i + 1].find(L':') == std::wstring::npos) file = texts[i + 1];
         }
@@ -672,8 +729,9 @@ void Take(HWND dlg) {
     }
     std::wstring lq = q;
     for (auto& c : lq) c = towlower(c);
-    bool permanent = lq.find(L"permanent") != std::wstring::npos;
-    bool toBin = lq.find(L"recycle bin") != std::wstring::npos || lq.find(L"lixeira") != std::wstring::npos;
+    bool permanent = lq.find(L"permanent") != std::wstring::npos || ComecaCom(lq, Sis().apagar);
+    bool toBin = !permanent && (lq.find(L"recycle bin") != std::wstring::npos || lq.find(L"lixeira") != std::wstring::npos ||
+                                ComecaCom(lq, Sis().lixeira));
     int count = 0;
     for (size_t i = 0; i < lq.size(); i++) if (iswdigit(lq[i])) { count = _wtoi(lq.c_str() + i); break; }
     std::wstring what = !file.empty() && count == 0 ? L"“" + file + L"”" : count > 1 ? Tr(L"estes ") + std::to_wstring(count) + Tr(L" itens") : Tr(L"este item");
@@ -862,6 +920,7 @@ bool IsDeleteDialog(HWND h) {
                     L"Excluir Arquivo", L"Excluir Pasta", L"Excluir Vários Itens", L"Excluir Atalho",
                     L"Confirm Save As", L"Confirmar Salvar como", L"Confirmar Salvar Como" })
         if (!_wcsicmp(t, s)) return true;
+    for (auto& s : Sis().titulos) if (!_wcsicmp(t, s.c_str())) return true;  // no idioma do Windows
     return false;
 }
 

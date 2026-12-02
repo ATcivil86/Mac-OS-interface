@@ -244,6 +244,10 @@ void Keepalive();                                    // mantém o nosso Shell_Tr
 // O ícone "<app> está usando o microfone/a câmera" do próprio Windows (guid 7820AE82-...): não vai para a barra de
 // menus (lá fica a bolinha laranja/verde, como no Mac) e é o sinal de uso; 1 microfone, 2 câmera (pelo texto)
 bool IsPrivacy(const TrayIcon& t);
+// issue #384: barras de outros programas que reservam uma borda da tela (AppBar: SideDesk, docks laterais). O pedido
+// passa pela nossa Shell_TrayWnd (SHAppBarMessage); WorkAreaFor desconta a janela delas da borda pedida
+struct AppBar { HWND hwnd; UINT edge; };  // edge: ABE_LEFT 0, ABE_TOP 1, ABE_RIGHT 2, ABE_BOTTOM 3
+std::vector<AppBar> AppBars();
 int PrivacyBits();
 }
 
@@ -379,6 +383,7 @@ void Toggle();
 bool IsOpen();
 void OpenMode(int mode);  // Tahoe: abre direto num modo (1 Aplicativos = o "Apps" do Dock, 2 Arquivos, 3 Ações); de novo fecha
 void Rescan();            // relê a lista de apps (um programa foi instalado ou removido)
+void IconsChanged();      // ícone próprio mudou: os ícones dos apps são lidos de novo (#397)
 void ClickedDesktop();    // clique na mesa (gancho do revelar.cpp, outra thread): aberto, fecha
 RECT Lugar();             // onde o painel abre agora (px): a Siri abre alinhada a ele
 float LarguraCampo();     // a largura do campo de busca (DIP) no tema atual

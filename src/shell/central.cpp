@@ -2192,10 +2192,17 @@ void VolWorker() {
     HRESULT ci = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     IAudioEndpointVolume* e = Endpoint();
     float v;
+    // issue #381: o mudo só vai quando muda de verdade, e o volume no máximo a cada 16 ms. Antes cada passo do arrasto
+    // mandava também SetMute(FALSE); com alguns drivers e processadores de som (APO) cada SetMute reinicia o som, o
+    // YouTube mostrava "Audio Renderer error" e era preciso reiniciar o serviço Áudio do Windows
+    BOOL mudo = FALSE;
+    if (e && FAILED(e->GetMute(&mudo))) mudo = -1;
     while ((v = g_volWant.exchange(-1)) >= 0) {
         if (!e) break;
         e->SetMasterVolumeLevelScalar(v, &CTX_SHELL_VOL);
-        e->SetMute(v <= 0.001f, &CTX_SHELL_VOL);
+        BOOL quer = v <= 0.001f;
+        if (quer != mudo) { e->SetMute(quer, &CTX_SHELL_VOL); mudo = quer; }
+        Sleep(16);
     }
     if (e) e->Release();
     if (SUCCEEDED(ci)) CoUninitialize();

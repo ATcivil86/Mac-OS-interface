@@ -66,7 +66,7 @@ static std::wstring ExeOfProcess(DWORD pid) {
 // (pilha: menubar::Update -> OfWindow -> ExeOfWindow). A chave é janela + processo + thread: um HWND reaproveitado não casa.
 struct DaJanela {
     DWORD pid = 0, tid = 0;
-    ULONGLONG desde = 0;
+    ULONGLONG desde = 0, aumidEm = 0;
     std::wstring exe, aumid, aumidProc;
     bool temAumidProc = false;
 };
@@ -97,8 +97,11 @@ static std::wstring ExeOfWindow(HWND h) {
 
 static std::wstring AumidOfWindow(HWND h) {
     DaJanela d = Guardado(h);
-    // o da janela pode chegar ou mudar logo depois de ela abrir: só fica guardado depois de 10 s
-    if (!d.aumid.empty()) return d.aumid;
+    // o da janela pode chegar ou mudar logo depois de ela abrir: só fica guardado depois de 10 s. E vale por
+    // 3 s: o LibreOffice usa a mesma janela da Central Inicial para o Writer, o Calc ou o Impress e troca o
+    // AUMID dela; guardado para sempre, o Impress ficava no ícone do Writer (#421).
+    ULONGLONG agora = GetTickCount64();
+    if (!d.aumid.empty() && agora - d.aumidEm < 3000) return d.aumid;
     IPropertyStore* ps = nullptr;
     std::wstring out;
     if (SUCCEEDED(SHGetPropertyStoreForWindow(h, IID_PPV_ARGS(&ps)))) {
@@ -108,7 +111,7 @@ static std::wstring AumidOfWindow(HWND h) {
         ps->Release();
     }
     if (!out.empty()) {
-        if (GetTickCount64() - d.desde > 10000) Guarda(h, d, [&](DaJanela& g) { g.aumid = out; });
+        if (agora - d.desde > 10000) Guarda(h, d, [&](DaJanela& g) { g.aumid = out; g.aumidEm = agora; });
         return out;
     }
     // app da Loja cuja janela não traz o AUMID (WhatsApp, WinUI/WebView2): o do processo, que não muda
@@ -812,6 +815,7 @@ void apps::ReloadIcons() {
     dock::IconsChanged();
     seletor::IconsChanged();
     launchpad::IconsChanged();
+    spotlight::IconsChanged();  // o "Apps" do Tahoe/Golden Gate (#397)
     notificacoes::IconsChanged();  // o ícone próprio vale também nas notificações (issue #8)
 }
 
