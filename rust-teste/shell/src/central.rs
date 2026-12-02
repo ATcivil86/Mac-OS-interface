@@ -11,6 +11,8 @@ use std::sync::Mutex;
 use comum::ctxmenu::{self, Item as MItem};
 use comum::windows::core::*;
 use comum::windows::Devices::Radios::{Radio, RadioKind, RadioState};
+use comum::windows::Networking::Connectivity::NetworkInformation;
+use comum::windows::Networking::NetworkOperators::{NetworkOperatorTetheringManager, TetheringOperationalState};
 use comum::windows::Foundation::Numerics::{Matrix3x2, Vector2, Vector3};
 use comum::windows::Foundation::TypedEventHandler;
 use comum::windows::Media::Control::*;
@@ -90,6 +92,9 @@ enum HitId {
     Wifi,
     BtBtn,
     Bt,
+    /// Hotspot Móvel: o círculo liga/desliga e o nome abre a página do Windows (nome e senha da rede)
+    TetherBtn,
+    Tether,
     Airdrop,
     Focus,
     Mission,
@@ -133,6 +138,12 @@ struct State {
     bright: f32,
     focus: bool,
     airdrop: i32,
+    /// Hotspot Móvel: 1 ligado, 0 desligado, -1 indisponível (sem placa Wi-Fi), -2 carregando
+    tether: i32,
+    /// clientes conectados ao hotspot agora (o Windows só informa com ele ligado)
+    tether_n: u32,
+    /// limite de clientes do Windows (normalmente 8)
+    tether_max: u32,
     title: String,
     artist: String,
     playing: bool,
@@ -145,7 +156,7 @@ struct State {
 static ST_MX: Mutex<Option<State>> = Mutex::new(None);
 fn with_st<R>(f: impl FnOnce(&mut State) -> R) -> R {
     let mut g = ST_MX.lock().unwrap();
-    f(g.get_or_insert_with(|| State { radio: [-2, -2], bright: -1.0, ..Default::default() }))
+    f(g.get_or_insert_with(|| State { radio: [-2, -2], bright: -1.0, tether: -2, ..Default::default() }))
 }
 fn snapshot() -> State {
     with_st(|s| {
@@ -168,6 +179,7 @@ static CTLS: &[Ctl] = &[
     Ctl { id: "wifi", name: "Wi‑Fi", cat: "Conectividade", w: 2, h: 1, sym: "wifi", fb: 0xE701 },
     Ctl { id: "tocando", name: "Tocando Agora", cat: "Tocando Agora", w: 2, h: 2, sym: "play.fill", fb: 0xE768 },
     Ctl { id: "bluetooth", name: "Bluetooth", cat: "Conectividade", w: 2, h: 1, sym: "proprio.bluetooth", fb: 0xE702 },
+    Ctl { id: "hotspot", name: "Hotspot Móvel", cat: "Conectividade", w: 2, h: 1, sym: "personalhotspot", fb: 0xE704 },
     Ctl { id: "airdrop", name: "AirDrop", cat: "Conectividade", w: 2, h: 1, sym: "dot.radiowaves.left.and.right", fb: 0xE72D },
     Ctl { id: "mission", name: "Mission Control", cat: "Mesa e Finder", w: 1, h: 1, sym: "rectangle.3.group", fb: 0xE7C4 },
     Ctl { id: "organizador", name: "Organizador Visual", cat: "Mesa e Finder", w: 1, h: 1, sym: "squares.leading.rectangle", fb: 0xE7C4 },
@@ -197,7 +209,7 @@ static CTLS: &[Ctl] = &[
 fn find_ctl(id: &str) -> Option<&'static Ctl> {
     CTLS.iter().find(|c| c.id == id)
 }
-const DEFAULT_LAYOUT: &str = "wifi|tocando|bluetooth|airdrop|organizador|espelhar|escuro|captura|foco|tela|som";
+const DEFAULT_LAYOUT: &str = "wifi|tocando|bluetooth|hotspot|airdrop|organizador|espelhar|escuro|captura|foco|tela|som";
 #[derive(Clone, Copy, PartialEq)]
 enum Det {
     Wifi = 0,
@@ -445,7 +457,7 @@ fn panel_h() -> f32 {
         let base = h + if c().editing { EDIT_ROWS as f32 * (T_CAP + T_G) } else { 0.0 } + T_G + T_EDIT + T_M;
         return if c().detail.is_some() { base.max(T_M + detail_h() + T_M) } else { base };
     }
-    M + CONN_H + G + BLOCK + G + BLOCK + G + BLOCK + G + EDIT + M
+    M + CONN_H + G + BLOCK + G + BLOCK + G + BLOCK + G + BLOCK + G + EDIT + M
 }
 fn panel_r() -> f32 {
     if liquid::on() {
@@ -982,6 +994,91 @@ fn set_radio(k: usize, on: bool) {
         }
     });
 }
+/// Hotspot Móvel: o "Ponto de acesso móvel" do Windows (Windows.Networking.NetworkOperators). O gerente sai do
+/// perfil de internet ativo; sem internet o Windows não deixa ligar (o nome do módulo abre a página dele).
+fn tether_manager() -> Result<NetworkOperatorTetheringManager> {
+    let prof = NetworkInformation::GetInternetConnectionProfile()?;
+    NetworkOperatorTetheringManager::CreateFromConnectionProfile(&prof)
+}
+/// lê o estado agora: (1 ligado, 0 desligado, -1 indisponível, clientes conectados, limite do Windows)
+fn ler_tether() -> (i32, u32, u32) {
+    match tether_manager() {
+        Ok(m) => {
+            let estado = match m.TetheringOperationalState() {
+                Ok(TetheringOperationalState::On) => 1,
+                Ok(_) => 0,
+                Err(_) => -1,
+            };
+            // o limite é do Windows (8); os conectados só fazem sentido com o hotspot ligado
+            let max = m.MaxClientCount().unwrap_or(0);
+            let n = if estado == 1 { m.ClientCount().unwrap_or(0) } else { 0 };
+            (estado, n, max)
+        }
+        Err(_) => (-1, 0, 0),
+    }
+}
+/// guarda a leitura do hotspot no estado da janela
+fn guardar_tether(v: (i32, u32, u32)) {
+    with_st(|s| {
+        s.tether = v.0;
+        s.tether_n = v.1;
+        s.tether_max = v.2;
+    });
+}
+/// o subtítulo do hotspot: "Ativado · 1/8" quando o Windows informa os clientes
+fn tether_sub_txt(estado: i32, n: u32, max: u32) -> String {
+    match estado {
+        1 if max > 0 => format!("{} · {}/{}", tr("Ativado"), n.min(max), max),
+        1 => tr("Ativado"),
+        0 => tr("Desativado"),
+        -1 => tr("Indisponível"),
+        _ => "…".into(),
+    }
+}
+/// lê o estado numa thread (WinRT fora da interface) e avisa a janela
+fn load_tether(w: isize) {
+    if shell::foto() {
+        guardar_tether(ler_tether());
+        return;
+    }
+    std::thread::spawn(move || unsafe {
+        let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+        guardar_tether(ler_tether());
+        let _ = PostMessageW(HWND(w as *mut c_void), WM_CC_UPDATE, WPARAM(0), LPARAM(0));
+        if ci.is_ok() {
+            CoUninitialize();
+        }
+    });
+}
+fn set_tether(on: bool) {
+    with_st(|s| {
+        s.tether = on as i32;
+        s.tether_n = 0;
+    });
+    if shell::foto() {
+        return;
+    }
+    let w = c().wnd.0 as isize;
+    std::thread::spawn(move || unsafe {
+        let ci = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if let Ok(m) = tether_manager() {
+            // Start/Stop só terminam quando o Windows aceitou (ou recusou) o pedido
+            let op = if on { m.StartTetheringAsync() } else { m.StopTetheringAsync() };
+            if let Ok(op) = op {
+                let _ = op.get();
+            }
+        }
+        let v = ler_tether();
+        if v.0 != on as i32 {
+            log!("central: hotspot não mudou (estado {})", v.0);
+        }
+        guardar_tether(v);
+        let _ = PostMessageW(HWND(w as *mut c_void), WM_CC_UPDATE, WPARAM(0), LPARAM(0));
+        if ci.is_ok() {
+            CoUninitialize();
+        }
+    });
+}
 /// a capa do que está tocando (WIC a partir do stream do WinRT), BGRA pré-multiplicado
 pub(crate) fn decode_thumb(stream: &comum::windows::Storage::Streams::IRandomAccessStreamWithContentType) -> Option<(u32, u32, Vec<u8>)> {
     unsafe {
@@ -1476,6 +1573,7 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, _wpx: i32) {
         1 => tr("Só Meus Dispositivos"),
         _ => tr("Desativado"),
     };
+    let tether_sub = tether_sub_txt(st.tether, st.tether_n, st.tether_max);
     let rows = [
         (HitId::WifiBtn, HitId::Wifi, "wifi", 0xE701u16, "Wi‑Fi".to_string(), wifi_sub, st.radio[0] == 1),
         (HitId::BtBtn, HitId::Bt, "proprio.bluetooth", 0xE702, "Bluetooth".into(), bt_sub, st.radio[1] == 1),
@@ -1517,8 +1615,19 @@ unsafe fn paint_sequoia(dc: &ID2D1DeviceContext, _wpx: i32) {
         text(dc, &br, &label, rf(r.left + 2.0, r.top + 30.0, r.right - 2.0, r.bottom - 4.0), &tf_tile, p.text);
         hit(id, r);
     }
-    // Tela (brilho)
+    // Hotspot Móvel (o "Ponto de acesso móvel" do Windows): o círculo liga e desliga, o nome abre a página do
+    // Windows, onde ficam o nome e a senha da rede
     let mut y = M + CONN_H + G;
+    let hot = rf(M, y, PW - M, y + BLOCK);
+    tile(dc, &br, &p, hot);
+    let hc = pt(hot.left + 26.0, (hot.top + hot.bottom) / 2.0);
+    circle(dc, &br, &p, hc, 15.0, st.tether == 1, "personalhotspot", 0xE704, blue);
+    text(dc, &br, &tr("Hotspot Móvel"), rf(hc.x + 22.0, hc.y - 15.0, hot.right - 8.0, hc.y + 1.0), &tf_bold, p.text);
+    text(dc, &br, &tether_sub, rf(hc.x + 22.0, hc.y + 1.0, hot.right - 8.0, hc.y + 15.0), &tf_small, p.text2);
+    hit(HitId::TetherBtn, rf(hc.x - 16.0, hc.y - 16.0, hc.x + 16.0, hc.y + 16.0));
+    hit(HitId::Tether, rf(hc.x + 18.0, hc.y - 18.0, hot.right, hc.y + 18.0));
+    // Tela (brilho)
+    y += BLOCK + G;
     let disp = rf(M, y, PW - M, y + BLOCK);
     tile(dc, &br, &p, disp);
     text(dc, &br, &tr("Tela"), rf(disp.left + 12.0, disp.top + 6.0, disp.right - 12.0, disp.top + 26.0), &tf_bold, p.text);
@@ -2065,6 +2174,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
         1 => tr("Só Contatos"),
         _ => tr("Desativado"),
     };
+    let tether_sub = tether_sub_txt(st.tether, st.tether_n, st.tether_max);
     #[allow(clippy::too_many_arguments)]
     let capsule = |r: RectF, btn: HitId, txt: HitId, sy: &str, fb: u16, title: &str, sub: &str, on: bool, on_color: Cor, pieces: &mut Vec<backdrop::Piece>| {
         piece(r, (r.bottom - r.top) / 2.0, pieces);
@@ -2337,6 +2447,7 @@ unsafe fn paint_tahoe_on(dc: &ID2D1DeviceContext, k: f32, w_: f32, fade: f32, pi
                 "wifi" => capsule(r, HitId::WifiBtn, HitId::Wifi, sl.c.sym, sl.c.fb, "Wi‑Fi", &wifi_sub, st.radio[0] == 1, blue, pieces),
                 "bluetooth" => capsule(r, HitId::BtBtn, HitId::Bt, sl.c.sym, sl.c.fb, "Bluetooth", &bt_sub, st.radio[1] == 1, blue, pieces),
                 "airdrop" => capsule(r, HitId::Airdrop, HitId::Airdrop, sl.c.sym, sl.c.fb, "AirDrop", &air_sub, st.airdrop > 0, blue, pieces),
+                "hotspot" => capsule(r, HitId::TetherBtn, HitId::Tether, sl.c.sym, sl.c.fb, &tr("Hotspot Móvel"), &tether_sub, st.tether == 1, blue, pieces),
                 "foco" => capsule(r, HitId::Focus, HitId::FocusText, sl.c.sym, sl.c.fb, &tr("Foco"), "", st.focus, col(0.37, 0.36, 0.90, 1.0), pieces),
                 "tocando" => now_playing(r, pieces),
                 "tela" => bar(r, &tr("Tela"), HitId::Display, HitId::Bright, if st.bright >= 0.0 { st.bright } else { 1.0 }, "sun.min", 0xE706, "sun.max", 0xE706, false, pieces),
@@ -3176,6 +3287,18 @@ fn click(p: Ponto) {
             shell::abrir(Some("open"), "ms-settings:crossdevice", "", "", SW_SHOWNORMAL);
             return;
         }
+        HitId::TetherBtn => {
+            if st.tether >= 0 {
+                set_tether(st.tether != 1);
+                paint();
+                return;
+            }
+        }
+        HitId::Tether => {
+            close();
+            shell::abrir(Some("open"), "ms-settings:network-mobilehotspot", "", "", SW_SHOWNORMAL);
+            return;
+        }
         HitId::Focus => {
             reg_set_dw(PUSH, "ToastEnabled", if st.focus { 1 } else { 0 });
             with_st(|s| s.focus = !st.focus);
@@ -3473,6 +3596,7 @@ pub fn create(hi: HINSTANCE) -> bool {
     formats();
     let w = cs.wnd.0 as isize;
     std::thread::spawn(move || load_radios(w));
+    load_tether(w);
     gal_create(hi);
     true
 }
@@ -3626,6 +3750,7 @@ pub fn toggle() {
             let _ = PostMessageW(HWND(w as *mut c_void), WM_CC_UPDATE, WPARAM(0), LPARAM(0));
         }
     });
+    load_tether(w);
     cs.open = true;
     menubar::sound_changed(false);
     cs.closing = false;
@@ -3648,6 +3773,7 @@ pub fn foto(tela_w: f32, detalhe: Option<&str>, editando: bool) {
     let k = ui::foto_scale();
     // leituras na hora (só leitura: nada muda no PC)
     let _ = std::panic::catch_unwind(|| load_radios(0));
+    guardar_tether(ler_tether());
     read_fast_agora();
     // a mídia numa thread própria, com prazo: o .get() das chamadas assíncronas do GSMTC nesta thread (STA, sem
     // laço de mensagens no modo foto) podia esperar para sempre e a foto não saía
