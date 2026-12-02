@@ -2600,6 +2600,11 @@ fn context_menu(i: usize) {
     if !custom_icon_path(&a).is_empty() {
         opts.sub.push(mi(&tr("Restaurar Ícone Original"), 19));
     }
+    // o ícone do próprio app no lugar do ícone do tema (só aparece em quem ganhou um ícone do tema, ou já está ligado)
+    let usa_icone_do_app = !a.finder && apps::uses_app_icon(&icon_name(&a), &icon_exe(&a));
+    if !a.finder && (a.mac || usa_icone_do_app) {
+        opts.sub.push(mi(&tr("Usar Ícone do App"), 24).checked(usa_icone_do_app));
+    }
     if !a.finder {
         opts.sub.push(mi(&tr("Renomear…"), 22));
     }
@@ -2642,6 +2647,7 @@ fn context_menu(i: usize) {
             reload_settings();
         }
         19 => apps::restore_icon(&icon_name(ap), &icon_exe(ap)),
+        24 => apps::set_uses_app_icon(&icon_name(ap), &icon_exe(ap), !apps::uses_app_icon(&icon_name(ap), &icon_exe(ap))),
         13 => missioncontrol::toggle_app(&apps::expose_id_of(&ap.id, &ap.exe), &ap.name), // como no Mac: o Exposé do app
         14 => apps::hide(ap),
         15 => apps::quit(ap),

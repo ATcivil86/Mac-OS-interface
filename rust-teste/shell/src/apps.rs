@@ -914,6 +914,38 @@ pub fn custom_icon(name: &str, exe: &str) -> String {
 pub fn has_custom_icon(name: &str, exe: &str) -> bool {
     !custom_icon(name, exe).is_empty()
 }
+/// "Usar Ícone do App" (Dock > Opções): o app fica com o ícone dele mesmo em vez do ícone do tema (icones\sequoia,
+/// tahoe...). Antes não havia como: quem gostava do ícone do Spotify perdia ele para o Spotify.png do pacote, e
+/// "Restaurar Ícone Original" só apagava o ícone escolhido. Desligado por padrão; ajuste icone_do_app = "|chave|chave|"
+fn app_icon_key(name: &str, exe: &str) -> String {
+    custom_keys(name, exe).first().map(|k| format!("|{}|", lower(k))).unwrap_or_default()
+}
+pub fn uses_app_icon(name: &str, exe: &str) -> bool {
+    let k = app_icon_key(name, exe);
+    !k.is_empty() && shell::setting("icone_do_app", "").contains(&k)
+}
+/// avisa "ShellIconeMudou" (todo mundo relê os ícones)
+pub fn set_uses_app_icon(name: &str, exe: &str, on: bool) {
+    let k = app_icon_key(name, exe);
+    if k.is_empty() || uses_app_icon(name, exe) == on {
+        return;
+    }
+    let mut v = shell::setting("icone_do_app", "");
+    if on {
+        if v.is_empty() {
+            v.push('|');
+        }
+        v += &k[1..];
+    } else if let Some(at) = v.find(&k) {
+        v.replace_range(at..at + k.len() - 1, "");
+    }
+    if v == "|" {
+        v.clear();
+    }
+    shell::set_setting("icone_do_app", &v);
+    log!("ícone: {name} usa o ícone {}", if on { "do próprio app" } else { "do tema" });
+    avisar_icone_mudou();
+}
 /// PNG (BGRA pré-multiplicado na memória; o arquivo vai com alfa normal)
 pub fn save_png(path: &str, w_: u32, h: u32, pbgra: &[u8]) -> bool {
     let mut px = pbgra.to_vec();
@@ -1139,6 +1171,10 @@ fn pack_icon_for(a: &App) -> String {
     let own = custom_icon(if a.finder { "Finder" } else { &a.name }, if a.finder { "" } else if a.exe.is_empty() { &a.id } else { &a.exe });
     if !own.is_empty() {
         return own;
+    }
+    // "Usar Ícone do App": sem o ícone do tema, fica o do próprio programa (ensure_icon segue para o ícone do Windows)
+    if !a.finder && uses_app_icon(&a.name, if a.exe.is_empty() { &a.id } else { &a.exe }) {
+        return String::new();
     }
     static PACK: Global<(i32, Option<HashMap<String, String>>)> = Global::new((-1, None));
     let (loaded, pack) = PACK.get();
