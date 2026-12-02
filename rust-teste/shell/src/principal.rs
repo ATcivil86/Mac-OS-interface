@@ -209,6 +209,8 @@ struct Kb {
     spot_segura: bool,
     mac_key_vk: u32,
     cap_key: u32,
+    /// outra tecla (física) desceu desde o último Win: um Win solto sem o descer visto não foi um toque sozinho
+    outra_tecla: bool,
 }
 static KB: Global<Option<Kb>> = Global::new(None);
 fn kb() -> &'static mut Kb {
@@ -248,6 +250,9 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     let vk = k.vkCode;
     let down = w.0 == WM_KEYDOWN as usize || w.0 == WM_SYSKEYDOWN as usize;
     let ours = k.dwExtraInfo == KEY_MARK;
+    if down && !ours && vk != VK_LWIN.0 as u32 && vk != VK_RWIN.0 as u32 {
+        kb().outra_tecla = true;
+    }
     if remap_mac_keyboard(k, down) {
         return LRESULT(1); // PR #339
     }
@@ -374,6 +379,7 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         if st.win_down {
             st.win_down = false;
+            st.outra_tecla = false;
             if !st.win_combo && k.time.wrapping_sub(st.win_at) <= 1000 {
                 // sozinha: a ação escolhida em Ajustes > Teclado (padrão: Launchpad; issue #568 pediu o Spotlight)
                 dispara_acao(crate::teclas::win_sozinha());
@@ -387,7 +393,20 @@ unsafe extern "system" fn key_hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             inject(vk, true);
             return LRESULT(1);
         }
-        return next();
+        // Win solto sem o gancho ter visto ele descer: o descer passou por fora (gancho tirado pelo Windows e reposto,
+        // LowLevelHooksTimeout estourado só nessa tecla) ou o estado foi limpo pela verificação do issue #60 acima.
+        // Antes este soltar seguia direto: o Windows via um Win "sozinho" e abria o Iniciar no lugar do Launchpad. Agora
+        // vale o mesmo do caminho normal: a tecla muda antes do Win, e o Iniciar não abre. Se nenhuma outra tecla
+        // desceu desde o último Win, foi um toque sozinho: a ação escolhida (padrão: Launchpad)
+        let sozinha = !st.outra_tecla;
+        st.outra_tecla = false;
+        if sozinha {
+            dispara_acao(crate::teclas::win_sozinha());
+        }
+        inject(0xE8, false);
+        inject(0xE8, true);
+        inject(vk, true);
+        return LRESULT(1);
     }
     let sa = SPOT_ATALHO.load(Ordering::Relaxed);
     let eat = |st: &mut Kb| {
