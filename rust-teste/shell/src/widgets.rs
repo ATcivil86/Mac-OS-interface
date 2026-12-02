@@ -1001,7 +1001,7 @@ unsafe fn paint_digital(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f3
         let ds = format!("{}, {:02} de {}", dias_semana(lt.wDayOfWeek), lt.wDay, meses[(lt.wMonth-1) as usize]);
         let tf2 = ui::fmt(tamanho * 0.35, DWRITE_FONT_WEIGHT_MEDIUM);
         br.SetColor(&c(tom.r, tom.g, tom.b, if dark { 0.75 } else { 0.60 }));
-        let _ = dc.DrawTextW(wz(&ds), &tf2, &rf(0.0, h - tamanho * 0.45, w_, h), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        let _ = dc.DrawText(wz(&ds), &tf2, &rf(0.0, h - tamanho * 0.45, w_, h), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
     }
 }
 fn dias_semana(d: u16) -> &'static str {
@@ -1063,7 +1063,6 @@ unsafe fn paint_notes(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f32,
                 for lin in conteudo.split('|').take(6) {
                     if !lin.is_empty() { txt.push_str(lin); txt.push_str("\n"); }
                 }
-                }
             }
         }
     }
@@ -1071,7 +1070,7 @@ unsafe fn paint_notes(dc: &Dc, br: &Br, _st: Option<&ID2D1StrokeStyle>, w_: f32,
     let tom = if dark { WHITE } else { c(0.0,0.0,0.0,0.85) };
     br.SetColor(&tom);
     let tf = ui::fmt(13.0, DWRITE_FONT_WEIGHT_NORMAL);
-    let _ = dc.DrawTextW(wz(&txt), &tf, &rf(8.0, 6.0, w_-8.0, h-6.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+    let _ = dc.DrawText(wz(&txt), &tf, &rf(8.0, 6.0, w_-8.0, h-6.0), br, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
 }
 
 /// (re)pintura dos widgets: o relógio digital repinta sempre; bateria, memória e notas a cada 5 ticks.

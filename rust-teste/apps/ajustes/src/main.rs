@@ -3450,7 +3450,7 @@ fn main() {
         barra_pega: -1.0,
         tile_bare: false,
         foto: foto_dir.as_ref().map(|_| foto_size),
-        last_anim: 0,
+        _last_anim: 0,
     });
     a().dark = read_dark();
     if let Some(l) = SETTINGS.get().get("idioma").cloned() {
