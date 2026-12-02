@@ -78,6 +78,8 @@ void StyleCheck() {
 int g_page = 0, g_press = -1;
 int g_pageWheelX, g_pageWheelY;
 ULONGLONG g_pageWheelAt;
+bool g_pageWheelConsumed;
+constexpr ULONGLONG PAGE_WHEEL_IDLE_MS = 250;
 bool g_desceu;  // issue #313: o botão desceu nesta janela (senão o clique só a ativou e o soltar abre o app)
 std::wstring g_query;
 double g_openedAt, g_closingAt;  // ms de anim::Now (relógio de alta precisão)
@@ -1048,17 +1050,21 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             Paint();
             return 0;
         }
+        if (d == 0) return 0;
         const auto now = GetTickCount64();
-        if (now - g_pageWheelAt > 250) g_pageWheelX = g_pageWheelY = 0;
+        // A roda não avisa quando o gesto acaba. A pausa separa os gestos e a inércia fica na mesma página.
+        if (now - g_pageWheelAt >= PAGE_WHEEL_IDLE_MS) {
+            g_pageWheelX = g_pageWheelY = 0;
+            g_pageWheelConsumed = false;
+        }
         g_pageWheelAt = now;
+        if (g_pageWheelConsumed) return 0;
         const bool horizontal = m == WM_MOUSEHWHEEL;
         int& delta = horizontal ? g_pageWheelX : g_pageWheelY;
         delta += horizontal ? d : -d;
         if (std::abs(delta) < WHEEL_DELTA) return 0;
-        const int direction = delta > 0 ? 1 : -1;
-        delta %= WHEEL_DELTA;
-        (horizontal ? g_pageWheelY : g_pageWheelX) = 0;
-        GoPage(g_page + direction);
+        g_pageWheelConsumed = true;
+        GoPage(g_page + (delta > 0 ? 1 : -1));
         Paint();
         return 0;
     }
@@ -1145,6 +1151,7 @@ void launchpad::Toggle() {
     g_query.clear();
     g_page = 0;
     g_pageWheelX = g_pageWheelY = 0;
+    g_pageWheelConsumed = false;
     Settle();
     g_jiggle = false;
     g_cat = 0;
