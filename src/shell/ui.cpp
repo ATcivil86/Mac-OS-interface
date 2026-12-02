@@ -3,6 +3,7 @@
 #include "shell.h"
 #include "../comum/fonte_cjk.h" // a reserva para coreano, japonês e chinês
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <shobjidl.h>
 #include <wincodec.h>
 #include "../comum/docicone.h"
@@ -815,23 +816,53 @@ bool ui::FileImage(const std::wstring& path, int px, UINT& w, UINT& h, std::vect
     return ShellImage(path, px, w, h, bgra, false) || ShellImage(path, px, w, h, bgra, true);
 }
 
-bool ui::LoadPng(const std::wstring& path, UINT& w, UINT& h, std::vector<BYTE>& bgra) {
+static IWICImagingFactory* IconImagingFactory() {
     static IWICImagingFactory* wic = nullptr;
-    if (!wic && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)))) return false;
-    IWICBitmapDecoder* dec = nullptr;
-    if (FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec))) return false;
+    if (!wic) CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+    return wic;
+}
+
+static bool IconPixels(IWICImagingFactory* wic, IWICBitmapSource* src, UINT& w, UINT& h, std::vector<BYTE>& bgra) {
     bool ok = false;
-    IWICBitmapFrameDecode* fr = nullptr;
     IWICFormatConverter* cv = nullptr;
-    if (SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(wic->CreateFormatConverter(&cv)) &&
-        SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom))) {
-        cv->GetSize(&w, &h);
-        bgra.resize((size_t)w * h * 4);
-        ok = SUCCEEDED(cv->CopyPixels(nullptr, w * 4, (UINT)bgra.size(), bgra.data()));
+    if (SUCCEEDED(wic->CreateFormatConverter(&cv)) &&
+        SUCCEEDED(cv->Initialize(src, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+        SUCCEEDED(cv->GetSize(&w, &h))) {
+        bgra.resize(static_cast<size_t>(w) * h * 4);
+        ok = SUCCEEDED(cv->CopyPixels(nullptr, w * 4, static_cast<UINT>(bgra.size()), bgra.data()));
+        if (!ok) bgra.clear();
     }
     if (cv) cv->Release();
+    return ok;
+}
+
+bool ui::LoadPng(const std::wstring& path, UINT& w, UINT& h, std::vector<BYTE>& bgra) {
+    auto* wic = IconImagingFactory();
+    if (!wic) return false;
+    IWICBitmapDecoder* dec = nullptr;
+    if (FAILED(wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec))) return false;
+    IWICBitmapFrameDecode* fr = nullptr;
+    bool ok = SUCCEEDED(dec->GetFrame(0, &fr)) && IconPixels(wic, fr, w, h, bgra);
     if (fr) fr->Release();
     dec->Release();
+    return ok;
+}
+
+bool ui::LoadIconResource(std::wstring resource, int px, UINT& w, UINT& h, std::vector<BYTE>& bgra) {
+    int index = PathParseIconLocationW(resource.data());
+    wchar_t path[MAX_PATH];
+    DWORD size = ExpandEnvironmentStringsW(resource.c_str(), path, ARRAYSIZE(path));
+    if (!size || size > ARRAYSIZE(path) || PathGetDriveNumberW(path) < 0 || path[2] != L'\\') return false;
+    const wchar_t root[] = { path[0], L':', L'\\', 0 };
+    if (GetDriveTypeW(root) == DRIVE_REMOTE) return false;
+    auto* wic = IconImagingFactory();
+    if (!wic) return false;
+    HICON icon = nullptr;
+    if (SHDefExtractIconW(path, index, 0, &icon, nullptr, MAKELONG(px, 0)) != S_OK || !icon) return false;
+    IWICBitmap* image = nullptr;
+    bool ok = SUCCEEDED(wic->CreateBitmapFromHICON(icon, &image)) && IconPixels(wic, image, w, h, bgra);
+    if (image) image->Release();
+    DestroyIcon(icon);
     return ok;
 }
 

@@ -132,6 +132,7 @@ bool FileImage(const std::wstring& path, int px, UINT& w, UINT& h, std::vector<B
 void TrimToSquare(UINT& w, UINT& h, std::vector<BYTE>& bgra);
 void Downscale(UINT& w, UINT& h, std::vector<BYTE>& bgra, UINT maxSide);  // reduz (média por área) se passar de maxSide
 bool LoadPng(const std::wstring& path, UINT& w, UINT& h, std::vector<BYTE>& bgra);  // BGRA pré-multiplicado
+bool LoadIconResource(std::wstring resource, int px, UINT& w, UINT& h, std::vector<BYTE>& bgra);
 // foto inteira (JPG, PNG, WebP, HEIC...) pelo WIC, girada pelo EXIF e reduzida até maxSide (o Quick Look)
 bool LoadPhoto(const std::wstring& path, UINT maxSide, UINT& w, UINT& h, std::vector<BYTE>& bgra);
 std::wstring PackIcon(const std::wstring& name);  // "icones\sequoia\<nome>.png" se existir, senão ""

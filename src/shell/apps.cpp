@@ -475,7 +475,7 @@ bool apps::Refresh() {
     for (auto& a : list) before += a.id + L"|" + std::to_wstring(a.wins.size()) + (a.recent ? L"r" : L"") + L";";
     for (auto& a : list) for (auto& w : a.wins) if (w.minimized) before += L"m" + std::to_wstring((ULONG_PTR)w.hwnd);
 
-    bool chromeIconChanged = false, saveProfiles = false;
+    bool iconChanged = false, saveProfiles = false;
     auto updateChromeIcon = [&](App& a) {
         if (a.wins.empty() || !a.chromeIcon.empty() || !ChromeBrowser(a.id, a.exe)) return;
         std::wstring icon = ChromeWindowIcon(a.wins.front().hwnd);
@@ -483,12 +483,21 @@ bool apps::Refresh() {
             a.chromeIcon = std::move(icon);
             a.icon.clear();
             a.mac = false;
-            chromeIconChanged = true;
+            iconChanged = true;
             saveProfiles |= a.pinned;
         }
     };
     for (auto& a : list) {
         auto it = found.find(a.id);
+        // Um app pode reabrir, ou mostrar a janela principal depois de uma janela auxiliar. A nova janela
+        // pode anunciar outro ícone, mesmo que o id e o número de janelas continuem iguais.
+        if (!a.icon.empty() && !a.mac && it != found.end() &&
+            std::any_of(it->second.begin(), it->second.end(), [&](const AppWin& w) {
+                return std::none_of(a.wins.begin(), a.wins.end(), [&](const AppWin& prev) { return prev.hwnd == w.hwnd; });
+            })) {
+            a.icon.clear();
+            iconChanged = true;
+        }
         a.wins = it != found.end() ? it->second : std::vector<AppWin>{};
         if (!a.wins.empty()) { a.launchedAt = 0; a.recent = false; }
         updateChromeIcon(a);
@@ -530,6 +539,7 @@ bool apps::Refresh() {
             });
         }).detach();
         list.push_back(x);
+        iconChanged = true;  // um id que saiu do Dock ainda pode ter um bitmap em cache
         Log(L"dock: aberto %ls (%ls)", x.name.c_str(), x.id.c_str());
     }
     // sem seção de recentes: o app que não está fixo sai do Dock assim que fecha (só fica enquanto abre)
@@ -549,12 +559,12 @@ bool apps::Refresh() {
     for (const auto& a : list) if (ChromeBrowser(a.id, a.exe)) perfis++;
     if (perfisAntes >= 0 && (perfisAntes >= 2) != (perfis >= 2)) {
         for (auto& a : list) if (ChromeBrowser(a.id, a.exe)) { a.icon.clear(); a.mac = false; }
-        chromeIconChanged = true;
+        iconChanged = true;
     }
     perfisAntes = perfis;
     if (saveProfiles) Save();
-    if (chromeIconChanged) dock::IconsChanged(false);
-    return chromeIconChanged || before != after;
+    if (iconChanged) dock::IconsChanged(false);
+    return iconChanged || before != after;
 }
 
 // Ícone do pacote do Sequoia para o app: pelo nome, pelo .exe ou por um apelido conhecido.
@@ -921,6 +931,14 @@ void apps::EnsureIcon(App& a, int px) {
     std::wstring png = PackIconFor(a);
     if (!png.empty() && ui::LoadPng(png, a.iw, a.ih, a.icon)) { a.mac = true; return; }
     if (a.finder) return;
+    // Alguns apps publicam na janela o recurso exato que representa o grupo na barra de tarefas.
+    for (const auto& win : a.wins) {
+        std::wstring resource = WindowProperty(win.hwnd, PKEY_AppUserModel_RelaunchIconResource);
+        if (!resource.empty() && ui::LoadIconResource(resource, px, a.iw, a.ih, a.icon)) {
+            ui::TrimToSquare(a.iw, a.ih, a.icon);
+            return;
+        }
+    }
     if (!ui::ShellImage(a.launch, px, a.iw, a.ih, a.icon, true))
         if (!ui::ShellImage(a.launch, px, a.iw, a.ih, a.icon, false) && !a.exe.empty())
             ui::ShellImage(a.exe, px, a.iw, a.ih, a.icon, true);
