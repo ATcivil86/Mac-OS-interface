@@ -31,7 +31,7 @@ inline float WidgetRadius() { return liquid::On() ? 26.f : RADIUS_SEQ; }  // Tah
 const UINT WM_WX_READY = WM_APP + 60;
 const float PI = 3.14159265f;
 
-enum Kind { K_WORLD, K_WEATHER, K_CLOCK, K_DIGITAL, K_CALENDAR, K_SUN, K_BATTERY, K_MEMORY };
+enum Kind { K_WORLD, K_WEATHER, K_CLOCK, K_DIGITAL, K_CALENDAR, K_SUN, K_BATTERY, K_MEMORY, K_NOTES };
 struct Widget {
     Kind kind; const wchar_t* id; const wchar_t* name; float w, h;
     HWND wnd = nullptr, back = nullptr;
@@ -717,6 +717,123 @@ void PaintMemory(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, floa
         D2D1::RectF(12, 132, w - 12, 152), dark ? C(1, 1, 1, 0.70f) : C(0, 0, 0, 0.55f));
 }
 
+// ---------------------------------------------------------------- Notas + lembretes: lê os mesmos ficheiros usados pelos apps Notas e Lembretes.
+// O widget é apenas uma prévia; clicar abre o app completo para editar sem duplicar o modelo de dados.
+std::wstring WidgetAppData() {
+    PWSTR p = nullptr;
+    std::wstring dir;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &p))) {
+        dir = p; CoTaskMemFree(p);
+    }
+    return dir.empty() ? L"" : dir + L"\\Shell";
+}
+std::wstring WidgetReadUtf8(const std::wstring& path) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path.c_str(), L"rb") || !f) return L"";
+    std::string raw; char b[8192]; size_t n;
+    while ((n = fread(b, 1, sizeof(b), f)) > 0) raw.append(b, n);
+    fclose(f);
+    if (raw.size() >= 3 && (BYTE)raw[0] == 0xEF && (BYTE)raw[1] == 0xBB && (BYTE)raw[2] == 0xBF) raw.erase(0, 3);
+    if (raw.empty()) return L"";
+    int count = MultiByteToWideChar(CP_UTF8, 0, raw.data(), (int)raw.size(), nullptr, 0);
+    std::wstring out(count, L'\0');
+    if (count) MultiByteToWideChar(CP_UTF8, 0, raw.data(), (int)raw.size(), out.data(), count);
+    return out;
+}
+std::wstring WidgetUnescape(const std::wstring& s) {
+    std::wstring out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == L'\\' && i + 1 < s.size()) {
+            wchar_t n = s[++i];
+            out += n == L'n' ? L'\n' : n == L'r' ? L'\r' : n == L't' ? L'\t' : n;
+        } else out += s[i];
+    }
+    return out;
+}
+std::pair<std::wstring, std::wstring> WidgetLatestNote() {
+    std::wstring dir = WidgetAppData() + L"\\Notas";
+    WIN32_FIND_DATAW fd{}, best{}; bool found = false;
+    HANDLE h = FindFirstFileW((dir + L"\\*.nota").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    do {
+        if (!found || CompareFileTime(&fd.ftLastWriteTime, &best.ftLastWriteTime) > 0) { best = fd; found = true; }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    if (!found) return {};
+    std::wstring raw = WidgetReadUtf8(dir + L"\\" + best.cFileName);
+    size_t sep = raw.find(L"\n---\n");
+    if (sep == std::wstring::npos) return {};
+    std::wstring body = raw.substr(sep + 5);
+    std::vector<std::wstring> lines;
+    size_t at = 0;
+    while (at < body.size() && lines.size() < 2) {
+        size_t end = body.find(L'\n', at);
+        if (end == std::wstring::npos) end = body.size();
+        std::wstring line = body.substr(at, end - at);
+        at = end + 1;
+        if (!line.empty() && line.back() == L'\r') line.pop_back();
+        size_t a = line.find(L'|'), b = a == std::wstring::npos ? a : line.find(L'|', a + 1);
+        if (b != std::wstring::npos) line = line.substr(b + 1);
+        line = WidgetUnescape(line);
+        if (line.find_first_not_of(L" \t") != std::wstring::npos) lines.push_back(line);
+    }
+    return { lines.empty() ? L"" : lines[0], lines.size() < 2 ? L"" : lines[1] };
+}
+std::wstring WidgetNextReminder() {
+    std::wstring raw = WidgetReadUtf8(WidgetAppData() + L"\\lembretes.txt");
+    size_t at = 0; long long bestDue = LLONG_MAX; std::wstring best;
+    while (at < raw.size()) {
+        size_t end = raw.find(L'\n', at);
+        if (end == std::wstring::npos) end = raw.size();
+        std::wstring line = raw.substr(at, end - at); at = end + 1;
+        if (line.empty() || line[0] != L'R') continue;
+        std::vector<std::wstring> f; size_t x = 0;
+        while (x <= line.size()) {
+            size_t y = line.find(L'\t', x);
+            if (y == std::wstring::npos) y = line.size();
+            f.push_back(line.substr(x, y - x));
+            if (y == line.size()) break;
+            x = y + 1;
+        }
+        if (f.size() < 6 || f[3] != L"0") continue;
+        long long due = _wtoi64(f[4].c_str());
+        std::wstring title = WidgetUnescape(f[5]);
+        if (title.empty()) continue;
+        if (best.empty() || (due && due < bestDue)) { best = title; bestDue = due ? due : LLONG_MAX; }
+    }
+    return best;
+}
+void PaintNotes(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
+    D2D1_COLOR_F ink = dark ? WHITE : C(0.10f, 0.10f, 0.12f);
+    D2D1_COLOR_F muted = dark ? C(1, 1, 1, 0.58f) : C(0, 0, 0, 0.48f);
+    D2D1_COLOR_F accent = ui::Accent();
+    auto note = WidgetLatestNote();
+    std::wstring reminder = WidgetNextReminder();
+    // pequena mancha de cor para dar profundidade ao vidro, sem transformar o cartão num bloco saturado
+    br->SetColor(C(accent.r, accent.g, accent.b, dark ? 0.16f : 0.10f));
+    dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0, 0, w, h), WidgetRadius(), WidgetRadius()), br);
+    br->SetColor(muted);
+    Txt(dc, br, L"NOTES", 10, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, D2D1::RectF(18, 15, 105, 31), muted);
+    // ícone desenhado com formas nativas para não depender de uma fonte de símbolos instalada
+    br->SetColor(accent);
+    dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(w - 42, 14, w - 18, 38), 8, 8), br);
+    br->SetColor(C(1, 1, 1, 0.96f));
+    dc->DrawLine({ w - 35, 31 }, { w - 25, 21 }, br, 1.8f);
+    dc->DrawLine({ w - 34, 32 }, { w - 31, 33 }, br, 1.4f);
+    Txt(dc, br, note.first.empty() ? Tr(L"Capture an idea") : note.first, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        DWRITE_TEXT_ALIGNMENT_LEADING, D2D1::RectF(18, 43, w - 18, 72), ink);
+    Txt(dc, br, note.second.empty() ? Tr(L"Your latest note will appear here.") : note.second, 12,
+        DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, D2D1::RectF(18, 74, w - 18, 99), muted);
+    br->SetColor(dark ? C(1, 1, 1, 0.14f) : C(0, 0, 0, 0.10f));
+    dc->FillRectangle(D2D1::RectF(18, 108, w - 18, 109), br);
+    br->SetColor(accent);
+    dc->FillEllipse(D2D1::Ellipse({ 27, 132 }, 5, 5), br);
+    Txt(dc, br, Tr(L"QUICK REMINDER"), 9, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING,
+        D2D1::RectF(40, 120, w - 18, 137), muted);
+    Txt(dc, br, reminder.empty() ? Tr(L"No upcoming reminders") : reminder, 12,
+        DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING, D2D1::RectF(40, 137, w - 18, 160), ink);
+}
+
 // ---------------------------------------------------------------- calendário
 void PaintCalendar(ID2D1DeviceContext* dc, ID2D1SolidColorBrush* br, float w, float h, bool dark) {
     if (!dark) { br->SetColor(WHITE); dc->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0, 0, w, h), WidgetRadius(), WidgetRadius()), br); }
@@ -838,6 +955,7 @@ void Paint(Widget& wd) {
         case K_SUN: PaintSun(dc, br, st, wd.w, wd.h, dark); break;
         case K_BATTERY: PaintBattery(dc, br, wd.w, wd.h, dark); break;
         case K_MEMORY: PaintMemory(dc, br, wd.w, wd.h, dark); break;
+        case K_NOTES: PaintNotes(dc, br, wd.w, wd.h, dark); break;
         }
         if (wd.kind != K_DIGITAL && liquid::On()) liquid::Rim(dc, D2D1::RectF(0, 0, wd.w, wd.h), WidgetRadius(), dark, 0.9f);  // Tahoe: contorno especular
         else if (wd.kind != K_DIGITAL && dark) {  // borda clarinha do vidro
@@ -949,6 +1067,7 @@ void DefaultCell(const Widget& wd, int& rc, int& row) {
     case K_DIGITAL: rc = 0; row = 2; break;
     case K_BATTERY: rc = 2; row = 2; break;
     case K_MEMORY: rc = 2; row = 3; break;
+    case K_NOTES: rc = 0; row = 3; break;
     }
 }
 
@@ -1088,6 +1207,7 @@ void Click(Widget& wd) {
     case K_CLOCK: case K_DIGITAL: case K_WORLD: target = L"ms-clock:"; break;
     case K_BATTERY: target = L"ms-settings:batterysaver"; break;
     case K_MEMORY: target = L"resmon.exe"; break;
+    case K_NOTES: { std::wstring app = shell::dir + L"\\" EXE_NOTES; if (GetFileAttributesW(app.c_str()) != INVALID_FILE_ATTRIBUTES) { shell::Abrir(L"open", app.c_str(), nullptr, shell::dir.c_str(), SW_SHOWNORMAL); return; } break; }
     case K_CALENDAR: {  // o app Calendário do WacOS (o "outlookcal:" dá erro sem o Outlook)
         std::wstring app = shell::dir + L"\\" EXE_CALENDAR;
         if (GetFileAttributesW(app.c_str()) != INVALID_FILE_ATTRIBUTES) { shell::Abrir(L"open", app.c_str(), nullptr, shell::dir.c_str(), SW_SHOWNORMAL); return; }
@@ -1107,6 +1227,7 @@ void Menu(Widget* wd, POINT pt) {  // wd nulo: "Editar Widgets…" da mesa (só 
     // "só dá para ver em Campinas")
     bool local = wd && (wd->kind == K_WEATHER || wd->kind == K_SUN);
     if (local) { ctxmenu::Item ed; ed.label = Tr(L"Editar Local…"); ed.id = 3; items.push_back(ed); }
+    if (wd && wd->kind == K_NOTES) { ctxmenu::Item n; n.label = Tr(L"Open Notes"); n.id = 4; items.push_back(n); ctxmenu::Item r; r.label = Tr(L"Open Reminders"); r.id = 5; items.push_back(r); }
     if (wd) {
         const wchar_t* nomes[] = { L"Pequeno", L"Médio", L"Grande" };
         const wchar_t tams[] = { L'p', L'm', L'g' };
@@ -1257,7 +1378,7 @@ LRESULT CALLBACK TimerProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             if (!w.on) continue;
             if (below) PlaceAtDesktop(w);
             if (all || w.kind == K_CLOCK || w.kind == K_WORLD || w.kind == K_DIGITAL ||
-                (tick % 5 == 0 && (w.kind == K_BATTERY || w.kind == K_MEMORY))) Paint(w);
+                (tick % 5 == 0 && (w.kind == K_BATTERY || w.kind == K_MEMORY || w.kind == K_NOTES))) Paint(w);
         }
         return 0;
     }
@@ -1320,7 +1441,8 @@ void widgets::Create(HINSTANCE hi) {
             { K_WORLD, L"mundial", L"Relógio Mundial", MEDIUM, SMALL },
             { K_SUN, L"sol", L"Nascer do Sol", SMALL, SMALL },
             { K_BATTERY, L"bateria", L"Bateria", SMALL, SMALL },
-            { K_MEMORY, L"memoria", L"Memória", SMALL, SMALL } };
+            { K_MEMORY, L"memoria", L"Memória", SMALL, SMALL },
+            { K_NOTES, L"notas_lembretes", L"Notes & Reminders", MEDIUM, SMALL } };
     g_w.reserve(g_w.size());
     g_dark = ui::Dark();
     LoadCache();
