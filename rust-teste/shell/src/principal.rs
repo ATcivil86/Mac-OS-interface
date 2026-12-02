@@ -1884,6 +1884,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             return LRESULT(0);
         }
         WM_APP_SIRI => {
+            shell::fecha_menu_windows();
             if launchpad::is_open() {
                 launchpad::toggle();
             }
@@ -1895,6 +1896,7 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             return LRESULT(0);
         }
         WM_APP_SPOTLIGHT => {
+            shell::fecha_menu_windows();
             if launchpad::is_open() {
                 launchpad::toggle();
             }
@@ -1903,6 +1905,9 @@ unsafe extern "system" fn msg_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM) -> LR
             return LRESULT(0);
         }
         WM_APP_LAUNCHPAD => {
+            if shell::fecha_menu_windows() {
+                return LRESULT(0); // fecha o Menu Iniciar do Windows preso na frente em vez de abrir o Launchpad atrás dele
+            }
             shell::libera_frente();
             launchpad::toggle();
             return LRESULT(0);

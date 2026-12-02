@@ -240,6 +240,41 @@ pub fn libera_frente() {
         keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, KEY_MARK);
     }
 }
+/// se o Menu Iniciar ou a Pesquisa do Windows (Windows.UI.Core.CoreWindow) estiver aberto na frente (ex.: tecla Win
+/// apertada num app elevado, onde o gancho não entra), fecha-o com Esc para não ficar travado por cima do Spotlight/Siri
+pub fn fecha_menu_windows() -> bool {
+    if foto() {
+        return false;
+    }
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || class_name(fg) != "Windows.UI.Core.CoreWindow" {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 {
+            return false;
+        }
+        let Ok(ph) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let mut nome = [0u16; 260];
+        let mut n = nome.len() as u32;
+        let ok = QueryFullProcessImageNameW(ph, PROCESS_NAME_WIN32, PWSTR(nome.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(ph);
+        if !ok {
+            return false;
+        }
+        let exe = String::from_utf16_lossy(&nome[..n as usize]).rsplit('\\').next().unwrap_or("").to_lowercase();
+        if !matches!(exe.as_str(), "startmenuexperiencehost.exe" | "searchhost.exe" | "shellexperiencehost.exe") {
+            return false;
+        }
+        keybd_event(VK_ESCAPE.0 as u8, 0, KEYBD_EVENT_FLAGS(0), KEY_MARK);
+        keybd_event(VK_ESCAPE.0 as u8, 0, KEYEVENTF_KEYUP, KEY_MARK);
+        true
+    }
+}
 /// traz h para a frente; o truque do Alt só se o Windows recusar. Issue #250: as teclas falsas chegavam ao app que
 /// acabava de ganhar o foco (o Noctty escrevia um "@" a cada vez que voltava pelo Dock)
 pub fn traz_pra_frente(h: HWND) {
