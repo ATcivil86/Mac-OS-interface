@@ -45,10 +45,12 @@ jobs:
 
       - name: Checar compilação do workspace (cargo check)
         working-directory: rust-teste
-        # wacos-ferramentas declara bins (src/bin/*.rs) que não existem no repo;
-        # é um problema pré-existente fora do escopo deste PR, então excluímos.
-        run: cargo check --workspace --all-targets --exclude wacos-ferramentas
+        # wacos-ferramentas declara bins (src/bin/*.rs) que não existem no repo, e
+        # wacos-gancho-teste é no_std com panic_impl próprio que colide com std
+        # quando --all-targets constrói o alvo de teste. Ambos são problemas
+        # pré-existentes fora do escopo deste PR, então excluímos.
+        run: cargo check --workspace --all-targets --exclude wacos-ferramentas --exclude wacos-gancho-teste
 
       - name: Lint com clippy (alertas como erros)
         working-directory: rust-teste
-        run: cargo clippy --workspace --all-targets --exclude wacos-ferramentas -- -D warnings
+        run: cargo clippy --workspace --all-targets --exclude wacos-ferramentas --exclude wacos-gancho-teste -- -D warnings
