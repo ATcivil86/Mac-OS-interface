@@ -1963,7 +1963,7 @@ pub fn pin_path(path: &str, at: i32) -> bool {
     if let Some(a) = list().iter().find(|a| !a.finder && (a.id == id || (!t.is_empty() && !chrome_exe(&t) && lower(&a.exe) == t))) {
         if !a.pinned {
             let i = a.id.clone();
-            set_pinned(&i, true);
+            fixa_em(&i, at);
         }
         return true;
     }
@@ -1980,11 +1980,22 @@ pub fn pin_path(path: &str, at: i32) -> bool {
     save();
     true
 }
+/// app aberto (ou recente) que passa a ficar fixo: vai para o fim dos fixos e, com `at` (índice em list(), -1 = no
+/// fim), para antes do app desse índice. Quem já estava fixo não sai do lugar.
+fn fixa_em(id: &str, at: i32) {
+    set_pinned(id, true);
+    if let Some(idx) = list().iter().position(|a| a.id == id) {
+        if at >= 1 && (at as usize) < idx {
+            move_app(idx, at as usize);
+        }
+    }
+}
 /// issue #556: um app do Launchpad (item de shell:AppsFolder) fica fixo no Dock sem precisar abrir. Programa com .exe
-/// vai pelo pin_path; app da Loja/AUMID entra pelo id "aumid:" (o mesmo de um atalho com AUMID solto no Dock)
-pub fn pin_apps_folder(parsing: &str, name: &str) -> bool {
+/// vai pelo pin_path; app da Loja/AUMID entra pelo id "aumid:" (o mesmo de um atalho com AUMID solto no Dock). `at`:
+/// antes do app desse índice em list() (arrastado do Launchpad para o Dock); -1 = no fim dos fixos
+pub fn pin_apps_folder(parsing: &str, name: &str, at: i32) -> bool {
     if parsing.to_lowercase().ends_with(".exe") && std::path::Path::new(parsing).exists() {
-        return pin_path(parsing, -1);
+        return pin_path(parsing, at);
     }
     if parsing.is_empty() {
         return false;
@@ -1993,13 +2004,14 @@ pub fn pin_apps_folder(parsing: &str, name: &str) -> bool {
     if let Some(a) = list().iter().find(|a| !a.finder && a.id == id) {
         if !a.pinned {
             let i = a.id.clone();
-            set_pinned(&i, true);
+            fixa_em(&i, at);
         }
         return true;
     }
     let x = App { id, launch: format!("shell:AppsFolder\\{parsing}"), name: name.to_string(), pinned: true, ..Default::default() };
     let pinned_end = list().iter().rposition(|a| a.finder || a.pinned).map(|i| i + 1).unwrap_or(0);
-    list().insert(pinned_end, x);
+    let pos = if at < 1 || at as usize > pinned_end { pinned_end } else { at as usize };
+    list().insert(pos, x);
     save();
     true
 }
