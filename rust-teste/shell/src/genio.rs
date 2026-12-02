@@ -1093,7 +1093,9 @@ fn wanted(h: HWND) -> bool {
         }
         let st = WINDOW_STYLE(GetWindowLongW(h, GWL_STYLE) as u32);
         let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
-        !ex.contains(WS_EX_TOOLWINDOW) && st.0 & WS_CAPTION.0 != 0
+        // janelas de moldura própria (Chromium maximizado, ChatGPT, Spotify...) vêm sem WS_CAPTION: o gênio as recusava e
+        // elas sumiam sem animação. Quem tem o botão de minimizar também vale (como no #494 da edição C++)
+        !ex.contains(WS_EX_TOOLWINDOW) && st.0 & (WS_CAPTION.0 | WS_MINIMIZEBOX.0) != 0
     }
 }
 fn paused() -> bool {
