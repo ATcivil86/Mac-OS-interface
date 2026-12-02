@@ -456,7 +456,7 @@ void Paint() {
         if (n < a.size()) { a = a.substr(0, n); if (n && IS_HIGH_SURROGATE(a.back())) a.pop_back(); }
     }
     float qh = AlturaTexto(g_q, g_tfQ, textW);
-    g_contentH = PAD + qh + 8 + ah + PAD;
+    g_contentH = pad + qh + 8 + ah + pad;
     if (g_entrada) {  // só o campo: uma linha (ou mais, se o texto quebrar)
         qh = 0; ah = std::max(AlturaTexto(g_texto.empty() ? L"M" : g_texto, g_tfA, textW), 20.f);
         g_contentH = std::max(orb + pad * 2, pad + ah + pad + 4);
@@ -464,7 +464,7 @@ void Paint() {
     HMONITOR hm = MonitorFromWindow(g_wnd, MONITOR_DEFAULTTONEAREST);
     MONITORINFO mi{ sizeof(mi) }; GetMonitorInfoW(hm, &mi);
     float maxH = (mi.rcWork.bottom - mi.rcWork.top) / sc * 0.6f;
-    float H = std::clamp(g_contentH, ORB + PAD * 2, maxH);
+    float H = std::clamp(g_contentH, orb + pad * 2, maxH);
     g_viewH = H;
     g_scroll = std::clamp(g_scroll, 0.f, std::max(0.f, g_contentH - H));
     int wpx = (int)std::lround((W + 2 * M) * sc), hpx = (int)std::lround((H + 2 * M) * sc);
@@ -536,8 +536,8 @@ void Paint() {
             } else ui::GpuEnd(g_s);
             return;
         }
-        dc->PushAxisAlignedClip(D2D1::RectF(x - 2, 8, W - PAD + 2, H - 8), D2D1_ANTIALIAS_MODE_ALIASED);
-        float y = PAD - g_scroll;
+        dc->PushAxisAlignedClip(D2D1::RectF(x - 2, 8, W - pad + 2, H - 8), D2D1_ANTIALIAS_MODE_ALIASED);
+        float y = pad - g_scroll;
         br->SetColor(dark ? D2D1::ColorF(1, 1, 1, 0.55f) : D2D1::ColorF(0, 0, 0, 0.5f));
         dc->DrawTextW(g_q.c_str(), (UINT32)g_q.size(), g_tfQ, D2D1::RectF(x, y, x + textW, y + qh + 4), br, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
         y += qh + 8;
