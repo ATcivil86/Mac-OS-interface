@@ -36,7 +36,7 @@ use comum::windows::Win32::System::WindowsProgramming::GetUserNameW;
 use comum::windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use comum::windows::Win32::UI::Shell::*;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
-use comum::{find_window, from_w, pc, prop_u64, w, wz};
+use comum::{find_window, from_w, pc, w, wz};
 
 pub(crate) fn reg_str(root: HKEY, key: &str, name: &str) -> String {
     let mut buf = [0u16; 512];
@@ -134,7 +134,8 @@ pub struct AudioDev {
     pub name: String,
     pub is_default: bool,
     pub state: DEVICE_STATE,
-    pub form: u32,
+    pub form: EndpointFormFactor,
+    pub interface_name: String,
 }
 pub fn audio_devices(output: bool) -> Vec<AudioDev> {
     enum_audio_devices(output, DEVICE_STATE_ACTIVE)
@@ -159,22 +160,28 @@ fn enum_audio_devices(output: bool, states: DEVICE_STATE) -> Vec<AudioDev> {
             let id = from_w(idp.as_wide());
             CoTaskMemFree(Some(idp.0 as *const c_void));
             let mut name = String::new();
-            let mut form = 0;
+            let mut form = UnknownFormFactor;
+            let mut interface_name = String::new();
             if let Ok(ps) = d.OpenPropertyStore(STGM_READ) {
                 let ps: IPropertyStore = ps;
                 if let Ok(pv) = ps.GetValue(&comum::windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName) {
                     name = pv.to_string();
                 }
-                let key = comum::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY {
-                    fmtid: GUID::from_u128(0x1da5d803_d492_4edd_8c23_e0c0ffee7f0e), pid: 0,
-                };
-                form = prop_u64(&ps, &key) as u32;
+                if let Ok(pv) = ps.GetValue(&comum::windows::Win32::Devices::FunctionDiscovery::PKEY_DeviceInterface_FriendlyName) {
+                    interface_name = pv.to_string();
+                }
+                if let Ok(pv) = ps.GetValue(&PKEY_AudioEndpoint_FormFactor) {
+                    use comum::windows::Win32::System::Com::StructuredStorage::PropVariantToUInt32;
+                    if let Ok(value) = PropVariantToUInt32(&pv) {
+                        form = EndpointFormFactor(value as i32);
+                    }
+                }
             }
             if name.is_empty() {
                 name = id.clone();
             }
             let state = d.GetState().unwrap_or(DEVICE_STATE_NOTPRESENT);
-            r.push(AudioDev { is_default: def.as_deref() == Some(id.as_str()), id, name, state, form });
+            r.push(AudioDev { is_default: def.as_deref() == Some(id.as_str()), id, name, state, form, interface_name });
         }
     }
     r

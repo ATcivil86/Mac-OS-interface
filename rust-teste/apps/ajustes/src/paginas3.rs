@@ -784,10 +784,6 @@ pub fn notificacoes() -> Page {
 #[path = "audio_settings.rs"]
 mod audio_settings;
 
-pub(crate) fn sound_input_selected() -> bool {
-    *SOUND_TAB.get() == 1
-}
-
 static SOUND_TAB: Global<i32> = Global::new(0);
 pub fn som() -> Page {
     let mut p = Page::default();
@@ -808,11 +804,10 @@ pub fn som() -> Page {
     let mut io = g(vec![tabs], "Saída e Entrada", "");
     let out = *SOUND_TAB.get() == 0;
     let devices = sys::audio_devices(out);
-    let has_default = devices.iter().any(|device| device.is_default);
+    let default_device = devices.iter().find(|device| device.is_default).cloned();
     for device in devices {
         let glyph = audio_settings::device_glyph(&device, out);
-        let id = device.id;
-        let name = device.name;
+        let name = device.name.clone();
         let selected = device.is_default;
         let r = custom(34.0, move |c, rr| unsafe {
             let b = rf(rr.left + 6.0, rr.top + 2.0, rr.right - 6.0, rr.bottom - 2.0);
@@ -821,26 +816,35 @@ pub fn som() -> Page {
             }
             let color = if selected { col(1.0, 1.0, 1.0, 1.0) } else { c.text };
             text(c, &g1(glyph), rf(b.left + 10.0, b.top, b.left + 29.0, b.bottom), &c.glyph_small, color);
-            let name_right = if selected { b.right - 124.0 } else { b.right - 10.0 };
+            let name_right = if selected { b.right - 148.0 } else { b.right - 40.0 };
             text(c, &name, rf(b.left + 34.0, b.top, name_right, b.bottom), &c.body, color);
             if selected {
-                text(c, "Padrão", rf(name_right + 10.0, b.top, b.right - 10.0, b.bottom), &c.note, color);
+                text(c, "Padrão", rf(name_right + 10.0, b.top, b.right - 40.0, b.bottom), &c.note, color);
             }
+            text(c, &g1(0xE946), rf(b.right - 34.0, b.top, b.right - 10.0, b.bottom), &c.glyph_small, color);
         });
-        io.rows.push(on_click_at(r, move |_, _| {
-            sys::set_default_audio(&id);
-            rebuild();
+        io.rows.push(on_click_at(r, move |p, rr| {
+            if p.x >= rr.right - 42.0 {
+                audio_settings::open_device(&device, out);
+            } else if !selected {
+                sys::set_default_audio(&device.id);
+                rebuild();
+            }
         }));
     }
     if io.rows.len() == 1 {
         io.rows.push(value_s("Nenhum dispositivo", ""));
     }
-    if out && has_default {
-        io.rows.extend(audio_settings::output_rows());
-    } else if !out && sys::input_volume() >= 0.0 {
-        io.rows.push(audio_settings::level_slider(false));
-        io.rows.push(value("Volume atual", || audio_settings::percent(sys::input_volume())));
-        io.rows.push(audio_settings::input_meter());
+    if let Some(device) = default_device {
+        if out {
+            io.rows.extend(audio_settings::output_rows(&device));
+        } else if sys::input_volume() >= 0.0 {
+            let mut level = audio_settings::level_slider(false);
+            level.value = Some(Rc::new(|| audio_settings::percent(sys::input_volume())));
+            io.rows.push(level);
+            io.rows.push(audio_settings::default_input_meter());
+            p.live_audio = true;
+        }
     }
     p.groups.push(io);
     p.groups.push(g(vec![
