@@ -1103,7 +1103,9 @@ fn queue_icons() {
                 break;
             }
             let is_dir_plain = !pasta_tema.is_empty() && std::path::Path::new(p).is_dir() && !icone_proprio(p);
-            let img = if is_dir_plain { ui::load_png(&pasta_tema) } else { None }.or_else(|| ui::file_image(p, px));
+            // a pasta do tema é um PNG de 256 a 512 px e o ícone da mesa tem uns 60: o Direct2D reduzia 8x de uma vez (só
+            // interpola 2x2 pixels) e os cantos e a borda saíam serrilhados. Reduz aqui, por média de área, para o tamanho exato
+            let img = if is_dir_plain { ui::load_png(&pasta_tema).map(|mut i| { ui::downscale(&mut i, px as u32); i }) } else { None }.or_else(|| ui::file_image(p, px));
             if let Some(i) = img {
                 LOADED.lock().unwrap().push(Loaded { gen, key: lower(p), w: i.w, h: i.h, px: i.px });
             }
