@@ -1636,6 +1636,8 @@
 { L"Captura feita", L"Screenshot taken" },
 { L"Captura copiada", L"Screenshot copied" },
 { L"Win+Shift+3 tela inteira, Win+Shift+4 região, Win+Shift+5 a barra de Captura de Tela (com as mesmas opções em Opções). Segure Ctrl para copiar em vez de salvar.", L"Win+Shift+3 full screen, Win+Shift+4 a region, Win+Shift+5 the Screenshot toolbar (same options under Options). Hold Ctrl to copy instead of saving." },
+{ L"Tecla Print Screen abre a Captura de Tela", L"Print Screen key opens Screenshot" },
+{ L"Print Screen escolhe uma região ou janela e Win+Print Screen salva a tela inteira. Segure Ctrl para copiar. Alt+Print Screen continua com o Windows.", L"Print Screen picks a region or window, and Win+Print Screen saves the whole screen. Hold Ctrl to copy. Alt+Print Screen stays with Windows." },
 { L"Editar Local…", L"Edit Location…" },
 { L"Digite a cidade do Meu Local", L"Type the city for My Location" },
 { L"Botões do Mac nos apps com barra própria", L"Mac buttons in apps with their own title bar" },
