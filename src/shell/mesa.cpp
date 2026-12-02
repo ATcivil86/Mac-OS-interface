@@ -1146,6 +1146,7 @@ void OpenItem(const Item& it) {
     SHELLEXECUTEINFOW sei{ sizeof(sei) };
     sei.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_LOG_USAGE;
     sei.lpFile = it.path.c_str(); sei.lpDirectory = wd.c_str(); sei.nShow = SW_SHOWNORMAL;
+    AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
     if (!ShellExecuteExW(&sei)) Log(L"mesa: não abriu %ls (%lu)", it.path.c_str(), GetLastError());
 }
 void OpenSelection() { int n = 0; for (int i : Selected()) { if (n++ >= 20) break; OpenItem(g_items[i]); } }
@@ -2343,6 +2344,7 @@ void mesa::WinKey(UINT vk) {
         if (f) { Mon* p = Primary(); f(p ? p->h : nullptr, nullptr, nullptr, nullptr, nullptr, 0); }
     } else if (vk == 'D') ShowDesktopToggle();
     else if (vk == 'S') {  // Win+Shift+S: a Ferramenta de Captura no modo recorte
+        AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
         HINSTANCE r = ShellExecuteW(nullptr, L"open", L"ms-screenclip:", nullptr, nullptr, SW_SHOWNORMAL);
         if ((INT_PTR)r <= 32) Log(L"mesa: recorte de tela não abriu (%d)", (int)(INT_PTR)r);
     }

@@ -756,7 +756,7 @@ void OnMouseDown(D2D1_POINT_2F p, bool shift, int clicks) {
     if (P(q.p).kind == K_FILE) {  // anexo: clique põe o cursor nele; clique duplo abre no programa padrão
         caret = q; if (!shift) anchor = q;
         clickMode = 1;
-        if (clicks == 2 && !(OpenDrawing && OpenDrawing(P(q.p).src))) ShellExecuteW(nullptr, L"open", P(q.p).src.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (clicks == 2 && !(OpenDrawing && OpenDrawing(P(q.p).src))) { AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir(); ShellExecuteW(nullptr, L"open", P(q.p).src.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
         RequestPaint();
         return;
     }

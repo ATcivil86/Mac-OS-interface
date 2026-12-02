@@ -667,9 +667,10 @@ void OpenSel() {
                 args += L" --lista \"" + std::wstring(lst) + L"\"";
             }
         }
+        AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
         ShellExecuteW(nullptr, L"open", pv.c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
     }
-    else if (!AbrirNoAppMac(p)) ShellExecuteW(nullptr, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL);  // vídeo: QuickTime
+    else if (!AbrirNoAppMac(p)) { AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir(); ShellExecuteW(nullptr, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }  // vídeo: QuickTime
 }
 void ToggleFav() { std::wstring p = SelPath(); if (p.empty()) return; if (!g_fav.erase(p)) g_fav.insert(p); SaveFav(); if (g_view == 1) Filter(); InvalidateRect(wnd, nullptr, FALSE); }
 void Trash() {

@@ -1369,7 +1369,8 @@ void ShowInFinder(const Proc& p) {
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
     PathRemoveFileSpecW(exe);
     std::wstring finder = std::wstring(exe) + L"\\WacOSFinder.exe";
-    if (GetFileAttributesW(finder.c_str()) != INVALID_FILE_ATTRIBUTES) ShellExecuteW(nullptr, L"open", finder.c_str(), (L"\"" + p.path + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+    AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
+    if (GetFileAttributesW(finder.cstr()) != INVALID_FILE_ATTRIBUTES) ShellExecuteW(nullptr, L"open", finder.c_str(), (L"\"" + p.path + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
     else ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + p.path + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
 }
 void Copy(const std::wstring& t) {

@@ -1563,6 +1563,7 @@ static void ThumbMenu(HWND h) {
     case 3: {
         std::wstring folder = path.substr(0, path.find_last_of(L'\\'));
         std::wstring finder = AppDir() + L"\\" EXE_FINDER;
+        AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
         if (GetFileAttributesW(finder.c_str()) != INVALID_FILE_ATTRIBUTES) ShellExecuteW(nullptr, L"open", finder.c_str(), (L"\"" + folder + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
         else ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         ThumbOut();

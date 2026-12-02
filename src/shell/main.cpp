@@ -653,6 +653,7 @@ std::wstring shell::PastaDoApp(const std::wstring& alvo) {
 void shell::Abrir(const wchar_t* verb, const wchar_t* file, const wchar_t* args, const wchar_t* dir, int show) {
     if (!file) return;
     AllowSetForegroundWindow(ASFW_ANY);  // o app aberto pela thread vem para a frente como antes
+    apps::EsperaAbrir();  // esperar a janela do app aparecer e trazê-la para a frente
     std::wstring v = verb ? verb : L"", f = file, a = args ? args : L"", d = dir ? dir : L"";
     if (d.empty() && f.size() > 4 && !_wcsicmp(f.c_str() + f.size() - 4, L".exe")) d = shell::PastaDoApp(f);  // a pasta do programa (issue #38)
     bool temVerbo = verb != nullptr;

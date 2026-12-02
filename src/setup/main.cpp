@@ -145,6 +145,7 @@ static void Launch(const wstring& exe, const wstring& args = L"") {
     g_abrindo++;
     std::thread([exe, args] {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
         ShellExecuteW(nullptr, L"open", exe.c_str(), args.empty() ? nullptr : args.c_str(), Parent(exe).c_str(), SW_SHOWNORMAL);
         CoUninitialize();
         g_abrindo--;
@@ -1287,7 +1288,7 @@ static void Next() {
         }
         PostMessageW(g_wnd, WM_CLOSE, 0, 0);
         return;
-    case P_ERROR: ShellExecuteW(nullptr, L"open", L"https://github.com/renzyxx/WacOS/releases/latest", nullptr, nullptr, SW_SHOWNORMAL); PostMessageW(g_wnd, WM_CLOSE, 0, 0); return;
+    case P_ERROR: { AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir(); ShellExecuteW(nullptr, L"open", L"https://github.com/renzyxx/WacOS/releases/latest", nullptr, nullptr, SW_SHOWNORMAL); PostMessageW(g_wnd, WM_CLOSE, 0, 0); return; }
     default: break;
     }
     InvalidateRect(g_wnd, nullptr, FALSE);
@@ -1446,7 +1447,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR cmdLine, int) {
     // desinstalar rodando de dentro da pasta que vai ser apagada: uma cópia no TEMP faz o trabalho
     if (wantUninst && Lower(g_self).rfind(Lower(g_dest + L"\\"), 0) == 0) {
         wstring c = Env(L"TEMP") + L"\\WacOSSetup-desinstalar.exe";
-        if (CopyFileW(g_self.c_str(), c.c_str(), FALSE)) { ShellExecuteW(nullptr, L"open", c.c_str(), L"--desinstalar", nullptr, SW_SHOWNORMAL); return 0; }
+        if (CopyFileW(g_self.c_str(), c.c_str(), FALSE)) { AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir(); ShellExecuteW(nullptr, L"open", c.c_str(), L"--desinstalar", nullptr, SW_SHOWNORMAL); return 0; }
     }
     if (Lower(g_self).find(Lower(Env(L"TEMP"))) == 0) MoveFileExW(g_self.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
 

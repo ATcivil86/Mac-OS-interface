@@ -4554,6 +4554,7 @@ static void OpenTerminalHere(std::wstring dir, bool cmd) {
     std::wstring term = std::wstring(exe) + L"\\WacOSTerminal.exe";
     std::wstring arg = dir;
     if (arg.size() > 1 && arg.back() == L'\\') arg += L'\\';
+    AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
     if (GetFileAttributesW(term.c_str()) != INVALID_FILE_ATTRIBUTES)
         ShellExecuteW(nullptr, L"open", term.c_str(), ((cmd ? L"--cmd " : L"") + std::wstring(L"--pasta \"") + arg + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
     else if (cmd) ShellExecuteW(nullptr, L"open", L"cmd.exe", nullptr, dir.c_str(), SW_SHOWNORMAL);
@@ -4975,6 +4976,7 @@ static void ShowTagMenu(POINT pt) {
 static void OpenNewWindow(const std::wstring& folder) {
     if (g_finderNativo) { NewTab(folder); return; }
     wchar_t exe[MAX_PATH]; ExePath(exe, MAX_PATH);
+    AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
     ShellExecuteW(nullptr, nullptr, exe, (L"\"" + folder + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
 }
 
@@ -5270,6 +5272,7 @@ static void ShowMacMenu(POINT screen, const std::wstring& folder, const std::vec
             if (ps) {  // no nosso Terminal (como administrador, o Terminal inteiro sobe elevado); sem ele, o PowerShell do Windows
                 wchar_t exe[MAX_PATH]; ExePath(exe, MAX_PATH); PathRemoveFileSpecW(exe);
                 std::wstring term = std::wstring(exe) + L"\\WacOSTerminal.exe";
+                AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
                 if (GetFileAttributesW(term.c_str()) != INVALID_FILE_ATTRIBUTES) {
                     std::wstring args = L"--pasta \"" + dir + L"\" --executar \"" + p + L"\"";
                     ShellExecuteW(g_hwnd, verb, term.c_str(), args.c_str(), dir.c_str(), SW_SHOWNORMAL);
@@ -5277,7 +5280,7 @@ static void ShowMacMenu(POINT screen, const std::wstring& folder, const std::vec
                     std::wstring args = L"-NoProfile -ExecutionPolicy Bypass -File \"" + p + L"\"";
                     ShellExecuteW(g_hwnd, verb, L"powershell.exe", args.c_str(), dir.c_str(), SW_SHOWNORMAL);
                 }
-            } else ShellExecuteW(g_hwnd, verb, p.c_str(), nullptr, dir.c_str(), SW_SHOWNORMAL);
+            } else { AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir(); ShellExecuteW(g_hwnd, verb, p.c_str(), nullptr, dir.c_str(), SW_SHOWNORMAL); }
         }
         break;
     case M_OTHER: ctxmenu::InvokeVerb(g_hwnd, base, paths, "openas"); break;
@@ -5300,6 +5303,7 @@ static void ShowMacMenu(POINT screen, const std::wstring& folder, const std::vec
     case M_TERMINAL: {  // o nosso Terminal (PowerShell) nesta pasta; sem ele, o PowerShell do Windows
         wchar_t exe[MAX_PATH]; ExePath(exe, MAX_PATH); PathRemoveFileSpecW(exe);
         std::wstring term = std::wstring(exe) + L"\\WacOSTerminal.exe";
+        AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
         if (GetFileAttributesW(term.c_str()) != INVALID_FILE_ATTRIBUTES) ShellExecuteW(nullptr, L"open", term.c_str(), (L"--pasta \"" + folder + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
         else ShellExecuteW(nullptr, L"open", L"powershell.exe", L"-NoExit", folder.c_str(), SW_SHOWNORMAL);
         break;
@@ -6434,6 +6438,7 @@ static bool HandleKey(UINT vk) {
     if (ctrl && !shift && vk == 'N') {
         if (g_finderNativo) { NewTab(g_folder); return true; }
         wchar_t exe[MAX_PATH]; ExePath(exe, MAX_PATH);
+        AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
         ShellExecuteW(nullptr, nullptr, exe, (L"\"" + g_folder + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
         return true;
     }
@@ -7781,10 +7786,12 @@ static bool ResolveStart(Launch& L) {
             if (code == 0) { start = dest; at = FILE_ATTRIBUTE_DIRECTORY; }
             else {  // não deu (zip com senha, formato estranho): o Explorador abre
                 RemoveDirectoryW(dest.c_str());
+                AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
                 ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"\"" + start + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
                 return false;
             }
         } else {
+            AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
             ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"\"" + start + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
             return false;
         }
@@ -7798,6 +7805,7 @@ static bool ResolveStart(Launch& L) {
     }
     if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY)) {  // pastas especiais ficam com o Explorador
         Log(L"repassado ao Explorador: %ls", start.c_str());
+        AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir();
         ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"\"" + start + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
         return false;
     }

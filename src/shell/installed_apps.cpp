@@ -719,13 +719,13 @@ LRESULT CALLBACK Proc(HWND h, UINT message, WPARAM w, LPARAM l) {
     }
     case WM_COMMAND:
         if (LOWORD(w) == ID_REMOVE) RemoveSelected();
-        if (LOWORD(w) == ID_OPEN_APPS) ShellExecuteW(h,L"open",L"shell:AppsFolder",nullptr,nullptr,SW_SHOWNORMAL);
+        if (LOWORD(w) == ID_OPEN_APPS) { AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir(); ShellExecuteW(h,L"open",L"shell:AppsFolder",nullptr,nullptr,SW_SHOWNORMAL); }
         if (LOWORD(w) == ID_DONE || LOWORD(w) == ID_CLOSE) PostMessageW(h, WM_CLOSE, 0, 0);
         if (LOWORD(w) == ID_MINIMIZE) ShowWindow(h, SW_MINIMIZE);
         if (LOWORD(w) == ID_ZOOM) ToggleZoom(h);
         if (LOWORD(w) == ID_EXPLORER && IsWindowEnabled(explorerButton)) {
             int index=Selected();
-            if(index>=0 && size_t(index)<appsList.size()) ShellExecuteW(h,L"explore",appsList[index].directory.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+            if(index>=0 && size_t(index)<appsList.size()) { AllowSetForegroundWindow(ASFW_ANY); apps::EsperaAbrir(); ShellExecuteW(h,L"explore",appsList[index].directory.c_str(),nullptr,nullptr,SW_SHOWNORMAL); }
         }
         return 0;
     case WM_NOTIFY:
