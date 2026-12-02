@@ -268,6 +268,8 @@ struct D {
     press_pt: POINT,
     glass: bool,
     fullscreen: bool,
+    /// full screen by the green button: hides like "hide automatically" and comes back at the edge
+    fs_reveal: bool,
     hidden: bool,
     reveal: f32,
     bg: RectF,
@@ -415,6 +417,7 @@ fn new_d() -> D {
         press_pt: POINT::default(),
         glass: false,
         fullscreen: false,
+        fs_reveal: false,
         hidden: false,
         reveal: 1.0,
         bg: rf(0.0, 0.0, 0.0, 0.0),
@@ -1432,6 +1435,10 @@ fn window_over_dock() -> bool {
         c.hit
     }
 }
+/// ocultação automática, ou a tela cheia do botão verde (o Dock volta com o ponteiro na borda, como no Mac)
+fn autohide() -> bool {
+    d().autohide || d().fs_reveal
+}
 /// esconder agora? sempre (ocultação comum) ou só com janela por cima (inteligente); o mouse na borda mostra
 fn want_hidden() -> bool {
     let mut c = POINT::default();
@@ -1452,6 +1459,9 @@ fn want_hidden() -> bool {
     if d().smart && now.wrapping_sub(d().cover_at) >= 100 {
         d().cover_at = now;
         d().covered = window_over_dock();
+    }
+    if d().fs_reveal {
+        return !near_edge && d().press < 0;
     }
     (!d().smart || d().covered) && !near_edge && d().press < 0
 }
@@ -1478,7 +1488,7 @@ fn animating() -> bool {
     if d().items.iter().any(|it| it.kind == Kind::MinWin && (it.leaving || slot_factor(it) < 0.999 || genio::busy(it.win))) {
         return true;
     }
-    d().dragging || (d().autohide && ((d().hidden && d().reveal > 0.0) || (!d().hidden && d().reveal < 1.0)))
+    d().dragging || (autohide() && ((d().hidden && d().reveal > 0.0) || (!d().hidden && d().reveal < 1.0)))
 }
 fn label(it: &It) -> String {
     let l = apps::list();
@@ -3193,7 +3203,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             return LRESULT(0);
         }
         WM_TIMER if w.0 == TIMER_HIDECHECK => {
-            if !st.autohide {
+            if !autohide() {
                 let _ = KillTimer(h, TIMER_HIDECHECK);
                 return LRESULT(0);
             }
@@ -3213,7 +3223,7 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             if (target - st.mag_amt).abs() < 0.002 {
                 st.mag_amt = target;
             }
-            if st.autohide {
+            if autohide() {
                 st.hidden = want_hidden();
                 st.reveal = (st.reveal + if st.hidden { -dt } else { dt } / 0.32).clamp(0.0, 1.0);
             } else {
@@ -3224,9 +3234,9 @@ unsafe fn icons_proc_v(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
             }
             let an = animating();
             paint();
-            if !an && !st.autohide {
+            if !an && !autohide() {
                 ui::frame_clock(st.icons, WM_DOCKFRAME, false);
-            } else if !an && st.autohide && st.reveal == if st.hidden { 0.0 } else { 1.0 } {
+            } else if !an && autohide() && st.reveal == if st.hidden { 0.0 } else { 1.0 } {
                 // ocultação parada: sem quadro a cada atualização, só uma olhada a cada 100 ms
                 ui::frame_clock(st.icons, WM_DOCKFRAME, false);
                 SetTimer(st.icons, TIMER_HIDECHECK, 100, None);
@@ -3647,15 +3657,28 @@ fn update_v() {
 }
 /// app em tela cheia na frente: some (as miniaturas das minimizadas também)
 /// PR #355: tela cheia no monitor `fm` (ou tela travada): some o Dock daquele monitor
-pub fn set_fullscreen_mon(locked: bool, fs: bool, fm: HMONITOR) {
-    each(|| set_fullscreen_v(locked || (fs && fm == dock_mon())));
+/// `reveal`: full screen by the green button, where the Dock hides but comes back with the pointer at its edge
+pub fn set_fullscreen_mon(locked: bool, fs: bool, fm: HMONITOR, reveal: bool) {
+    each(|| {
+        let aqui = fs && fm == dock_mon();
+        set_fullscreen_v(locked || (aqui && !reveal), !locked && aqui && reveal)
+    });
 }
 pub fn set_fullscreen(on: bool) {
-    each(|| set_fullscreen_v(on));
+    each(|| set_fullscreen_v(on, false));
 }
-fn set_fullscreen_v(on: bool) {
+fn set_fullscreen_v(on: bool, rev: bool) {
     let st = d();
-    if st.icons.0.is_null() || on == st.fullscreen {
+    if st.icons.0.is_null() {
+        return;
+    }
+    if rev != st.fs_reveal {
+        // slides away (or back) on the frame clock, like "hide automatically"
+        st.fs_reveal = rev;
+        st.last_frame = 0.0;
+        ui::frame_clock(st.icons, WM_DOCKFRAME, true);
+    }
+    if on == st.fullscreen {
         return;
     }
     st.fullscreen = on;

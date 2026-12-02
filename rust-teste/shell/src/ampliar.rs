@@ -269,6 +269,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESUL
                         let _ = PostMessageW(s().show_for, reg_msg("MacJanelaMostrar"), WPARAM(0), LPARAM(0));
                     }
                     s().show_for = HWND::default();
+                    crate::principal::cheia_animou();
                 }
                 T_RETAKE => retake(),
                 T_FADE => {

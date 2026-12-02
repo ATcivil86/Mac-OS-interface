@@ -110,6 +110,12 @@ impl Sombra {
                 let _ = ShowWindow(self.wnd, SW_HIDE);
                 return;
             }
+            // on another virtual desktop (cloaked by the Shell of Windows): the shadow is a window of its own and would stay here
+            let mut ck = 0u32;
+            if DwmGetWindowAttribute(o, DWMWA_CLOAKED, &mut ck as *mut _ as *mut _, 4).is_ok() && ck & 2 != 0 {
+                let _ = ShowWindow(self.wnd, SW_HIDE);
+                return;
+            }
             let vis = match visible {
                 Some(v) => v,
                 None => {

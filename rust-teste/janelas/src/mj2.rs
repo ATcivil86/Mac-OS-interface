@@ -56,6 +56,44 @@ pub fn apply_region(i: &mut Info) {
     }
     paint_nc(i);
 }
+/// Own bar: how tall the app's bar is above its content, in px from the top of the window. Chromium browsers have the page
+/// in a child window (Chrome_RenderWidgetHostHWND) below the tabs and the toolbar: in full screen that bar hides above the
+/// top edge, as Chrome does on the Mac with "Always Show Toolbar in Full Screen" off. Apps whose bar is part of the page
+/// (Electron) or that have no such child give 0 and keep their bar on screen.
+pub fn barra_do_app(h: HWND) -> i32 {
+    #[derive(Default)]
+    struct Maior {
+        r: RECT,
+        area: i64,
+    }
+    unsafe extern "system" fn cb(c: HWND, l: LPARAM) -> BOOL {
+        let m = &mut *(l.0 as *mut Maior);
+        if !visible(c) || class_name(c) != "Chrome_RenderWidgetHostHWND" {
+            return TRUE;
+        }
+        let r = win_rect(c);
+        let a = (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+        if a > m.area {
+            m.area = a;
+            m.r = r;
+        }
+        TRUE
+    }
+    let mut maior = Maior::default();
+    unsafe {
+        let _ = EnumChildWindows(h, Some(cb), LPARAM(&mut maior as *mut _ as isize));
+    }
+    if maior.area == 0 {
+        return 0;
+    }
+    let cap = maior.r.top - win_rect(h).top;
+    let sc = scale(h);
+    if cap >= (8.0 * sc) as i32 && cap <= (260.0 * sc) as i32 {
+        cap
+    } else {
+        0
+    }
+}
 pub fn zoom_rect(i: &mut Info) -> RECT {
     let h = i.owner;
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -64,6 +102,23 @@ pub fn zoom_rect(i: &mut Info) -> RECT {
     }
     // bordas invisíveis de redimensionar: ficam para fora da área, como numa janela maximizada
     let (l, t, rr_, b) = insets(i);
+    let m = mi.rcMonitor;
+    if cheia(h) && i.custom {
+        // own title bar (Chromium, Electron): the visible frame is the monitor; the app keeps its bar (or hides it above
+        // the top edge: cheia_cap)
+        let top = if i.cheia_cap != 0 { i.cheia_cap } else { t };
+        return RECT { left: m.left - l, top: m.top - top + i.cheia_desce, right: m.right + rr_, bottom: m.bottom + b + i.cheia_desce };
+    }
+    if cheia(h) {
+        // full screen: the app's area covers the monitor and the title bar stays above the top edge (cheia_tick)
+        let (wr, cr, c) = (win_rect(h), client_rect(h), client_origin(h));
+        return RECT {
+            left: m.left - (c.x - wr.left),
+            top: m.top - (c.y - wr.top) + i.cheia_desce,
+            right: m.right + (wr.right - (c.x + cr.right)),
+            bottom: m.bottom + (wr.bottom - (c.y + cr.bottom)) + i.cheia_desce,
+        };
+    }
     let wa = mi.rcWork;
     RECT { left: wa.left - l, top: wa.top - t, right: wa.right + rr_, bottom: wa.bottom + b }
 }
@@ -348,9 +403,105 @@ pub fn move_animated(i: &mut Info, z: RECT) {
         }
     }
 }
+/// Full screen by the green button: the title bar is above the top edge. With the pointer at the top edge for ~200 ms it
+/// slides down (below the menu bar, when the Shell shows it there) and it slides back up ~400 ms after the pointer leaves
+/// it, as on the Mac. Apps with their own bar keep it on screen; for them only the traffic lights come and go: the window
+/// moves down by the menu bar, and while it does not cover the monitor the strip with the lights shows.
+pub const CHEIA_TIMER: usize = 0x4D4C;
+unsafe extern "system" fn cheia_tick(h: HWND, _: u32, id: usize, _: u32) {
+    // pânico aqui não pode derrubar o programa onde a DLL está (vira o valor neutro)
+    crate::guarda((), || cheia_tick_(h, id))
+}
+fn cheia_tick_(h: HWND, id: usize) {
+    unsafe {
+        let Some(i) = info_subclass(h).filter(|i| i.zoomed && cheia(h)) else {
+            let _ = KillTimer(h, id);
+            let _ = RemovePropW(h, w!("MacJanelaCheiaDesce"));
+            if let Some(i) = info_subclass(h) {
+                i.cheia_desce = 0;
+                i.cheia_alvo = 0;
+                i.cheia_at = 0;
+            }
+            return;
+        };
+        if i.moving || i.transit || iconic(h) {
+            return;
+        }
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut p = POINT::default();
+        if !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() || GetCursorPos(&mut p).is_err() {
+            return;
+        }
+        let m = mi.rcMonitor;
+        let sc = scale(h);
+        // the title bar's height; the Shell's menu bar, when it is showing at the top of this monitor
+        let cap = if i.custom { i.cheia_cap } else { client_origin(h).y - win_rect(h).top };
+        let mut bar = 0;
+        let antes = i.cheia_alvo;
+        let b = WindowFromPoint(POINT { x: (m.left + m.right) / 2, y: m.top + 2 });
+        if !b.0.is_null() && class_name(b).starts_with("ShellBarra") {
+            bar = win_rect(b).bottom - m.top;
+        }
+        let aqui = GetForegroundWindow() == h && p.x >= m.left && p.x < m.right;
+        let botao = GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0 || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0;
+        let now = tick() | 1;
+        let folga = if i.custom && cap == 0 { (40.0 * sc) as i32 } else { 0 } + (12.0 * sc) as i32;
+        if i.cheia_alvo == 0 {
+            if !aqui || botao || p.y > m.top + 1 {
+                i.cheia_at = 0;
+            } else if i.cheia_at == 0 {
+                i.cheia_at = now;
+            } else if now.wrapping_sub(i.cheia_at) >= 200 {
+                i.cheia_at = 0;
+                i.cheia_alvo = (cap + bar).max(1);
+            }
+        } else if botao || (aqui && p.y <= m.top + i.cheia_alvo + folga) {
+            i.cheia_at = 0;
+            i.cheia_alvo = i.cheia_alvo.max(cap + bar); // the menu bar arrived after the title bar: make room for it
+        } else if i.cheia_at == 0 {
+            i.cheia_at = now;
+        } else if now.wrapping_sub(i.cheia_at) >= 400 {
+            i.cheia_at = 0;
+            i.cheia_alvo = 0;
+        }
+        // the Shell keeps its menu bar while the pointer is anywhere on what came down (menubar.rs reads this)
+        if i.cheia_alvo != antes {
+            let _ = SetPropW(h, w!("MacJanelaCheiaDesce"), HANDLE(i.cheia_alvo as isize as *mut _));
+        }
+        if i.cheia_desce == i.cheia_alvo {
+            return;
+        }
+        // slides: about a third of what is left every 15 ms (moving only, the app does not lay out again)
+        let falta = i.cheia_alvo - i.cheia_desce;
+        let passo = (falta.abs() / 3).max((2.0 * sc).ceil() as i32);
+        i.cheia_desce = if falta.abs() <= passo { i.cheia_alvo } else { i.cheia_desce + if falta > 0 { passo } else { -passo } };
+        let z = zoom_rect(i);
+        let _ = SetWindowPos(h, None, z.left, z.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let fim = i.cheia_desce == i.cheia_alvo;
+        SetTimer(h, id, if fim { 50 } else { 15 }, Some(cheia_tick));
+        if fim {
+            // the lights' strip shows or hides with the window (it only follows a move)
+            place_overlay(i);
+            update_shadow(i);
+        }
+        if i.custom && !i.overlay.0.is_null() {
+            // paints again: the lights come and go
+            i.fast_until = tick().wrapping_add(500);
+            SetTimer(i.overlay, 1, 33, None);
+        }
+    }
+}
 pub fn toggle_zoom(i: &mut Info) {
+    toggle_zoom_c(i, false);
+}
+/// `cheia`: full screen by the green button (verde_tela_cheia) instead of zooming to the work area
+pub fn toggle_zoom_c(i: &mut Info, cheia: bool) {
     let h = i.owner;
     unsafe {
+        i.cheia_desce = 0;
+        i.cheia_alvo = 0;
+        i.cheia_at = 0;
+        let _ = RemovePropW(h, w!("MacJanelaCheiaDesce"));
         if i.zoomed {
             i.zoomed = false;
             let _ = RemovePropW(h, w!("MacJanelaAmpliada"));
@@ -385,17 +536,27 @@ pub fn toggle_zoom(i: &mut Info) {
         } else {
             i.before = win_rect(h);
         }
+        i.cheia_cap = if cheia && i.custom { barra_do_app(h) } else { 0 }; // (after the restore above: maximized, the bar sits lower)
+        // o Shell sabe que Win+↓ deve desfazer (2: full screen, the Shell hides the menu bar and the Dock). Before
+        // zoom_rect, which reads it
+        let _ = SetPropW(h, w!("MacJanelaAmpliada"), HANDLE(if cheia { 2 } else { 1 } as *mut _));
         let mut z = zoom_rect(i);
         if let Some((l, _, r, b)) = bordas_antes {
             let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
-                let wa = mi.rcWork;
-                z = RECT { left: wa.left - l, top: wa.top, right: wa.right + r, bottom: wa.bottom + b };
+                let (wa, mo) = (mi.rcWork, mi.rcMonitor);
+                z = if cheia {
+                    RECT { left: mo.left - l, top: mo.top - i.cheia_cap, right: mo.right + r, bottom: mo.bottom + b }
+                } else {
+                    RECT { left: wa.left - l, top: wa.top, right: wa.right + r, bottom: wa.bottom + b }
+                };
             }
         }
         i.zoomed = true;
-        let _ = SetPropW(h, w!("MacJanelaAmpliada"), HANDLE(1 as *mut _)); // o Shell sabe que Win+↓ deve desfazer
         move_animated(i, z);
+        if cheia {
+            SetTimer(h, CHEIA_TIMER, 50, Some(cheia_tick));
+        }
     }
 }
 /// o ponto da faixa (px) está no grupo movido (1), no ˅ levado para a direita (2) ou no grupo da direita (3)? devolve o

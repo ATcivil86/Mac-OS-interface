@@ -204,6 +204,12 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
             update_shadow(i);
             return LRESULT(1);
         }
+        if m == zoom && zoom != 0 && w_.0 == 4 {
+            // the Shell: it went to, or came from, another virtual desktop
+            update_shadow(i);
+            place_overlay(i);
+            return LRESULT(1);
+        }
         if m == zoom && zoom != 0 && w_.0 == 2 {
             fix_oversize(i); // grande demais
             return LRESULT(1);
@@ -222,8 +228,24 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
         }
         if m == zoom && zoom != 0 && i.custom {
             // barra própria: Win+↑/↓ do Shell maximiza de verdade (w = 0)
-            if w_.0 == 0 {
+            if w_.0 == 1 && i.zoomed && zoomed(h) {
+                // the app maximized itself: no longer our full screen
+                i.zoomed = false;
+                let _ = RemovePropW(h, w!("MacJanelaAmpliada"));
+            } else if w_.0 == 3 || (w_.0 == 0 && i.zoomed) {
+                // Ctrl+Win+F, or leaving the green button's full screen (Esc, Win+↓)
+                if i.zoomed || i.style as u32 & WS_MAXIMIZEBOX.0 != 0 {
+                    toggle_zoom_c(i, true);
+                }
+            } else if w_.0 == 0 {
                 let _ = ShowWindow(h, if zoomed(h) { SW_RESTORE } else { SW_MAXIMIZE });
+            }
+            return LRESULT(1);
+        }
+        if m == zoom && zoom != 0 && w_.0 == 3 {
+            // Ctrl+Win+F from the Shell (Control+Command+F on the Mac): full screen, or back
+            if i.zoomed || i.style as u32 & WS_MAXIMIZEBOX.0 != 0 {
+                toggle_zoom_c(i, true);
             }
             return LRESULT(1);
         }
@@ -497,6 +519,11 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 // sem WS_MAXIMIZEBOX/WS_SYSMENU o Windows maximiza sobre o monitor inteiro: maximizado = área de trabalho
                 let r = DefSubclassProc(h, m, w_, l);
                 if i.custom {
+                    // full screen with the app's own bar above the top edge: the window is taller than the screen
+                    if i.cheia_cap != 0 && cheia(h) {
+                        let mm = &mut *(l.0 as *mut MINMAXINFO);
+                        mm.ptMaxTrackSize.y = mm.ptMaxTrackSize.y.max(GetSystemMetrics(SM_CYVIRTUALSCREEN) + i.cheia_cap + 64);
+                    }
                     return r;
                 }
                 // issue #378: jogo/emulador que tira a barra de título e maximiza para a tela cheia sem borda: monitor inteiro
@@ -512,6 +539,11 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                     let (wa, mon) = (mi.rcWork, mi.rcMonitor);
                     mm.ptMaxPosition = POINT { x: wa.left - mon.left - bx, y: wa.top - mon.top - by };
                     mm.ptMaxSize = POINT { x: (wa.right - wa.left) + 2 * bx, y: (wa.bottom - wa.top) + 2 * by };
+                    // full screen by the green button: the title bar is above the top edge, so the window is taller than
+                    // the screen (the default limit is the screen plus the resize borders: the bottom stopped short of the edge)
+                    if cheia(h) {
+                        mm.ptMaxTrackSize.y = mm.ptMaxTrackSize.y.max((mon.bottom - mon.top) + 2 * by + GetSystemMetricsForDpi(SM_CYCAPTION, dpi) + 64);
+                    }
                 }
                 r
             }
@@ -545,7 +577,7 @@ pub unsafe extern "system" fn owner_proc(h: HWND, m: u32, w_: WPARAM, l: LPARAM,
                 }
                 let r = DefSubclassProc(h, m, w_, l);
                 let _ = RemoveWindowSubclass(h, Some(owner_proc), SUBCLASS_ID);
-                for p in [PROP, PROP_INFO, PROP_MENU, w!("MacJanelaAmpliada")] {
+                for p in [PROP, PROP_INFO, PROP_MENU, w!("MacJanelaAmpliada"), w!("MacJanelaCheiaDesce")] {
                     let _ = RemovePropW(h, p);
                 }
                 drop(Box::from_raw(rf_ as *mut Info));
@@ -798,7 +830,7 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
         let _ = DwmSetWindowAttribute(h, DWMWA_NCRENDERING_POLICY, &on as *const _ as *const _, 4);
     }
     if i.custom {
-        for p in [w!("MacJanelaAmpliada"), PROP, PROP_INFO, w!("MacJanelaPropria"), w!("MacJanelaAbas")] {
+        for p in [w!("MacJanelaAmpliada"), w!("MacJanelaCheiaDesce"), PROP, PROP_INFO, w!("MacJanelaPropria"), w!("MacJanelaAbas")] {
             let _ = RemovePropW(h, p);
         }
         let _ = RemoveWindowSubclass(h, Some(owner_proc), SUBCLASS_ID);
@@ -822,7 +854,7 @@ pub unsafe fn detach(h: HWND, ip: *mut Info) {
     if !i.menu.0.is_null() && GetMenu(h).0.is_null() {
         let _ = SetMenu(h, i.menu);
     }
-    for p in [PROP_MENU, w!("MacJanelaAmpliada"), PROP, PROP_INFO] {
+    for p in [PROP_MENU, w!("MacJanelaAmpliada"), w!("MacJanelaCheiaDesce"), PROP, PROP_INFO] {
         let _ = RemovePropW(h, p);
     }
     let _ = RemoveWindowSubclass(h, Some(owner_proc), SUBCLASS_ID);

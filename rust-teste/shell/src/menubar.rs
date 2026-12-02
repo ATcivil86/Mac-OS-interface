@@ -154,6 +154,10 @@ struct St {
     fs_on: bool,
     fs_mon: HMONITOR,
     fs_revela: bool,
+    /// full screen by the green button: the window's title bar comes down below the bar
+    fs_verde: bool,
+    /// that window
+    fs_jan: HWND,
     revelada: bool,
     last_sig: String,
     /// modo foto: largura e altura da barra (DIP)
@@ -192,6 +196,8 @@ fn s() -> &'static mut St {
         fs_on: false,
         fs_mon: HMONITOR::default(),
         fs_revela: false,
+        fs_verde: false,
+        fs_jan: HWND(std::ptr::null_mut()),
         revelada: false,
         last_sig: String::new(),
         foto: None,
@@ -2953,7 +2959,10 @@ fn tique_ocultar() {
             }
             return;
         }
-        let perto = p.y <= mi.rcMonitor.top + height_on(hm) + 12 || s().open >= 0 || ctxmenu::is_open();
+        // full screen by the green button: the pointer on the window's title bar, just below the bar, keeps the bar too
+        // (the window DLL says how far its bar came down, menu bar included: "MacJanelaCheiaDesce")
+        let desce = if s().fs_on && s().fs_verde && IsWindow(s().fs_jan).as_bool() { GetPropW(s().fs_jan, w!("MacJanelaCheiaDesce")).0 as isize as i32 } else { 0 };
+        let perto = p.y <= mi.rcMonitor.top + height_on(hm).max(desce) + 12 || s().open >= 0 || ctxmenu::is_open();
         if perto {
             *fora = 0;
             return;
@@ -2994,6 +3003,8 @@ pub fn set_fullscreen(on: bool, mon: HMONITOR, janela: HWND) {
         s().fs_on = on;
         s().fs_mon = mon;
         s().fs_revela = rev;
+        s().fs_verde = on && !janela.0.is_null() && GetPropW(janela, w!("MacJanelaAmpliada")).0 as isize == 2;
+        s().fs_jan = if s().fs_verde { janela } else { HWND::default() };
         if rev {
             SetTimer(s().bar, 2, 50, None);
         }

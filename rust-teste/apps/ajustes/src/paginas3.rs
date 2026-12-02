@@ -40,6 +40,10 @@ fn set_num(k: &'static str) -> impl Fn(f32) {
 fn flag(label: &str, k: &'static str, def: &'static str, detail: &str) -> Row {
     toggle(label, move || setting(k, def) != "0", move |on| set_setting(k, if on { "1" } else { "0" }), detail)
 }
+/// like `flag`, but on only with "1" (what the window DLL reads in ajustes.txt)
+fn flag_on(label: &str, k: &'static str, def: &'static str, detail: &str) -> Row {
+    toggle(label, move || setting(k, def) == "1", move |on| set_setting(k, if on { "1" } else { "0" }), detail)
+}
 fn flag1(label: &str, k: &'static str, def: &'static str) -> Row {
     toggle(label, move || setting(k, def) == "1", move |on| set_setting(k, if on { "1" } else { "0" }), "")
 }
@@ -1216,7 +1220,12 @@ pub fn experimental() -> Page {
     let propria = flag1("Botões do Mac nos apps com barra própria", "barra_mac_propria", "0");
     let mut propria = propria;
     propria.detail = "Edge, Chrome, Figma, Discord, VS Code e outros apps que desenham a própria barra ganham os botões do Mac no lugar dos do Windows. Vale para as janelas abertas depois de mudar.".into();
-    p.groups.push(g(vec![tit, propria], "Janelas", ""));
+    // issues #83, #265: the green button goes full screen (over the menu bar and the Dock), as on the Mac; off by default
+    let cheia = flag_on("Botão verde em tela cheia", "verde_tela_cheia", "0", "O botão verde faz a janela ocupar a tela inteira, sem a barra de menus nem o Dock, como no Mac. Leve o ponteiro ao topo para ver a barra de título, ou à borda do Dock para ele voltar. Para sair: o botão verde, Esc ou Ctrl+Win+F. Com Alt, o botão só amplia.");
+    let cheia_esc = flag("Esc sai da tela cheia", "verde_tela_cheia_esc", "1", "Em tela cheia pelo botão verde, a tecla Esc volta ao tamanho de antes (não com um menu aberto nem digitando num campo de texto).");
+    // issue #265: the full-screen window goes to a desktop of its own (a Space); needs the Explorer (Windows' virtual desktops)
+    let cheia_mesa = flag_on("Tela cheia em uma mesa própria", "verde_tela_cheia_mesa", "0", "Com o botão verde em tela cheia, a janela ganha uma mesa só dela (como um Space do Mac) e volta para a de antes ao sair. Usa as áreas de trabalho do Windows: precisa do Explorador aberto.");
+    p.groups.push(g(vec![tit, propria, cheia, cheia_esc, cheia_mesa], "Janelas", ""));
     let shell_win = toggle("Abrir no lugar da área de trabalho do Windows", crate::paginas::shell_do_windows, |on| {
         crate::paginas::set_shell_do_windows(on);
         rebuild();

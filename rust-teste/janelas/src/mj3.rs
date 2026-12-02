@@ -252,10 +252,14 @@ pub unsafe extern "system" fn overlay_proc(h: HWND, m: u32, w_: WPARAM, l: LPARA
                         let _ = PostMessageW(i.owner, WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
                     } else if k == 1 && st & WS_MINIMIZEBOX.0 != 0 {
                         let _ = ShowWindow(i.owner, SW_MINIMIZE);
-                    } else if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 && i.custom {
-                        let _ = ShowWindow(i.owner, if zoomed(i.owner) { SW_RESTORE } else { SW_MAXIMIZE }); // (o Chromium ignora o SC_MAXIMIZE postado)
-                    } else if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 {
-                        toggle_zoom(i);
+                    } else {
+                        // verde_tela_cheia: the green button goes full screen; ⌥ + green only zooms, as on the Mac
+                        let cheia = verde_cheia() && GetAsyncKeyState(VK_MENU.0 as i32) >= 0;
+                        if k == 2 && st & WS_MAXIMIZEBOX.0 != 0 && i.custom && !i.zoomed && !cheia {
+                            let _ = ShowWindow(i.owner, if zoomed(i.owner) { SW_RESTORE } else { SW_MAXIMIZE }); // (o Chromium ignora o SC_MAXIMIZE postado)
+                        } else if k == 2 && (st & WS_MAXIMIZEBOX.0 != 0 || i.zoomed) {
+                            toggle_zoom_c(i, cheia);
+                        }
                     }
                 }
                 i.press = -1;
@@ -306,7 +310,15 @@ pub fn place_overlay(i: &mut Info) {
         if !GetPropW(i.owner, w!("MacJanelaPintando")).0.is_null() {
             return; // aparecendo: a barra espera a janela pintar
         }
-        let show = !(i.custom && i.recusa) && visible(i.owner) && !iconic(i.owner) && !fullscreen(i.owner) && !controles::is_alert(i.owner) && !taken_by_shell(i.owner);
+        // (own bar in the green button's full screen: the app keeps its bar on screen, so the strip stays over its Windows
+        // buttons; on another virtual desktop nothing of ours shows)
+        let show = !(i.custom && i.recusa)
+            && visible(i.owner)
+            && !iconic(i.owner)
+            && (!fullscreen(i.owner) || (i.custom && cheia(i.owner)))
+            && !controles::is_alert(i.owner)
+            && !taken_by_shell(i.owner)
+            && !noutra_mesa(i.owner);
         // a faixa filha some e volta junto com a janela: minimizada, fica como está, e ao restaurar já está lá
         // (escondê-la e mostrá-la de novo depois fazia os botões do Windows piscarem; PR #263)
         if !show && i.filho && iconic(i.owner) && !(i.custom && i.recusa) {
