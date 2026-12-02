@@ -34,8 +34,8 @@ foreach ($p in $progs) {
 }
 
 # a tela de bloqueio do Mac (AuthUX), experimental: os scripts dela instalam e desinstalam com administrador
-if (-not $AuthUX) { $AuthUX = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AuthUX\dist-wacos' }
-if (Test-Path (Join-Path $AuthUX 'instalar.ps1')) {
+if (-not $AuthUX) { $AuthUX = @((Join-Path $env:USERPROFILE 'Documents\AuthUX\dist-wacos'), (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'AuthUX\dist-wacos')) | Where-Object { Test-Path (Join-Path $_ 'instalar.ps1') } | Select-Object -First 1 }  # Documentos pode estar no OneDrive
+if ($AuthUX -and (Test-Path (Join-Path $AuthUX 'instalar.ps1'))) {
     New-Item -ItemType Directory -Force "$pkg\tools\authux" | Out-Null
     Copy-Item "$AuthUX\*" "$pkg\tools\authux\" -Recurse -Force
     Write-Host "AuthUX (experimental): $AuthUX -> tools\authux"
