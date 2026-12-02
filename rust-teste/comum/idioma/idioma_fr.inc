@@ -288,3 +288,4 @@
 { L"Aperte o novo atalho…", L"Appuyez sur le nouveau raccourci…" },
 { L"Esc cancela", L"Échap annule" },
 { L"Clique num atalho e aperte as teclas novas (Esc cancela). O atalho escolhido vale antes dos atalhos fixos do WacOS e dos apps.", L"Cliquez sur un raccourci et appuyez sur les nouvelles touches (Échap annule). Le raccourci choisi passe avant ceux de WacOS et des apps." },
+{ L"Usar Ícone do App", L"Utiliser l’icône de l’app" },

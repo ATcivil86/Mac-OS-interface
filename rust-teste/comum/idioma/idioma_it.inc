@@ -288,3 +288,4 @@
 { L"Aperte o novo atalho…", L"Premi la nuova scorciatoia…" },
 { L"Esc cancela", L"Esc annulla" },
 { L"Clique num atalho e aperte as teclas novas (Esc cancela). O atalho escolhido vale antes dos atalhos fixos do WacOS e dos apps.", L"Fai clic su una scorciatoia e premi i nuovi tasti (Esc annulla). La scorciatoia scelta ha la precedenza su quelle di WacOS e delle app." },
+{ L"Usar Ícone do App", L"Usa l’icona dell’app" },

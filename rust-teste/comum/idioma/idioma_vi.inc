@@ -252,3 +252,4 @@
 { L"Aperte o novo atalho…", L"Nhấn phím tắt mới…" },
 { L"Esc cancela", L"Esc để hủy" },
 { L"Clique num atalho e aperte as teclas novas (Esc cancela). O atalho escolhido vale antes dos atalhos fixos do WacOS e dos apps.", L"Nhấp vào một phím tắt rồi nhấn các phím mới (Esc để hủy). Phím tắt đã chọn được ưu tiên hơn phím tắt có sẵn của WacOS và ứng dụng." },
+{ L"Usar Ícone do App", L"Dùng biểu tượng gốc của ứng dụng" },
