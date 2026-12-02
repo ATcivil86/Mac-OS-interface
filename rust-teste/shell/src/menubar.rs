@@ -2261,7 +2261,7 @@ fn click(p: Ponto, right: bool) {
                 }
             }
         }
-        Kind::Cc => central::toggle(),
+        Kind::Cc => central::toggle_on(Some(unsafe { MonitorFromWindow(cur(), MONITOR_DEFAULTTONEAREST) })),
         Kind::Spot => spotlight::toggle(),
         Kind::Siri => siri::abrir(false),
         Kind::Stats => shell::open_monitor(), // issue #44
@@ -2341,7 +2341,7 @@ fn click(p: Ponto, right: bool) {
         Kind::Letra => ilha::letra_toggle(), // #342: liga/desliga a letra (na ilha e aqui em cima)
         Kind::Clock => {
             if !right {
-                notificacoes::toggle(); // clique: Central de Notificações; botão direito: data e ajustes
+                notificacoes::toggle_on(Some(unsafe { MonitorFromWindow(cur(), MONITOR_DEFAULTTONEAREST) })); // clique: Central de Notificações; botão direito: data e ajustes
                 return;
             }
             let full = unsafe {

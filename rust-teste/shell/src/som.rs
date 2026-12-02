@@ -23,7 +23,7 @@ use comum::windows::Win32::System::Com::*;
 use comum::windows::Win32::System::SystemInformation::GetTickCount;
 use comum::windows::Win32::System::Threading::{GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION};
 use comum::windows::Win32::UI::Controls::WM_MOUSELEAVE;
-use comum::windows::Win32::UI::HiDpi::GetDpiForWindow;
+use comum::windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use comum::windows::Win32::UI::Input::KeyboardAndMouse::*;
 use comum::windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use comum::windows::Win32::UI::WindowsAndMessaging::*;
@@ -1329,11 +1329,18 @@ pub fn toggle(icon: RECT) {
     st.hover = None;
     st.press = 0.0;
     st.stretch = 0.0;
+    let mon = unsafe { MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTOPRIMARY) };
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
     unsafe {
-        let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: icon.left, y: icon.bottom }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+        let _ = GetMonitorInfoW(mon, &mut mi);
     }
-    let k = ui::scale(menubar::hwnd());
+    let mut dx = 96u32;
+    let mut dy = 96u32;
+    let k = if unsafe { GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) }.is_ok() && dx > 0 {
+        dx as f32 / 96.0
+    } else {
+        ui::scale(menubar::hwnd())
+    };
     let (w_, h) = ((mw() * k).round() as i32, (menu_h() * k).round() as i32);
     let x = icon.left.min(mi.rcMonitor.right - w_ - (5.0 * k) as i32).max(mi.rcMonitor.left + (5.0 * k) as i32);
     let mut y = icon.bottom + ((if liquid::on() { 3.0 } else { 1.0 }) * k).round() as i32;
