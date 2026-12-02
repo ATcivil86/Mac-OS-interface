@@ -636,7 +636,10 @@ void Reload() {
             it.name = SHGetFileInfoW(it.path.c_str(), 0, &sfi, sizeof(sfi), SHGFI_DISPLAYNAME) ? sfi.szDisplayName : fd.cFileName;
             auto o = old.find(it.key);
             if (o != old.end()) {
-                it.col = o->second.col; it.row = o->second.row; it.sel = o->second.sel; it.loading = o->second.loading;
+                // o deslocamento livre (Ordenar Por > Nenhum) vem junto: sem ele, o Arrange via ox = oy = 0, achava a casa
+                // ocupada, mandava o ícone para a primeira livre (todos numa coluna, parecendo pilhas) e gravava assim
+                it.col = o->second.col; it.row = o->second.row; it.ox = o->second.ox; it.oy = o->second.oy;
+                it.sel = o->second.sel; it.loading = o->second.loading;
                 if (CompareFileTime(&o->second.mtime, &it.mtime) == 0) { it.px = std::move(o->second.px); it.iw = o->second.iw; it.ih = o->second.ih; it.bmp = o->second.bmp; o->second.bmp = nullptr; }
                 else it.loading = false;
             }
@@ -2040,11 +2043,20 @@ void Tick() {
     if (!DeskExists() && now - g_explorerGoneAt > 3000) { Log(L"mesa: Explorador ausente; mostrando a mesa do Shell"); CreateDesk(); }
 }
 
+// A pasta mudou: relê já. Antes cada aviso (do vigia e do Shell, das duas mesas, LAST_WRITE repetido durante a cópia)
+// recomeçava um timer de 250 ms e o ícone só mudava de lugar depois que os avisos paravam. Agora o primeiro relê na
+// hora e os que vêm logo depois são juntados num só, 100 ms depois.
+static DWORD g_releuAt;
+static void ReloadLogo(HWND h) {
+    if (GetTickCount() - g_releuAt > 300) { g_releuAt = GetTickCount(); KillTimer(h, 2); if (DeskExists()) Reload(); }
+    else SetTimer(h, 2, 100, nullptr);
+}
+
 LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_TIMER:
         if (w == 1) Tick();
-        if (w == 2) { KillTimer(h, 2); if (DeskExists()) Reload(); }
+        if (w == 2) { KillTimer(h, 2); g_releuAt = GetTickCount(); if (DeskExists()) Reload(); }
         if (w == 7) { KillTimer(h, 7); PostMessageW(h, WM_MS_REBUILD, 1, 0); }  // a tela assentou: confere e refaz
         if (w == 3) {  // widgets mudaram de lugar?
             if (!DeskExists()) return 0;
@@ -2056,13 +2068,13 @@ LRESULT CALLBACK CtlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (!same) { last = now; Arrange(); Redraw(); }
         }
         return 0;
-    case WM_MS_CHANGED: SetTimer(h, 2, 250, nullptr); return 0;
+    case WM_MS_CHANGED: ReloadLogo(h); return 0;
     case WM_MS_SHN: {
         PIDLIST_ABSOLUTE* pidls = nullptr; LONG ev = 0;
         HANDLE lock = SHChangeNotification_Lock((HANDLE)w, (DWORD)l, &pidls, &ev);
         if (lock) SHChangeNotification_Unlock(lock);
         if (ev & (SHCNE_ASSOCCHANGED | SHCNE_UPDATEIMAGE)) { ForgetIcons(); QueueIcons(); Redraw(); }
-        SetTimer(h, 2, 250, nullptr);
+        ReloadLogo(h);
         return 0;
     }
     case WM_MS_ICONS: TakeIcons(); return 0;
